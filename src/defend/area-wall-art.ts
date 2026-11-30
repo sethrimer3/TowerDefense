@@ -382,6 +382,15 @@ const LOOKS: Partial<Record<AreaId, Look>> = {
   nadir: NADIR,
 };
 
+/** The area's wall stone as a four-tone ramp, dark to lit, and its mortar,
+ * for Angle view's block walls (`angle-walls.ts`). */
+export function wallStone(area: AreaId): { ramp: readonly [number, number, number, number]; mortar: number } {
+  const look = LOOKS[area];
+  if (look) return { ramp: [look.stone[0], look.stone[1], look.stone[2], look.stone[3]], mortar: look.mortar };
+  // Mossbound Ruins and the Magic Forest: weathered grey stone.
+  return area === "magic" ? { ramp: [0x3e3a48, 0x5c586a, 0x7c788c, 0xa09cb0], mortar: 0x2c2934 } : { ramp: [0x45463e, 0x666858, 0x878a76, 0xa9ac96], mortar: 0x34352e };
+}
+
 /** Whether the area's wall is drawn here (every area but the first). */
 export const hasWallArt = (area: AreaId) => area === "moss" || area === "magic" || !!LOOKS[area];
 

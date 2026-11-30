@@ -14,6 +14,7 @@
  * then just a few small rects stepped away from that one light — no ray
  * casting per unit per frame. */
 import { ART, WALL_FACE_HANG } from "./art-scale.ts";
+import { WALL_Z } from "./angle-walls.ts";
 import { torchLevel } from "./city-torches.ts";
 import { LIGHTING_CONFIG, getTorchFlicker, getTorchSway } from "../lighting.ts";
 import { glowColor, lightFalloff } from "../torch-light.ts";
@@ -43,6 +44,9 @@ export type Light = {
   /** On a north face, behind its building at a slant: Angle view shows
    * its light but not its flame. */
   back?: boolean;
+  /** How far up (cells) Angle view raises the flame onto its wall, when
+   * it isn't `WALL_RISE` (the city wall's sconces). */
+  rise?: number;
 };
 
 const SWAY = LIGHTING_CONFIG.glow.swayOffset;
@@ -70,7 +74,10 @@ export function cityLights(map: CityMap): Light[] {
       const reach = .75 + (dy === 1 ? WALL_FACE_HANG : 0);
       const lx = b.rect.x + .5 + dx * reach, ly = b.rect.y + .5 + dy * reach;
       if (lights.some(l => Math.hypot(l.x-lx,l.y-ly) < 3)) continue;
-      add({kind:"lantern",x:lx,y:ly,radius:5.5,strength:.9,owner:b.id,inside:false,pillars:[],...(dy === -1 ? {back:true} : {})});
+      // At a slant the wall stands on its cell: a south sconce hangs half
+      // way up its face, a side one half way up its side (`angle-walls.ts`).
+      const rise = dy === 1 ? ly - (b.rect.y + 1 - (WALL_Z / 2) / ART) : (WALL_Z / 2) / ART;
+      add({kind:"lantern",x:lx,y:ly,radius:5.5,strength:.9,owner:b.id,inside:false,pillars:[],rise,...(dy === -1 ? {back:true} : {})});
       break;
     }
   }
@@ -905,7 +912,7 @@ export class DefendLighting {
   drawFlames(c: CanvasRenderingContext2D, { px, now, reduceMotion, intact }: LightFrame) {
     this.flameSprite ??= makeFlameSprite();
     const slant = angled(), lit = this.lights.filter((l) => this.active(l, intact) && !(l.back && slant));
-    const rise = (l: Light) => (slant && !l.inside ? -WALL_RISE : 0);
+    const rise = (l: Light) => (slant && !l.inside ? -(l.rise ?? WALL_RISE) : 0);
     c.save();
     c.globalCompositeOperation = "lighter";
     for (const l of lit) {

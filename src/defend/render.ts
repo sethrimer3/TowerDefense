@@ -42,6 +42,7 @@ import { Rain, Snow, ambientFor, type Weather } from "./weather.ts";
 import { areaFade, areaForWave, type AreaId } from "./areas.ts";
 import { gateArtRect } from "./wood-gate-art.ts";
 import { angled, liftPx } from "./angle-view.ts";
+import { drawSprite } from "./damage-art.ts";
 import { FACE_HANG, buildingState, damageKey, gateSpriteOf, woodGateLift, shapeOf, hangingFaces, onCityArtLoaded, paintBuildingMask, paintOpenLifts, paintCityLayer, paintFences, paintSpikePoints, paintStanding, stageOf } from "./city-layer.ts";
 import { GATE_FRAMES } from "./gate-art.ts";
 import { peopleAt } from "./gates.ts";
@@ -963,8 +964,11 @@ export class DefendRenderer {
       const r = gateArtRect(b), px = this.px;
       // A wooden gate's art stands taller in Angle view, its faces hung below.
       const up = liftPx(b, px) + woodGateLift(b, px), x = Math.round(r.x * px), y = Math.round(r.y * px) - up;
-      const art = gateSpriteOf(b, frame, stageOf(sim, b));
-      if (art) this.ctx.drawImage(art, x, y, Math.round((r.x + r.w) * px) - x, Math.round((r.y + r.h) * px) - liftPx(b, px) - y);
+      // In Angle view a stone gate is its block model, its depth above its rect.
+      const slant = angled() && !b.woodGate;
+      const art = gateSpriteOf(b, frame, stageOf(sim, b), slant ? this.area : undefined);
+      if (art && slant) drawSprite(this.ctx, art, x, y, Math.round((r.x + r.w) * px) - x, Math.round((r.y + r.h) * px) - y);
+      else if (art) this.ctx.drawImage(art, x, y, Math.round((r.x + r.w) * px) - x, Math.round((r.y + r.h) * px) - liftPx(b, px) - y);
     }
   }
 
