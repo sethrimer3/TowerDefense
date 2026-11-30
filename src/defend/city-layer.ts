@@ -27,9 +27,10 @@ import { AREAS, areaArtId, type AreaId } from "./areas.ts";
 import { hasForest } from "./forest.ts";
 import { hasWallArt, wallCapSprite, wallFaceSprite, wallRubbleTones, wallRubbleSource } from "./area-wall-art.ts";
 import { drawPixel, drawRoof, pixelKey, type PixelSprite } from "./pixel-sprites.ts";
-import { HALL_FACE, angled, faceDepth, liftOf, liftPx, setAngled, woodGateRise } from "./angle-view.ts";
+import { angled, faceDepth, liftOf, liftPx, setAngled, woodGateRise } from "./angle-view.ts";
 import { orthogonal } from "./outline-corners.ts";
 import { KINDS, structureYard } from "./tower-art.ts";
+import { angledHouse, hasRecipe } from "./angle-recipes.ts";
 
 export { faceDepth, liftOf } from "./angle-view.ts";
 
@@ -402,37 +403,11 @@ function paintBuilding(p: Paint, b: Building) {
   if (b.hidden) return;
   const up = p.flat || !standsLifted(p, b) ? 0 : liftPx(b, p.px);
   if (!up) return paintBuildingAt(p, b);
-  const c = p.c, yard = yardOf(p, b);
-  if (yard) {
-    // A yarded hall: its yard lies on the ground, only the hall rises, over
-    // the yard's far end (`structurePixels`' drop).
-    const cut = (b.rect.y + yard / ART) * p.px, big = 1e6;
-    c.save();
-    c.beginPath();
-    c.rect(-big, -big, 2 * big, big + cut);
-    c.clip();
-    paintBuildingAt(p, b);
-    c.restore();
-    c.save();
-    c.translate(0, -up);
-    c.beginPath();
-    c.rect(-big, cut - p.px / ART, 2 * big, big);
-    c.clip();
-    paintBuildingAt(p, b);
-    c.restore();
-    return;
-  }
+  const c = p.c;
   c.save();
   c.translate(0, -up);
   paintBuildingAt(p, b);
   c.restore();
-}
-
-/** The art rows of open yard atop structure `b`'s lot as Angle view draws
- * it (`structureYard`), 0 for anything else. */
-function yardOf(p: Paint, b: Building) {
-  if (b.structureUid === undefined || b.kind === "keep") return 0;
-  return structureYard(b.kind, b.rect.w, b.rect.h, p.looks?.[b.structureUid] ?? "", HALL_FACE);
 }
 
 /** Whether `b` stands (a wall stone, or a building not fallen or aloft). */
@@ -459,7 +434,7 @@ function paintBuildingAt(p: Paint, b: Building) {
   }
   // The keep at full size has its own slanted art (`keep-angle-art.ts`).
   // So have the placed structures (`structurePixels`' depth).
-  const ownAngle = (b.kind === "keep" && r.w >= 3) || (KINDS as readonly string[]).includes(b.kind);
+  const ownAngle = b.kind === "house" || (b.kind === "keep" && r.w >= 3) || (KINDS as readonly string[]).includes(b.kind);
   if (angleView && !p.flat && !ownAngle && !b.woodGate && (!sim || sim.intact(b)) && !aloft(p, b)) paintFace(p, b);
   if (b.kind === "gate") {
     const side = b.gate!.side, a = gateArtRect(b);
@@ -492,10 +467,17 @@ function paintBuildingAt(p: Paint, b: Building) {
   if (aloft(p, b)) {
     return paintArt(p, sprite(`mooring:${r.w}x${r.h}:${lotSeed(b)}`, r.w * ART, r.h * ART, () => mooringPixels(r.w, r.h, lotSeed(b)), false), box);
   }
+  // Angle view's houses are built from blocks seen at a slant
+  // (`angledHouse`): as tall as the lot plus their height, drawn from the
+  // lot's top so that, lifted by that height, the lot's rows sit on the lot.
+  if (b.kind === "house" && angleView && !p.flat) {
+    const a = angledHouse(r.w, r.h, b.variant, roofSeed(r.x, r.y, r.w, r.h), stageOf(sim, b));
+    const art = sprite(`angled:house:${r.w}x${r.h}:${b.variant}:${roofSeed(r.x, r.y, r.w, r.h)}:${stageOf(sim, b)}`, a.w, a.h, () => a.pixels);
+    return paintArt(p, art, { x, y, w, h: Math.round((r.y + r.h) * px + (a.depth * px) / ART) - y });
+  }
   // Pixel Art's roofs on undamaged houses; a damaged one keeps its own, showing the damage.
   if (b.kind === "house" && !stageOf(sim, b) && drawRoof(c, b.variant, box, px)) return;
-  // Angle view's roofs lean toward the viewer, a gable end in the house's own wall.
-  if (b.kind === "house") return paintArt(p, roofSprite(r.w, r.h, b.variant, roofSeed(r.x, r.y, r.w, r.h), stageOf(sim, b), angleView && !p.flat ? houseGable(r) : undefined), box);
+  if (b.kind === "house") return paintArt(p, roofSprite(r.w, r.h, b.variant, roofSeed(r.x, r.y, r.w, r.h), stageOf(sim, b)), box);
   paintStructureArt(c, b.kind, box, stageOf(sim, b), lotSeed(b), b.structureUid !== undefined ? p.looks?.[b.structureUid] : undefined, angleView && !p.flat);
 }
 
@@ -1010,12 +992,6 @@ const STONE_WALL: Rgb = [138, 130, 116], BRICK: Rgb = [148, 78, 54], BOARDS: Rgb
 const DOORS: readonly Rgb[] = [DOOR, [60, 82, 52], [58, 70, 98], [112, 44, 36], [70, 48, 30]];
 const SHUTTERS: readonly Rgb[] = [[66, 92, 60], [62, 78, 110], [128, 52, 40], [96, 70, 44]];
 const FLOWERS: readonly Rgb[] = [[200, 60, 60], [230, 190, 80], [190, 110, 200]];
-
-/** The colour of the gable end of the house on lot `r` in Angle view: its walls'. */
-function houseGable(r: { x: number; y: number }) {
-  const w = houseLook(hash(r.x, r.y, 419)).wall;
-  return (Math.round(w[0]) << 16) | (Math.round(w[1]) << 8) | Math.round(w[2]);
-}
 
 export function houseLook(seed: number): HouseLook {
   const h = (n: number) => hash(seed, n, 421);

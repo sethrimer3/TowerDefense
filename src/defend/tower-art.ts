@@ -259,122 +259,26 @@ export const artLook = (kind: string, path?: string): string =>
 
 /** A structure of `cw × ch` cells at damage `stage` (0 to 3), seeded by its
  * lot, as `(cw·ART) × (ch·ART)` RGBA pixels, in its path's `look` (see
- * `PATH_LOOKS`; "" for the base art). With a `drop` (Angle view, the art
- * pixels its hall is drawn lifted by), a yarded hall's roof is drawn shorter
- * and its yard runs on under it by `drop`, so the lifted hall, its face
- * hung below it, covers just that: see `structureYard`. */
-export function structurePixels(kind: PlacedKind, cw: number, ch: number, stage = 0, seed = 0, look = "", drop = 0, depth = 0): Uint32Array {
-  const w = cw * ART, h = ch * ART, full = h + depth, out = new Uint32Array(w * full), p = buildingPen(out, w, full);
-  // Painters work in the lot's own frame; an angled wall hangs below it.
-  p.h = h;
+ * `PATH_LOOKS`; "" for the base art). Seen from above: Angle view has its
+ * own art (`angle-recipes.ts`). */
+export function structurePixels(kind: PlacedKind, cw: number, ch: number, stage = 0, seed = 0, look = ""): Uint32Array {
+  const w = cw * ART, h = ch * ART, out = new Uint32Array(w * h), p = buildingPen(out, w, h);
   // An artist's sprite stands in for the drawn one (`art-overrides.ts`).
   const own = artOverride(ART_NAMES.structure(kind, cw, ch, artLook(kind, look)), w, h);
   yardBox = null;
   if (own) out.set(own);
-  else {
-    hallDrop = drop;
-    wallDepth = depth;
-    PAINT[kind](p, artLook(kind, look));
-    hallDrop = 0;
-    wallDepth = 0;
-  }
+  else PAINT[kind](p, artLook(kind, look));
   p.finish();
   // A yard's fence and what stands in it are sprites of their own
   // (`structureYardParts`), its earth left in their place.
   const box = takeYardBox();
-  if (box) yardParts.set(partsKey(kind, cw, ch, look, drop), { rows: box.y1 + 1, fence: yardFenceSections(box, w), props: liftProps(out, w, box) });
-  // Whatever drew no wall of its own hangs one from its lowest pixels.
-  if (depth && !out.subarray(w * h).some((v) => v >>> 24 >= 128)) hangWall(out, w, h, depth, MATERIAL[kind].m.tones, hash(seed, 0x5a), kind);
-  damage(pixels(out, w, full), stage, hash(seed, KINDS.indexOf(kind)), MATERIAL[kind].m);
-  if (kind === "darkKeep") fissures(pixels(out, w, full), stage, hash(seed, 0xd4));
+  if (box) yardParts.set(partsKey(kind, cw, ch, look), { rows: box.y1 + 1, fence: yardFenceSections(box, w), props: liftProps(out, w, box) });
+  damage(pixels(out, w, h), stage, hash(seed, KINDS.indexOf(kind)), MATERIAL[kind].m);
+  if (kind === "darkKeep") fissures(pixels(out, w, h), stage, hash(seed, 0xd4));
   return out;
 }
 
-/** Angle view's south wall depth, in art pixels, of the structure being
- * painted (0 seen from above): `hall`, `gable` and `squareTower` then draw
- * their roofs seen at a slant and their walls below the lot's frame. */
-let wallDepth = 0;
-
 const SLIT = 0x1c1712, DOOR_DARK = 0x3a2616;
-
-/** A south wall `rows` deep from row `top`, `x0` to `x1`, seen at a slant:
- * the eaves' shadow along its top, stone in courses lit from the left with
- * quoins at its corners (or timber boards between posts, or marble), a
- * plinth, narrow windows spaced along it and, with `door`, an arched oak
- * door in the middle. */
-function frontWall(p: Pix, x0: number, x1: number, top: number, rows: number, mat: "stone" | "timber" | "marble" | "pale", door = true, slits = 5) {
-  const len = x1 - x0 + 1, mid = (x0 + x1) / 2;
-  const tones = mat === "timber" ? C.plank : mat === "marble" ? C.marble.slice(1, 5) : mat === "pale" ? C.pale : C.stone;
-  const dw = !door ? 0 : len >= 12 ? 3 : len >= 7 ? 2 : 0, dh = Math.min(rows - 1, 4);
-  const dx0 = Math.round(mid - dw / 2 + 0.01), dx1 = dx0 + dw - 1;
-  for (let k = 0; k < rows; k++)
-    for (let x = x0; x <= x1; x++) {
-      const i = x - x0;
-      let c: number;
-      const lit = i < len * 0.3 ? 2 : i > len * 0.75 ? 0 : 1;
-      if (mat === "timber") {
-        const post = i === 0 || i === len - 1 || (len > 9 && i % 6 === 0);
-        c = post || k === 0 ? C.timber : k % 2 ? tones[1 + Math.min(2, lit)] : shade(tones[1 + Math.min(2, lit)], 0.82);
-      } else {
-        const course = Math.floor((k - 1) / 2), joint = k > 0 && (k - 1) % 2 === 1 ? false : (x + (course & 1) * 2) % 4 === 0;
-        c = joint ? tones[Math.max(0, lit - 1)] : tones[1 + lit];
-        // Quoins at the corners, long and short in turn.
-        if (i === 0 || i === len - 1) c = course & 1 ? tones[3] : tones[1];
-        if (k === rows - 1) c = tones[0];
-      }
-      // The south face lies out of the sun's full glare.
-      c = shade(c, k === 0 ? 0.52 : 0.84);
-      if (dw && x >= dx0 && x <= dx1 && k >= rows - dh) {
-        const arch = k === rows - dh && dw >= 2 && (x === dx0 || x === dx1);
-        c = arch ? c : k === rows - dh ? SLIT : x === dx0 + Math.floor(dw / 2) && dw === 3 ? DOOR_DARK : mat === "timber" ? ((x - dx0) % 2 ? 0x4a321e : 0x5e4026) : C.plank[(x - dx0) % 2 ? 1 : 2];
-      } else if (slits && rows >= 5 && k >= 2 && k <= 3 && i >= 2 && i <= len - 3 && (i - 2) % slits === 0 && (!dw || x < dx0 - 1 || x > dx1 + 1)) {
-        c = SLIT;
-      } else if (slits && rows >= 5 && k === 4 && i >= 2 && i <= len - 3 && (i - 2) % slits === 0 && (!dw || x < dx0 - 1 || x > dx1 + 1) && mat !== "timber") {
-        c = tones[3];
-      }
-      p.set(x, top + k, c);
-    }
-}
-
-/** A wall hung from the lowest pixel of each column of the art above row
- * `h` (`w` wide), `depth` rows down, a row left for the outline between:
- * for structures whose painters draw none (round towers, palaces, camps).
- * Neighbouring columns ending level make one wall, shaded like a drum (lit
- * on the left), coursed, its windows spaced along it, a door in the middle
- * of a wide one. Pure. */
-function hangWall(out: Uint32Array, w: number, h: number, depth: number, tones: readonly number[], seed: number, kind: string) {
-  const foot = new Int32Array(w).fill(-1);
-  for (let x = 0; x < w; x++)
-    for (let y = h - 1; y >= 0; y--)
-      if (out[y * w + x] >>> 24 >= 128) { foot[x] = y; break; }
-  const [dark, mid, light] = tones;
-  const tower = kind.endsWith("Tower");
-  for (let x0 = 0; x0 < w; ) {
-    if (foot[x0] < 0) { x0++; continue; }
-    let x1 = x0 + 1;
-    while (x1 < w && foot[x1] >= 0 && Math.abs(foot[x1] - foot[x1 - 1]) <= 1) x1++;
-    const len = x1 - x0, centre = x0 + (len - 1) / 2;
-    for (let x = x0; x < x1; x++) {
-      const i = x - x0, t = len > 1 ? i / (len - 1) : 0.5;
-      for (let k = 0; k < depth - 1; k++) {
-        const y = foot[x] + 2 + k;
-        if (y >= h + depth) break;
-        let c = t < 0.28 ? light : t > 0.72 ? dark : mid;
-        if (t > 0.88) c = shade(dark, 0.85);
-        const course = Math.floor(k / 2);
-        if (k % 2 === 1 && (x + (course & 1) * 2) % 4 === 0) c = shade(c, 0.86);
-        if (k === 0) c = shade(c, 0.62);
-        if (k === depth - 2) c = shade(c, 0.8);
-        const door = len >= (tower ? 6 : 9) && Math.abs(x - centre) < (len >= 12 ? 1.5 : 1) && k >= depth - 5 && k < depth - 1;
-        if (door) c = k === depth - 5 ? SLIT : C.plank[(x & 1) + 1];
-        else if (len >= 5 && k >= 2 && k <= 3 && i >= 2 && i <= len - 3 && (i - 2 + (seed & 1)) % 5 === 0 && Math.abs(x - centre) > 2) c = SLIT;
-        out[y * w + x] = rgba(c);
-      }
-    }
-    x0 = x1;
-  }
-}
-
 
 /** What a fallen structure leaves, as `(cw·ART) × (ch·ART)` RGBA pixels. */
 function drawnStructureRubblePixels(kind: PlacedKind, cw: number, ch: number, seed = 0): Uint32Array {
@@ -509,12 +413,7 @@ function squareTower(p: Pix, crenels: boolean) {
         p.set(x, y, crenel ? C.stone[0] : ring === 2 ? C.stone[tone - 1] : C.stone[tone]);
       }
     }
-  if (!wallDepth) return { x0: x0 + 4, y0: y0 + 4, x1: x1 - 4, y1: y1 - 4 };
-  frontWall(p, x0 + 1, x1 - 1, y1 + 1, wallDepth - 1, "stone", false, 4);
-  // Seen at a slant, the north parapet's inner face shows inside the top,
-  // in shadow, coursed.
-  for (let x = x0 + 4; x <= x1 - 4; x++) p.set(x, y0 + 4, shade((x & 3) === 0 ? C.stone[0] : C.stone[1], 0.8));
-  return { x0: x0 + 4, y0: y0 + 5, x1: x1 - 4, y1: y1 - 4 };
+  return { x0: x0 + 4, y0: y0 + 4, x1: x1 - 4, y1: y1 - 4 };
 }
 
 /** Plank flooring over a box, boards running across, with seams. */
@@ -531,9 +430,7 @@ function planks(p: Pix, { x0, y0, x1, y1 }: { x0: number; y0: number; x1: number
  * sunny one lighter) in staggered courses of tiles, the ridge in outline. */
 function gable(p: Pix, x0: number, y0: number, x1: number, y1: number, base: number) {
   const along = x1 - x0 >= y1 - y0;
-  // Seen at a slant (Angle view), a ridge running east-west rises toward
-  // the north, the long south slope facing the viewer.
-  const U = along ? x1 - x0 + 1 : y1 - y0 + 1, V = along ? y1 - y0 + 1 : x1 - x0 + 1, ridge = Math.floor(V * (wallDepth && along ? 0.36 : 0.5));
+  const U = along ? x1 - x0 + 1 : y1 - y0 + 1, V = along ? y1 - y0 + 1 : x1 - x0 + 1, ridge = Math.floor(V * 0.5);
   for (let v = 0; v < V; v++)
     for (let u = 0; u < U; u++) {
       const x = along ? x0 + u : x0 + v, y = along ? y0 + v : y0 + u;
@@ -542,57 +439,21 @@ function gable(p: Pix, x0: number, y0: number, x1: number, y1: number, base: num
         continue;
       }
       const side = v < ridge ? 0 : 1, d = side ? v - ridge - 1 : ridge - 1 - v;
-      // Seen at a slant, the far slope of a ridge running east-west is
-      // foreshortened: its courses a row each, the near one's two.
-      const squash = wallDepth && along && !side;
-      const course = squash ? d : d >> 1, off = (course * 2 + side) % 3;
+      const course = d >> 1, off = (course * 2 + side) % 3;
       let c = shade(base, side ? 0.86 : 1.13);
       const t = hash(course, side, Math.floor((u + off) / 3), 41) % 9;
       c = shade(c, t < 2 ? 0.9 : t > 7 ? 1.08 : 1);
-      if (squash ? d === ridge - 1 : d & 1) c = shade(c, 0.8);
+      if (d & 1) c = shade(c, 0.8);
       else if ((u + off) % 3 === 2) c = shade(c, 0.86);
       if (v === 0 || v === V - 1) c = shade(c, 0.9);
-      // The near eaves' edge, a board seen end-on.
-      if (wallDepth && along && v === V - 1) c = shade(base, 0.6);
       p.set(x, y, c);
     }
-  // A ridge running north-south shows its south gable end: a triangle of
-  // wall under the roof's edge, a little round window near its peak.
-  if (wallDepth && !along) {
-    const rx = x0 + ridge, t = Math.min(ridge + 1, Math.max(3, Math.round(V * 0.45)));
-    for (let j = 0; j < t; j++) {
-      const y = y1 - j, half = (ridge + 0.5) * (1 - j / t);
-      for (let x = x0; x <= x1; x++) {
-        const d = Math.abs(x + 0.5 - (rx + 0.5));
-        if (d < half - 0.9) p.set(x, y, j === 0 ? C.stone[1] : x < rx ? C.stone[3] : C.stone[2]);
-        else if (d < half + 0.4) p.set(x, y, shade(base, 0.55));
-      }
-    }
-    if (t >= 4) p.set(rx, y1 - t + 2, SLIT);
-    // The north end rises to a peak too: the ridge stands higher than the
-    // eaves, so past the slopes' edges the sky (the ground behind) shows.
-    for (let j = 0; j < t; j++) {
-      const y = y0 + j, half = (ridge + 0.5) * ((j + 1) / (t + 1));
-      for (let x = x0; x <= x1; x++) {
-        const d = Math.abs(x - rx);
-        if (d > half + 0.4) p.out[y * p.w + x] = 0;
-        else if (d > half - 0.6 && x !== rx) p.set(x, y, shade(base, 0.55));
-      }
-    }
-  }
   return { along, ridge: (along ? y0 : x0) + ridge };
 }
 
 /** Stone walls round the hall, two pixels thick and lit to the upper left,
  * then the roof inside; returns the roof's ridge. */
 function hall(p: Pix, x0: number, y0: number, x1: number, y1: number, roof: number, wall: "stone" | "timber" | "marble" | "pale" = "stone") {
-  // Seen at a slant, the roof overhangs the walls' tops, hiding them, and
-  // the south wall hangs below, a row left for the outline.
-  if (wallDepth) {
-    const g = gable(p, x0 + 1, y0 + 1, x1 - 1, y1 - 1, roof);
-    frontWall(p, x0 + 1, x1 - 1, y1 + 1, wallDepth - 1, wall);
-    return g;
-  }
   for (let y = y0 + 1; y < y1; y++)
     for (let x = x0 + 1; x < x1; x++) p.set(x, y, x === x0 + 1 || y === y0 + 1 ? C.stone[3] : x === x1 - 1 || y === y1 - 1 ? C.stone[1] : C.stone[2]);
   rect(p, x0 + 2, y0 + 2, x1 - 2, y1 - 2, OUTLINE);
@@ -708,14 +569,14 @@ export type YardParts = { rows: number; fence: { x1: number; y1: number; x2: num
 export type YardProp = { x: number; y: number; w: number; h: number; pixels: Uint32Array };
 
 const yardParts = new Map<string, YardParts>();
-const partsKey = (kind: PlacedKind, cw: number, ch: number, look: string, drop: number) => `${kind}:${cw}x${ch}:${artLook(kind, look)}:${drop}`;
+const partsKey = (kind: PlacedKind, cw: number, ch: number, look: string) => `${kind}:${cw}x${ch}:${artLook(kind, look)}`;
 
 /** `kind`'s yard drawn apart (`YardParts`) at `cw × ch` cells in `look`, as
- * `structurePixels` draws it with `drop` and `depth`; null for a building
- * with none, or an artist's sprite. */
-export function structureYardParts(kind: PlacedKind, cw: number, ch: number, look = "", drop = 0, depth = 0): YardParts | null {
-  const key = partsKey(kind, cw, ch, look, drop);
-  if (!yardParts.has(key) && structureYard(kind, cw, ch, look, drop)) structurePixels(kind, cw, ch, 0, 0, look, drop, depth);
+ * `structurePixels` draws it; null for a building with none, or an
+ * artist's sprite. */
+export function structureYardParts(kind: PlacedKind, cw: number, ch: number, look = ""): YardParts | null {
+  const key = partsKey(kind, cw, ch, look);
+  if (!yardParts.has(key) && structureYard(kind, cw, ch, look)) structurePixels(kind, cw, ch, 0, 0, look);
   return yardParts.get(key) ?? null;
 }
 
@@ -788,25 +649,6 @@ function liftProps(out: Uint32Array, w: number, box: YardBox): YardProp[] {
   return props;
 }
 
-/** A yard prop seen at a slant (Angle view): its art as from above, `rise`
- * rows of it hung below each column's foot in shade. Pure. */
-export function standingProp(prop: YardProp, rise: number): Uint32Array {
-  const { w, h, pixels } = prop, out = new Uint32Array(w * (h + rise));
-  out.set(pixels);
-  for (let x = 0; x < w; x++)
-    for (let y = 0; y < h; y++) {
-      const v = pixels[y * w + x];
-      if (v >>> 24 < 128 || (y + 1 < h && pixels[(y + 1) * w + x] >>> 24 >= 128)) continue;
-      const rgb = ((v & 0xff) << 16) | (v & 0xff00) | ((v >>> 16) & 0xff);
-      for (let d = 1; d <= rise; d++) {
-        const i = (y + d) * w + x;
-        if (out[i]) break;
-        out[i] = rgba(shade(rgb, d === 1 ? 0.5 : 0.7));
-      }
-    }
-  return out;
-}
-
 /** A yard's earth at art pixel (x, y). */
 const yardDirt = (x: number, y: number) => C.dirt[hash(x, y, 43) % 5 === 0 ? 0 : hash(x, y, 44) % 4 === 0 ? 2 : 1];
 
@@ -820,21 +662,12 @@ function takeYardBox() {
 }
 
 /** Where a yarded lot from `y0` to `y1` parts its yard from its hall, the
- * hall taking `share` of it, and records it (`yardEnd`). Under a `hallDrop`
- * the roof is a quarter shorter and the yard runs on under it: `seen` is
- * where the yard's ground is still seen above the lifted hall. */
+ * hall taking `share` of it, and records it (`yardEnd`). */
 function yardSplit(y0: number, y1: number, share: number) {
-  let split = y1 - Math.round((y1 - y0) * share), seen = split;
-  if (hallDrop) {
-    split = y1 - Math.round((y1 - split) * 0.75);
-    seen = split - hallDrop;
-  }
+  const split = y1 - Math.round((y1 - y0) * share);
   yardEnd = split;
-  return { split, seen };
+  return { split, seen: split };
 }
-
-/** Angle view's lift of the hall being painted, in art pixels (0 seen from above). */
-let hallDrop = 0;
 
 /** The art row where the last yarded building painted (`guild`, the archer
  * barracks) parts its open yard (above) from its hall, or null. */
@@ -845,18 +678,15 @@ const yards = new Map<string, number>();
  * cells, in `look`) are open yard, fenced ground with nothing standing:
  * the yard's own fence and what lies in it, up to and including the line
  * it shares with the hall. 0 for a building with none, or an artist's
- * sprite. Shadows fall only from the hall, and Angle view lifts only the
- * hall (with a `drop`, as `structurePixels` draws it then). */
-export function structureYard(kind: string, cw: number, ch: number, look = "", drop = 0): number {
+ * sprite. Shadows fall only from the hall. */
+export function structureYard(kind: string, cw: number, ch: number, look = ""): number {
   if (!(kind in PAINT)) return 0;
-  const k = kind as PlacedKind, key = `${k}:${cw}x${ch}:${artLook(k, look)}:${drop}`;
+  const k = kind as PlacedKind, key = `${k}:${cw}x${ch}:${artLook(k, look)}`;
   let rows = yards.get(key);
   if (rows === undefined) {
     const w = cw * ART, h = ch * ART;
     yardEnd = null;
-    hallDrop = drop;
     if (!artOverride(ART_NAMES.structure(k, cw, ch, artLook(k, look)), w, h)) PAINT[k](buildingPen(new Uint32Array(w * h), w, h), artLook(k, look));
-    hallDrop = 0;
     rows = yardEnd === null ? 0 : yardEnd + 1;
     yardEnd = null;
     yards.set(key, rows);
@@ -1245,8 +1075,7 @@ function paintBranchDen(p: Pix, look: string, token: readonly string[], pal: Rec
   const w = token[0].length, h = token.length;
   // On the hall's top corners; a yarded hall stands south of its yard, the
   // third token then at the yard's far end.
-  // (Under Angle view's peaked north end, a hall's pair sit below the peak.)
-  const top = yardEnd !== null ? yardEnd + 1 : wallDepth ? y0 + 2 + Math.round((x1 - x0) * 0.45) : y0 + 1, foot = yardEnd === null ? y1 - h : y0 + 1;
+  const top = yardEnd !== null ? yardEnd + 1 : y0 + 1, foot = yardEnd === null ? y1 - h : y0 + 1;
   glyph(p, x0 + 1, top, token, pal);
   glyph(p, x1 - w, top, token, pal);
   if (worn) glyph(p, Math.round((x0 + x1 - w) / 2), foot, token, pal);
@@ -1923,8 +1752,7 @@ function paintMageGuild(p: Pix, look: string) {
   hall(p, x0, y0, x1, y1, pyro ? C.scorch : cinders ? C.char[2] : C.wine[1]);
   // Ember runes glowing on the four slopes, each a lit pixel and its dimmer
   // tail.
-  // (Under Angle view's peaked north end, the upper pair sit lower.)
-  const ny = y0 + (wallDepth ? 11 : 6);
+  const ny = y0 + 6;
   for (const [rx, ry, tx] of [[x0 + 6, ny, 1], [x1 - 6, ny, -1], [x0 + 6, y1 - 6, 1], [x1 - 6, y1 - 6, -1]]) {
     p.set(rx, ry, C.ember);
     p.set(rx + tx, ry + 1, C.fire[0]);
@@ -2300,36 +2128,10 @@ function paintRepairShop(p: Pix) {
   p.set(sx + 3, y1 - 2, C.stone[3]); p.set(sx + 4, y1 - 2, C.stone[2]);
   for (const bx of [x1 - 4, x1 - 2]) { p.set(bx, y1 - 1, C.stone[3]); p.set(bx + 1, y1 - 1, C.stone[2]); p.set(bx, y1, C.stone[2]); p.set(bx + 1, y1, C.stone[1]); }
   p.set(x1 - 3, y1 - 2, C.stone[3]); p.set(x1 - 2, y1 - 2, C.stone[2]);
-  if (!wallDepth) {
-    // The hammer sign over the door, on its bracket.
-    const hx = sx - 6, hy = y1 - 2;
-    for (let dx = 0; dx < 4; dx++) { p.set(hx + dx, hy, C.plank[3]); p.set(hx + dx, hy + 1, C.plank[2]); }
-    p.set(hx + 1, hy, C.iron[3]); p.set(hx + 2, hy, C.iron[3]); p.set(hx + 2, hy + 1, C.plank[0]);
-    return;
-  }
-  // Seen at a slant: the workshop's boarded front, door and windows, the
-  // sign, a row left above them for the outline.
-  const top = y1 + 2, rows = wallDepth - 1;
-  frontWall(p, x0, sx, top, rows, "timber", true, 4);
-  const sgx = x0 + Math.round((sx - x0) / 2) + 3;
-  if (rows >= 4) {
-    for (let dx = 0; dx < 4; dx++) { p.set(sgx + dx, top + 1, C.plank[3]); p.set(sgx + dx, top + 2, C.plank[2]); }
-    p.set(sgx + 1, top + 1, C.iron[3]); p.set(sgx + 2, top + 1, C.iron[3]); p.set(sgx + 2, top + 2, C.plank[0]);
-  }
-  // The lean-to's open front: posts, the dark inside, the bench and its
-  // block, and stone stacked by the post.
-  for (let k = 0; k < rows; k++)
-    for (let x = sx + 1; x <= x1; x++) {
-      const post = x === sx + 1 || x === x1 || x === Math.round((sx + x1) / 2) + 1;
-      p.set(x, top + k, k === 0 ? shade(C.plank[0], 0.8) : post ? C.timber : k === rows - 1 ? 0x4a3a2a : 0x2e241a);
-    }
-  const bench = top + rows - 3;
-  for (let x = sx + 2; x <= sx + 5; x++) p.set(x, bench, C.plank[3]);
-  p.set(sx + 2, bench + 1, C.plank[0]); p.set(sx + 5, bench + 1, C.plank[0]);
-  p.set(sx + 3, bench - 1, C.stone[3]); p.set(sx + 4, bench - 1, C.stone[2]);
-  for (const [bx, by] of [[x1 - 4, top + rows - 2], [x1 - 2, top + rows - 2], [x1 - 3, top + rows - 4]] as const) {
-    p.set(bx, by, C.stone[3]); p.set(bx + 1, by, C.stone[2]); p.set(bx, by + 1, C.stone[2]); p.set(bx + 1, by + 1, C.stone[1]);
-  }
+  // The hammer sign over the door, on its bracket.
+  const hx = sx - 6, hy = y1 - 2;
+  for (let dx = 0; dx < 4; dx++) { p.set(hx + dx, hy, C.plank[3]); p.set(hx + dx, hy + 1, C.plank[2]); }
+  p.set(hx + 1, hy, C.iron[3]); p.set(hx + 2, hy, C.iron[3]); p.set(hx + 2, hy + 1, C.plank[0]);
 }
 
 // ── The Realm's economy buildings, each filling its whole city tile ──────────

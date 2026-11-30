@@ -3,6 +3,7 @@
  * banner). Presentation only. */
 import { ART, WALL_FACE_HANG } from "./art-scale.ts";
 import type { Building } from "./citygen.ts";
+import { angledDepth, angledHouseDepth, angledKeep, hasRecipe } from "./angle-recipes.ts";
 
 let on = false;
 /** Whether Angle view is on (`setAngleView` in `city-layer.ts` sets it). */
@@ -11,9 +12,13 @@ export function setAngled(value: boolean) {
   on = value;
 }
 
-/** How many art pixels building `b`'s south face hangs below its roof in
- * Angle view: towers stand tallest after the keep, houses lowest. */
+/** How many art pixels building `b` rises above its lot in Angle view: a
+ * placed structure, a house or the keep by its block model
+ * (`angle-recipes.ts`), anything else by its hung face. */
 export function faceDepth(b: Building): number {
+  if (b.kind === "house") return angledHouseDepth(b.rect.w, b.rect.h);
+  if (b.kind === "keep" && b.rect.w >= 3) return angledKeep().depth;
+  if (hasRecipe(b.kind)) return angledDepth(b.kind, b.rect.w, b.rect.h);
   return kindFaceDepth(b.kind);
 }
 

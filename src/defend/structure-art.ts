@@ -1,5 +1,6 @@
 import { drawSquareRange } from "./square-range-art.ts";
-import { FENCE_RISE, HALL_FACE, angled, kindFaceDepth } from "./angle-view.ts";
+import { angled } from "./angle-view.ts";
+import { angledDepth, angledStructure, hasRecipe } from "./angle-recipes.ts";
 import { ANGLED_KEEP_H, ANGLED_KEEP_W, angledKeepPixels } from "./keep-angle-art.ts";
 import { sourcePixels } from "./sprite-source.ts";
 import { flagPixels as profilePixels, type Flag } from "../profile/model.ts";
@@ -17,7 +18,7 @@ import { drawSprite, sprite, spriteCanvas } from "./damage-art.ts";
 import { ART_NAMES, artOverride } from "./art-overrides.ts";
 import { onPixelArt } from "./pixel-sprites.ts";
 
-import { artLook, standingProp, structurePixels, structureRubblePixels, structureYard, structureYardParts, type YardParts } from "./tower-art.ts";
+import { artLook, structurePixels, structureRubblePixels, structureYard, structureYardParts, type YardParts } from "./tower-art.ts";
 import { drawFenceSections } from "./fences.ts";
 import type { PlacedKind } from "./layout.ts";
 
@@ -39,57 +40,42 @@ export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKi
   const cw = Math.max(1, Math.round(box.w / box.px)), ch = Math.max(1, Math.round(box.h / box.px));
   if (kind === "keep") return paintKeep(c, { x, y, w, h, px: box.px }, stage, angle);
   const look = artLook(kind, path);
-  // Angle view has its own art, seen at a slant: roofs leaning toward the
-  // viewer, gable ends and south walls with their doors and windows hung
-  // below the lot (drawn lifted by as much), a yarded hall's roof shorter,
-  // its yard running on under it.
-  const depth = angle ? kindFaceDepth(kind) : 0;
-  const drop = angle && structureYard(kind, cw, ch, look) ? HALL_FACE : 0;
-  const art = sprite(`${kind}:${cw}x${ch}:${stage}:${seed}${look ? `:${look}` : ""}${angle ? `:a${depth}:${drop}` : ""}`, cw * ART, ch * ART + depth, () => structurePixels(kind, cw, ch, stage, seed, look, drop, depth));
-  drawSprite(c, art, x, y, w, depth ? Math.round(box.y + box.h + (depth * box.px) / ART) - y : h);
-  paintYard(c, kind, box, cw, ch, look, angle, drop, depth);
+  // Angle view has its own art, built from blocks seen at a slant
+  // (`angle-recipes.ts`): as tall as its lot plus its height above it,
+  // drawn so that, lifted by its kind's depth (`liftOf`), its lot's rows
+  // sit on the lot.
+  if (angle && hasRecipe(kind)) {
+    const r = angledStructure(kind, cw, ch, look, stage, seed), lift = angledDepth(kind, cw, ch), k = box.px / ART;
+    const art = sprite(`angled:${kind}:${cw}x${ch}:${stage}:${seed}:${look}`, r.w, r.h, () => r.pixels);
+    const top = Math.round(box.y + (lift - r.depth) * k);
+    drawSprite(c, art, x, top, w, Math.round(box.y + box.h + lift * k) - top);
+    return;
+  }
+  const art = sprite(`${kind}:${cw}x${ch}:${stage}:${seed}${look ? `:${look}` : ""}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, stage, seed, look));
+  drawSprite(c, art, x, y, w, h);
+  paintYard(c, kind, box, cw, ch, look);
 }
-
-/** Angle view: how many art pixels a yard's props stand up. */
-const PROP_RISE = 3;
 
 /** A yarded structure's fence and what stands in its yard, drawn over its
  * art (`structureYardParts`), only over the yard's rows so the hall stays
- * in front; seen at a slant (`angle`) they stand up. */
-function paintYard(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, cw: number, ch: number, look: string, angle: boolean, drop: number, depth: number) {
-  const parts = structureYardParts(kind as PlacedKind, cw, ch, look, drop, depth);
+ * in front. */
+function paintYard(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, cw: number, ch: number, look: string) {
+  const parts = structureYardParts(kind as PlacedKind, cw, ch, look);
   if (!parts) return;
   const k = box.px / ART, ox = box.x / box.px, oy = box.y / box.px;
   c.save();
   c.beginPath();
   c.rect(-1e6, -1e6, 2e6, 1e6 + Math.round(box.y + parts.rows * k));
   c.clip();
+  parts.props.forEach((prop, i) => {
+    const art = sprite(`yard:${kind}:${cw}x${ch}:${look}:${i}`, prop.w, prop.h, () => prop.pixels);
+    const X = Math.round(box.x + prop.x * k), Y = Math.round(box.y + prop.y * k);
+    drawSprite(c, art, X, Y, Math.round(box.x + (prop.x + prop.w) * k) - X, Math.round(box.y + (prop.y + prop.h) * k) - Y);
+  });
   // Posts only at the fence's two corners, at the ends of its north rail.
   const north = parts.fence.find((f) => f.y1 === f.y2);
   const corners = north ? [{ x: ox + north.x1, y: oy + north.y1 }, { x: ox + north.x2, y: oy + north.y2 }] : [];
-  // At a slant the side rails run on under the hall (past the clip by
-  // more than their raised south end), so they pass behind its roof
-  // rather than stopping short of it.
-  const under = angle ? (FENCE_RISE + 4) / ART : 0;
-  const fence = (pick: (f: YardParts["fence"][number]) => boolean) =>
-    drawFenceSections(c, box.px, parts.fence.filter(pick).map((f) => ({ x1: ox + f.x1, y1: oy + f.y1, x2: ox + f.x2, y2: oy + f.y2 + (f.x1 === f.x2 ? under : 0), broken: false })), false, undefined, angle, corners);
-  const rise = angle ? PROP_RISE : 0;
-  const props = () =>
-    parts.props.forEach((prop, i) => {
-      const art = sprite(`yard:${kind}:${cw}x${ch}:${look}:${drop}:${i}:${rise}`, prop.w, prop.h + rise, () => (rise ? standingProp(prop, rise) : prop.pixels));
-      const X = Math.round(box.x + prop.x * k), Y = Math.round(box.y + (prop.y - rise) * k);
-      drawSprite(c, art, X, Y, Math.round(box.x + (prop.x + prop.w) * k) - X, Math.round(box.y + (prop.y + prop.h) * k) - Y);
-    });
-  // From above the fence stands over what's in the yard; at a slant the
-  // north fence is behind it and the sides beside it.
-  if (angle) {
-    fence((f) => f.y1 === f.y2);
-    props();
-    fence((f) => f.x1 === f.x2);
-  } else {
-    props();
-    fence(() => true);
-  }
+  drawFenceSections(c, box.px, parts.fence.map((f) => ({ x1: ox + f.x1, y1: oy + f.y1, x2: ox + f.x2, y2: oy + f.y2, broken: false })), false, undefined, false, corners);
   c.restore();
 }
 
