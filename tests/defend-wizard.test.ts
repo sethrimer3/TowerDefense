@@ -91,3 +91,23 @@ test("battles with wizard towers replay exactly from their seed", () => {
   };
   assert.equal(run(), run());
 });
+
+test("a wizard tower's charge follows its rest and its next spell, for the charging circle", () => {
+  const { sim, tower, at } = wizardSim();
+  const wizards = new Wizards();
+  assert.equal(wizards.charge(sim, tower).p, 1, "ready before its first cast");
+  assert.equal(wizards.charge(sim, tower).spell, "fire");
+  orc(sim, at.x, at.y - 3);
+  wizards.step(sim, 1 / 30);
+  let ch = wizards.charge(sim, tower);
+  assert.equal(ch.pouring, true, "no circle while the flame pours");
+  assert.equal(ch.cast?.spell, "fire");
+  assert.equal(ch.spell, "frost", "it builds ice next");
+  for (let t = 0; t < FLAME_SECONDS + 0.1; t += 1 / 30) { wizards.step(sim, 1 / 30); stepFlames(sim, wizards, 1 / 30); }
+  ch = wizards.charge(sim, tower);
+  assert.equal(ch.pouring, false);
+  assert.ok(ch.p < 0.1, `rest just begun: ${ch.p}`);
+  let last = ch.p;
+  for (let i = 0; i < 20; i++) { wizards.step(sim, 1 / 30); const p = wizards.charge(sim, tower).p; assert.ok(p >= last); last = p; }
+  assert.ok(last > 0.3 && last <= 1, `charging: ${last}`);
+});

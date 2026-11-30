@@ -630,7 +630,8 @@ export class DefendSim {
   private terrain: FieldTerrain;
   private towers = new Towers();
   private barracks = new Barracks();
-  private wizards = new Wizards();
+  /** Wizard towers' turns and rests (the renderer reads their charge). */
+  readonly wizards = new Wizards();
   /** Sigil towers' charge (the renderer reads it for their glow). */
   readonly sigilTowers = new SigilTowers();
   private darkKeeps = new DarkKeeps();
@@ -698,7 +699,7 @@ export class DefendSim {
     this.soldiers = this.soldiers.filter(s => s.home !== id);
     this.skyPalaces = this.skyPalaces.filter(p => p.id !== id);
     this.towers.cooldown.delete(id); this.towers.focus.delete(id); this.barracks.training.delete(id);
-    this.wizards.next.delete(id); this.wizards.rest.delete(id); this.sigilTowers.forget(id);
+    this.wizards.forget(id); this.sigilTowers.forget(id);
     for(let corner=0;corner<4;corner++)this.darkKeeps.cooldown.delete(id*4+corner);
     this.rallies.delete(id);this.mineAims.delete(id);this.crosshairs.delete(id);this.orders.delete(id);
     this.chrono.delete(id); this.wispOwners.delete(id);

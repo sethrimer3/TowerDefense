@@ -85,11 +85,33 @@ const FLAME_TURN = 3.2;
 /** How long the shards stand after the front has passed, for the renderer. */
 export const FROST_LINGER = 1.6;
 
+/** What a wizard tower is building in its magic circle (`charge-art.ts`). */
+export type Spell = "fire" | "frost" | "lightning" | "sigil";
+
 /** Each wizard tower's next attack and rest. */
 export class Wizards {
   readonly next = new Map<number, "flame" | "ice">();
   readonly rest = new Map<number, number>();
+  /** How long each tower's current rest was when it began, and when (on
+   * the sim's clock) and what it last cast. Bookkeeping for the renderer's
+   * charging circles only: nothing in the battle reads them. */
+  readonly span = new Map<number, number>();
+  readonly cast = new Map<number, { at: number; spell: Spell }>();
   private waves = 0;
+
+  /** Starts tower `id` resting `seconds`. */
+  private rested(id: number, seconds: number) {
+    this.rest.set(id, seconds);
+    this.span.set(id, seconds);
+  }
+
+  private casting(sim: DefendSim, id: number, spell: Spell) {
+    this.cast.set(id, { at: sim.time, spell });
+  }
+
+  forget(id: number) {
+    this.next.delete(id); this.rest.delete(id); this.span.delete(id); this.cast.delete(id);
+  }
 
   step(sim: DefendSim, dt: number) {
     for (const b of sim.map.buildings) {
@@ -111,10 +133,11 @@ export class Wizards {
     const target = sim.buildingTarget(b,range);
     if (!target) {
       const duration=FLAME_SECONDS*(paths(sim,b).pyro>=3?PYRO.burn:1),damage=flameDps(sim.levels.wizardFlame??0)*sim.bonuses.towerDamage*PYRO.damage[paths(sim,b).pyro]*duration;
-      chargeIdle(sim,c,range,damage,()=>true,()=>{this.rest.set(b.id,WIZARD_REST+duration);this.next.set(b.id,"ice");});return;
+      chargeIdle(sim,c,range,damage,()=>true,()=>{this.rested(b.id,WIZARD_REST+duration);this.casting(sim,b.id,"fire");this.next.set(b.id,"ice");});return;
     }
     const dur = paths(sim, b).pyro >= 3 ? FLAME_SECONDS * PYRO.burn : FLAME_SECONDS;
     sim.flames.push({ tower: b.id, x: c.x, y: c.y - 0.4, ...toward(c.x, c.y - 0.4, target.x, target.y), t: 0, dur, range, target: target.id });
+    this.casting(sim, b.id, "fire");
     this.next.set(b.id, "ice");
   }
 
@@ -123,12 +146,13 @@ export class Wizards {
     const c = center(b.rect), range = fireReach(sim, b);
     const target = sim.buildingTarget(b,range);
     if (!target) {const damage=flameDps(sim.levels.wizardFlame??0)*STORM.damage*(rank>=3?STORM.surge:1)*sim.bonuses.towerDamage;
-      chargeIdle(sim,c,range,damage,()=>true,()=>{this.rest.set(b.id,WIZARD_REST);this.next.set(b.id,"ice");});return;}
+      chargeIdle(sim,c,range,damage,()=>true,()=>{this.rested(b.id,WIZARD_REST);this.casting(sim,b.id,"lightning");this.next.set(b.id,"ice");});return;}
     const surge = rank >= 3 ? STORM.surge : 1;
     const damage = flameDps(sim.levels.wizardFlame ?? 0) * STORM.damage * surge * sim.bonuses.towerDamage;
     chainBolt(sim, { x: c.x, y: c.y - 0.9 }, target, damage, STORM.links[rank], STORM.jump[rank]);
+    this.casting(sim, b.id, "lightning");
     this.next.set(b.id, "ice");
-    this.rest.set(b.id, WIZARD_REST);
+    this.rested(b.id, WIZARD_REST);
   }
 
   private ice(sim: DefendSim, b: Building) {
@@ -136,19 +160,31 @@ export class Wizards {
     const range = iceReach(sim, b);
     const target = sim.buildingTarget(b,range);
     if (!target) {const rest=paths(sim,b).ice?WIZARD_REST/2:WIZARD_REST;
-      chargeIdle(sim,c,range,iceDamage(sim.levels.wizardIce??0)*sim.bonuses.towerDamage*(paths(sim,b).rime>=2?RIME.damage:1),()=>true,()=>{this.rest.set(b.id,rest);this.next.set(b.id,"flame");});return;}
+      chargeIdle(sim,c,range,iceDamage(sim.levels.wizardIce??0)*sim.bonuses.towerDamage*(paths(sim,b).rime>=2?RIME.damage:1),()=>true,()=>{this.rested(b.id,rest);this.casting(sim,b.id,"frost");this.next.set(b.id,"flame");});return;}
     sim.frosts.push({
       ...(sim.bonuses.structurePaths ? { tower: b.id } : {}), x: c.x, y: c.y, ...toward(c.x, c.y, target.x, target.y), spread: ICE_SPREAD,
       r: 0.6, range, t: 0, seed: b.id * 7919 + this.waves++ * 104729, hit: [],
     });
+    this.casting(sim, b.id, "frost");
     this.next.set(b.id, "flame");
     // The Frost tower's ice comes twice as often, with no flames between.
-    this.rest.set(b.id, paths(sim, b).ice ? WIZARD_REST / 2 : WIZARD_REST);
+    this.rested(b.id, paths(sim, b).ice ? WIZARD_REST / 2 : WIZARD_REST);
   }
 
   /** A flame that has burned out leaves its tower resting. */
   ended(tower: number) {
-    this.rest.set(tower, WIZARD_REST);
+    this.rested(tower, WIZARD_REST);
+  }
+
+  /** Where tower `b` stands in building its next spell, for the renderer:
+   * how far along (0 to 1, 1 holding fully charged), what it is building,
+   * whether a flame is pouring from it now, and its last cast. */
+  charge(sim: DefendSim, b: Building) {
+    const { fire, ice, bolt } = paths(sim, b);
+    const turn = fire ? "flame" : ice ? "ice" : (this.next.get(b.id) ?? "flame");
+    const spell: Spell = turn === "ice" ? "frost" : bolt ? "lightning" : "fire";
+    const rest = this.rest.get(b.id) ?? 0, span = this.span.get(b.id) ?? 0;
+    return { p: span > 0 ? Math.min(1, Math.max(0, 1 - rest / span)) : 1, spell, span, pouring: sim.flames.some((f) => f.tower === b.id), cast: this.cast.get(b.id) };
   }
 }
 

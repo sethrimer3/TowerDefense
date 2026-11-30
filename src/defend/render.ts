@@ -67,7 +67,8 @@ import { RiverLife } from "./river-art.ts";
 import { ENEMIES } from "./catalog.ts";
 import { GroundRelief, type ReliefLight } from "./ground-relief.ts";
 import { WizardArt, flameLights } from "./wizard-art.ts";
-import { drawSigilCharge, drawSigils, sigilLights } from "./sigil-art.ts";
+import { drawSigils, sigilLights } from "./sigil-art.ts";
+import { chargeLights, drawCharges } from "./charge-art.ts";
 import { drawBlazes, mageLights } from "./mage-art.ts";
 import { stabLights } from "./valkyrie-art.ts";
 import { heroLights } from "./hero-art.ts";
@@ -1041,7 +1042,7 @@ export class DefendRenderer {
     else {
       // Combat art advances on the fixed simulation clock. Keep screen pixels
       // (including artPen's camera snapping), never rescale a cached frame.
-      const key = `${sim.time}:${sim.mapVersion}:${sim.effects.length}:${sim.scorches.length}:${sim.enemies.length}:${sim.soldiers.length}:${sim.civilians.length}:${this.px}:${c.canvas.width}:${c.canvas.height}:${this.cam.s}:${this.cam.x}:${this.cam.y}:${!!torches}:${opts.healthbars === true}:${!!opts.simpleEnemies}:${!!opts.simpleTroops}:${!!opts.mergedOutlines}:${opts.reduceMotion}:${this.protectCombat}:${pixelKey()}:${cornersKey()}${opts.sides ? ":" + sim.soldiers.map(u => `${u.id}=${opts.sides!.ink(u.id) ?? ""}`).join(",") : ""}`;
+      const key = `${sim.time}:${sim.mapVersion}:${sim.effects.length}:${sim.scorches.length}:${sim.enemies.length}:${sim.soldiers.length}:${sim.civilians.length}:${this.px}:${c.canvas.width}:${c.canvas.height}:${this.cam.s}:${this.cam.x}:${this.cam.y}:${!!torches}:${opts.healthbars === true}:${!!opts.simpleEnemies}:${!!opts.simpleTroops}:${!!opts.mergedOutlines}:${opts.reduceMotion}:${opts.sheen !== false}:${this.protectCombat}:${pixelKey()}:${cornersKey()}${opts.sides ? ":" + sim.soldiers.map(u => `${u.id}=${opts.sides!.ink(u.id) ?? ""}`).join(",") : ""}`;
       // Below the simulation's 30 Hz every frame repaints the cache: the extra
       // screen-sized clear and copy only add to the frame, so paint straight
       // onto the board until a frame comes round that the cache would have kept.
@@ -1069,7 +1070,6 @@ export class DefendRenderer {
     }
     // Chilled enemies twinkle on wall time, independently of simulation ticks.
     this.wizard.drawChill(c, this.px, sim, opts.now);
-    drawSigilCharge(c, this.px, sim, opts.now, opts.reduceMotion);
   }
 
   private paintCombat(c: CanvasRenderingContext2D, sim: DefendSim, torches: Burning | null, opts: DrawOptions) {
@@ -1105,6 +1105,8 @@ export class DefendRenderer {
         c.restore();
       }
     }
+    // Wizard towers' charging circles float over their roofs, above everyone.
+    drawCharges(c, this.px, sim, { reduceMotion: opts.reduceMotion, ultra: opts.sheen !== false });
   }
 
   /** The trees over everyone, half faded over anyone under them, and in a
@@ -1662,16 +1664,16 @@ export class DefendRenderer {
   private drawLighting(map: CityMap, sim: DefendSim | null, weather: Weather, opts: DrawOptions) {
     const frame: LightFrame = { px: this.px, now: opts.now, reduceMotion: opts.reduceMotion, intact: standing(map, sim) };
     const empty = { carried: [], relief: [] };
-    const flames = sim ? flameLights(sim) : empty, mages = sim ? mageLights(sim) : empty, stabs = sim ? stabLights(sim) : empty, hero = sim ? heroLights(sim) : empty, dark = sim ? darkLights(sim) : empty, meteors = sim ? meteorLights(sim) : empty, bullets = sim ? bulletLights(sim) : empty, sigils = sim ? sigilLights(sim) : empty;
+    const flames = sim ? flameLights(sim) : empty, mages = sim ? mageLights(sim) : empty, stabs = sim ? stabLights(sim) : empty, hero = sim ? heroLights(sim) : empty, dark = sim ? darkLights(sim) : empty, meteors = sim ? meteorLights(sim) : empty, bullets = sim ? bulletLights(sim) : empty, sigils = sim ? sigilLights(sim) : empty, charges = sim ? chargeLights(sim) : empty;
     const ambient = ambientFor(weather, opts.night, this.previousArea ? this.previousWeather : null, this.areaMix);
     if (opts.sun) ambient.alpha *= Math.min(1, opts.night * 3);
     this.lighting.drawLight(this.ctx, frame, ambient, {
-      torches: [...(sim ? this.carried(sim) : []), ...this.cityLife.lights(this.lighting.solarTime ?? 0), ...flames.carried, ...mages.carried, ...stabs.carried, ...hero.carried, ...dark.carried, ...meteors.carried, ...bullets.carried, ...sigils.carried],
+      torches: [...(sim ? this.carried(sim) : []), ...this.cityLife.lights(this.lighting.solarTime ?? 0), ...flames.carried, ...mages.carried, ...stabs.carried, ...hero.carried, ...dark.carried, ...meteors.carried, ...bullets.carried, ...sigils.carried, ...charges.carried],
       solid: sim?.solid ?? this.cityLife.solid,
       version: sim?.mapVersion ?? -1,
     }, opts.sheen !== false);
     this.lighting.drawRelief(this.ctx, this.px, weather.rain ? 0.85 : 0.65);
-    if (sim) this.drawGroundRelief(map, sim, opts, [...flames.relief, ...mages.relief, ...stabs.relief, ...hero.relief, ...dark.relief, ...raisingLights(sim), ...meteors.relief, ...bullets.relief, ...sigils.relief, ...frostLights(sim), ...reinforceLights(sim)]);
+    if (sim) this.drawGroundRelief(map, sim, opts, [...flames.relief, ...mages.relief, ...stabs.relief, ...hero.relief, ...dark.relief, ...raisingLights(sim), ...meteors.relief, ...bullets.relief, ...sigils.relief, ...charges.relief, ...frostLights(sim), ...reinforceLights(sim)]);
     this.lighting.drawFlames(this.ctx, frame);
   }
 

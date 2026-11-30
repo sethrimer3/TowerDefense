@@ -3,9 +3,8 @@
  * circle is drawing (`sim.sigils`); everything here is presentation, every
  * pixel hashed from the circle's seed or the tower's id.
  *
- * - **Charging:** the tower's roof glows faintly, more as it fills, and
- *   specks like tiny fireflies gather round its roof one by one, drifting
- *   and blinking (held still under Reduce Motion).
+ * - **Charging:** drawn with every wizard tower's, as a charging circle
+ *   over its roof (`charge-art.ts`).
  * - **The circle:** a magic circle draws itself on the ground where the
  *   target stood: the outer ring traced round from the top, a second ring
  *   against it, an inner ring, a six-pointed star inside, then runes
@@ -16,9 +15,8 @@
 import { ART } from "./art-scale.ts";
 import { artPen } from "./pixel-fx.ts";
 import { hash01 } from "./grid.ts";
-import { liftPx } from "./angle-view.ts";
 import type { DefendSim } from "./sim.ts";
-import { sigilRank, type Sigil } from "./sigils.ts";
+import type { Sigil } from "./sigils.ts";
 import type { CarriedLight } from "./lighting.ts";
 import type { ReliefLight } from "./ground-relief.ts";
 
@@ -33,8 +31,6 @@ const INK = [
   ["#3c8ae0", "#9fe0ff", "#ffffff"],
 ];
 const SHADOW = "#120c1c";
-/** The charging glow and fireflies: violet and pale gold, or ice blue at III. */
-const GLOW = ["#8a74d8", "#7a68c4"], FLY = ["#fff2a8", "#e8dcff"], ICE_FLY = ["#c8f0ff", "#ffffff"];
 
 /** One pixel of a circle: where (art pixels from its middle), when in the
  * drawing it appears (0 to 1), and whether it is a lit one. */
@@ -130,45 +126,6 @@ function drawSigil(c: Ctx, dot: ReturnType<typeof artPen>, s: Sigil) {
     for (let y = -R + 1; y < R; y++) for (let x = -R + 1; x < R; x++) if (((x + y + flicker) & 1) === 0 && x * x + y * y < r2) dot(cx + x, cy + y);
   }
   c.globalAlpha = 1;
-}
-
-/** Charging Sigil towers: a faint glow over the roof and fireflies
- * gathering round it, on wall time. */
-export function drawSigilCharge(c: Ctx, px: number, sim: DefendSim, now: number, reduceMotion: boolean) {
-  let dot: ReturnType<typeof artPen> | undefined;
-  const t = reduceMotion ? 0 : now / 1000;
-  for (const b of sim.map.buildings) {
-    if (b.kind !== "sigilTower" || !sim.intact(b)) continue;
-    const q = sim.sigilTowers.charged(b.id);
-    if (q <= 0) continue;
-    dot ??= artPen(c, px);
-    c.save();
-    const lift = (liftPx(b, px) / px) * ART;
-    const cx = Math.round((b.rect.x + b.rect.w / 2) * ART), cy = Math.round((b.rect.y + b.rect.h / 2) * ART - lift);
-    const R = Math.round(Math.min(b.rect.w, b.rect.h) * ART * 0.32);
-    const ice = sigilRank(sim, b) >= 3;
-    // The roof's glow: a dithered disc, faint, filling in as it charges.
-    c.globalAlpha = 0.18 + 0.4 * q;
-    c.fillStyle = ice ? "#7ab8f0" : GLOW[0];
-    for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if (((x + y) & 1) === 0 && x * x + y * y <= R * R && hash01(b.id, 3, x, y) < q * 0.9 + 0.1) dot(cx + x, cy + y);
-    // Fireflies: one more for every sixteenth of the charge, each drifting on
-    // its own slow loop round the roof and blinking.
-    const flies = Math.floor(q * 16), colors = ice ? ICE_FLY : FLY;
-    for (let i = 0; i < flies; i++) {
-      const h1 = hash01(b.id, 4, i), h2 = hash01(b.id, 5, i), h3 = hash01(b.id, 6, i);
-      const a = h1 * Math.PI * 2 + t * (0.4 + h2 * 0.6) * (i % 2 ? 1 : -1), far = R * (0.9 + h3 * 1.3) + Math.sin(t * 1.7 + i) * 1.5;
-      const x = Math.round(cx + Math.cos(a) * far), y = Math.round(cy + Math.sin(a) * far * 0.8 - 2 - Math.sin(t * 2.3 + h2 * 6) * 2);
-      const blink = reduceMotion ? 1 : 0.5 + 0.5 * Math.sin(t * (3 + h3 * 3) + h1 * 9);
-      // A dim halo round each, then its bright speck.
-      c.globalAlpha = (0.35 + 0.65 * blink) * 0.35;
-      c.fillStyle = ice ? "#7ab8f0" : GLOW[0];
-      dot(x - 1, y); dot(x + 1, y); dot(x, y - 1); dot(x, y + 1);
-      c.globalAlpha = 0.35 + 0.65 * blink;
-      c.fillStyle = colors[i % 2];
-      dot(x, y);
-    }
-    c.restore();
-  }
 }
 
 /** The light a charged tower and a drawing circle cast at night. */
