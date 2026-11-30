@@ -40,6 +40,9 @@ light.
 | Tower shaft (2 × 2) | 18 |
 | Battlement merlons | 2 |
 | Keep curtain | 10, great tower 22 |
+| City wall (two cells thick) | 8, then a parapet and merlons, 10 in all |
+| Stone gate | towers 16, gatehouse 12, each with battlements |
+| Bastion (ballista) | 12 to the deck, 14 with battlements |
 | Fence rail, post | 4, 6 |
 | Yard props | 2 to 5 |
 
@@ -59,6 +62,23 @@ light.
   on the wall below.
 - Round towers take cones, square towers take hipped (pyramid) roofs or
   battlements.
+
+## Walls
+
+- The city wall, stone gates and bastions are blocks too (`angle-walls.ts`),
+  in the area's own stone. Each wall stone is a cell of a wall two cells
+  thick; it gets a parapet and merlons only on a side open to the outside
+  (or a breach), none toward the city or where it runs into a gate or
+  bastion.
+- A wall stone's art is cut from a model of it and its neighbours, keeping
+  only the pixels it draws, so stones join with no seams and the nearer
+  stones, painted later, cover it. Its outline is drawn inside its
+  silhouette, so joined stones meet without one.
+- A gate in a wall running east–west shows its passage through an arch in
+  its south face; where the outside is south its doors show and swing
+  inward. In a wall running north–south the gatehouse roofs the passage.
+- Spikes stand on the ground at the wall's foot. Ballistas stand on the
+  deck of their bastion or on the gate's towers or gatehouse.
 
 ## Light
 

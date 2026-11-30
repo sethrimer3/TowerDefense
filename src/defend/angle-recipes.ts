@@ -568,7 +568,7 @@ export const hasRecipe = (kind: string) => kind in RECIPES;
 
 /** `base` at damage `stage`: soot and cracks, then missing tiles, holes and
  * embers; only repaints, never clears. */
-function damaged(base: Render, stage: number, seed: number): Render {
+export function damaged(base: Render, stage: number, seed: number): Render {
   const px = base.pixels.slice(), { w, h } = base;
   const soot = 0x2e2925, hole = 0x15110e, ember = [0xc8542a, 0xf0a040];
   const put = (x: number, y: number, c: number) => {

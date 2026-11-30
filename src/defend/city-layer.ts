@@ -19,7 +19,7 @@ import { damageStage, drawSprite, maskMode, sprite, spriteCanvas, wallDamagePixe
 import { mooringPixels } from "./sky-palace-art.ts";
 import { GRASS, grassPatch, groundArt } from "./ground-art.ts";
 import { heights, paintShadows, shadowMask, type Footprint } from "./shadow-art.ts";
-import { TOWER as GATE_TOWER, gatePixels, gateRubblePixels } from "./gate-art.ts";
+import { GATE_FRAMES, TOWER as GATE_TOWER, gatePixels, gateRubblePixels } from "./gate-art.ts";
 import { WOOD_GATE, gateArtRect, woodGatePixels, woodGateRubblePixels } from "./wood-gate-art.ts";
 import { gateRect, type Side } from "./layout.ts";
 import { SPIKE_REACH, bastionPixels, bastionRubblePixels, spikePixels } from "./wall-defense-art.ts";
@@ -31,6 +31,7 @@ import { angled, faceDepth, liftOf, liftPx, setAngled, woodGateRise } from "./an
 import { orthogonal } from "./outline-corners.ts";
 import { KINDS, structureYard } from "./tower-art.ts";
 import { angledHouse, hasRecipe } from "./angle-recipes.ts";
+import { WALL_DEPTH, angledBastion, angledGate, angledWallCell, type WallCode } from "./angle-walls.ts";
 
 export { faceDepth, liftOf } from "./angle-view.ts";
 
@@ -434,7 +435,8 @@ function paintBuildingAt(p: Paint, b: Building) {
   }
   // The keep at full size has its own slanted art (`keep-angle-art.ts`).
   // So have the placed structures (`structurePixels`' depth).
-  const ownAngle = b.kind === "house" || (b.kind === "keep" && r.w >= 3) || (KINDS as readonly string[]).includes(b.kind);
+  // So have stone gates and bastions (`angle-walls.ts`).
+  const ownAngle = b.kind === "house" || (b.kind === "keep" && r.w >= 3) || (KINDS as readonly string[]).includes(b.kind) || b.kind === "wallBallista" || (b.kind === "gate" && !b.woodGate);
   if (angleView && !p.flat && !ownAngle && !b.woodGate && (!sim || sim.intact(b)) && !aloft(p, b)) paintFace(p, b);
   if (b.kind === "gate") {
     const side = b.gate!.side, a = gateArtRect(b);
@@ -444,8 +446,11 @@ function paintBuildingAt(p: Paint, b: Building) {
       paintArt(p, b.woodGate ? woodGateRubbleSprite(side, lotSeed(b)) : gateRubbleSprite(side, lotSeed(b)), art);
       return paintRebuilding(p, b);
     }
-    // Seen at a slant, a wooden gate's art stands taller, its faces hung
-    // below its posts and leaves (`woodGatePixels`' rise).
+    // Seen at a slant, a stone gate is its block model (`angledGate`), as
+    // tall as its lot and its depth, drawn lifted by that depth.
+    if (angleView && !p.flat && !b.woodGate) return paintArt(p, gateSpriteOf(b, 0, stageOf(sim, b), p.area), { ...art, h: art.h + liftPx(b, px) });
+    // A wooden gate's art stands taller, its faces hung below its posts and
+    // leaves (`woodGatePixels`' rise).
     if (b.woodGate) art.y -= woodGateLift(b, px);
     return paintArt(p, gateSpriteOf(b, b.woodGate && sim ? -1 : 0, stageOf(sim, b)), b.woodGate ? { ...art, h: art.h + woodGateLift(b, px) } : art);
   }
@@ -453,6 +458,10 @@ function paintBuildingAt(p: Paint, b: Building) {
     if (sim && !sim.intact(b)) {
       paintArt(p, sprite(`bastion:rubble:${lotSeed(b)}`, r.w * ART, r.h * ART, () => bastionRubblePixels(lotSeed(b))), box);
       return paintRebuilding(p, b);
+    }
+    if (angleView && !p.flat) {
+      const a = angledBastion(p.area, stageOf(sim, b), lotSeed(b));
+      return paintArt(p, sprite(`angled:bastion:${p.area}:${stageOf(sim, b)}:${lotSeed(b)}`, a.w, a.h, () => a.pixels), { ...box, h: box.h + liftPx(b, px) });
     }
     return paintArt(p, bastionSprite(stageOf(sim, b), lotSeed(b)), box);
   }
@@ -568,13 +577,8 @@ const SPIKE_OUT: Record<Side, readonly [number, number]> = { n: [0, -1], e: [1, 
  * stones, their tips reaching out past the wall's face (on the south, past
  * the brick face hanging below the stone). */
 function paintSpikes(p: Paint, outside = false) {
-  // In Angle view the stakes rise with the stones they line.
-  const up = angleView ? Math.round(p.px * FACE_HANG) : 0;
-  if (!up) return paintSpikeRows(p, outside);
-  p.c.save();
-  p.c.translate(0, -up);
+  // In Angle view the stakes stand on the ground at the wall's foot.
   paintSpikeRows(p, outside);
-  p.c.restore();
 }
 function paintSpikeRows({ c, px, map, solid }: Paint, outside: boolean) {
   for (const row of map.spikes ?? []) {
@@ -582,7 +586,7 @@ function paintSpikeRows({ c, px, map, solid }: Paint, outside: boolean) {
     for (const i of row.cells) {
       if (!solid(i)) continue;
       const cx = i % CELLS_W, cy = (i - cx) / CELLS_W;
-      const hung = wallFaces() && row.side === "s" && cy + 1 < CELLS_H && !solid(i + CELLS_W);
+      const hung = legacyWalls && !angleView && row.side === "s" && cy + 1 < CELLS_H && !solid(i + CELLS_W);
       const reach = SPIKE_REACH / ART + (hung ? FACE_HANG : 0);
       const x = Math.round((cx + dx * reach) * px), y = Math.round((cy + dy * reach) * px);
       const w = Math.round((cx + dx * reach + 1) * px) - x, h = Math.round((cy + dy * reach + 1) * px) - y;
@@ -629,9 +633,16 @@ export const gateSprite = (side: Side, frame: number, stage: number, seed: numbe
   return sprite(`gate:${side}:${frame}:${stage}:${seed}`, r.w * ART, r.h * ART, () => gatePixels(side, frame, stage, seed));
 };
 /** Gate `b`'s sprite, stone or wooden, with its doors at `frame`, drawn over
- * `gateArtRect(b)`. */
-export const gateSpriteOf = (b: Building, frame: number, stage: number) =>
-  b.woodGate ? woodGateSprite(b.gate!.side, frame, stage, lotSeed(b)) : gateSprite(b.gate!.side, frame, stage, lotSeed(b));
+ * `gateArtRect(b)`; given an `area`, a stone gate's Angle view model in it
+ * (drawn lifted, its depth above the rect). */
+export const gateSpriteOf = (b: Building, frame: number, stage: number, area?: AreaId) =>
+  b.woodGate ? woodGateSprite(b.gate!.side, frame, stage, lotSeed(b)) : area ? angledGateSprite(b.gate!.side, frame, stage, lotSeed(b), area) : gateSprite(b.gate!.side, frame, stage, lotSeed(b));
+/** A stone gate in Angle view (`angledGate`): its rect plus `GATE_DEPTH`
+ * rows above. */
+const angledGateSprite = (side: Side, frame: number, stage: number, seed: number, area: AreaId) => {
+  const a = angledGate(side, frame, GATE_FRAMES, area, stage, seed);
+  return sprite(`angled:gate:${side}:${frame}:${stage}:${seed}:${area}`, a.w, a.h, () => a.pixels);
+};
 const woodGateSprite = (side: Side, frame: number, stage: number, seed: number) => {
   const across = side === "e" || side === "w", u = WOOD_GATE.long * ART, v = WOOD_GATE.deep * ART, rise = woodGateRise();
   return sprite(`woodGate:${side}:${frame}:${stage}:${seed}:${rise}`, across ? v : u, (across ? u : v) + rise, () => woodGatePixels(side, frame, stage, seed, rise));
@@ -669,6 +680,25 @@ function paintWall(p: Paint, b: Building) {
     return map.wall[i] === 1 && solid(i);
   };
   const w = Math.round((cx + 1) * px) - x, h = Math.round((cy + 1) * px) - y;
+  // Angle view's stones are block models (`angledWallCell`), as tall as the
+  // cell and the wall's depth, drawn lifted by that depth; their outline is
+  // their own.
+  if (angleView && !p.flat) {
+    if (maskMode() === "rim") return;
+    const code = (dx: number, dy: number): WallCode => {
+      const nx = cx + dx, ny = cy + dy;
+      if (!cellInBounds(nx, ny)) return 0;
+      const i = cellIndex(nx, ny), o = map.buildings[map.owner[i]];
+      if (o && !o.fence && !o.woodGate && solid(i) && (o.kind === "gate" || o.kind === "wallBallista")) return 2;
+      if (map.wall[i] === 1 && solid(i) && (!o || (o.kind === "wall" && !o.fence))) return 1;
+      return map.city?.[i] ? 3 : 0;
+    };
+    const stage = stageOf(sim, b);
+    let codes = "";
+    for (let dy = -2; dy <= 3; dy++) for (let dx = -2; dx <= 2; dx++) codes += code(dx, dy);
+    const art = sprite(`angled:wall:${p.area}:${cx & 7}:${cy & 7}:${codes}:${stage}:${lotSeed(b)}`, ART, ART + WALL_DEPTH, () => angledWallCell(p.area, cx, cy, code, stage, lotSeed(b)).pixels, false);
+    return paintArt(p, art, { x, y, w, h: h + liftPx(b, px) });
+  }
   const face = wallFaces() && !standing(0, 1) && cy + 1 < CELLS_H;
   // A mask (`paintBuildingMask`): the stone and its face, or its outline alone.
   const mode = maskMode();

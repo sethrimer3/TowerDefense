@@ -4,7 +4,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { angled, facePixels, liftOf, setAngleView, wallFaces } from "../src/defend/city-layer.ts";
-import { ART, WALL_FACE_HANG } from "../src/defend/art-scale.ts";
+import { ART } from "../src/defend/art-scale.ts";
+import { BASTION_DEPTH, BASTION_Z, GATE_DEPTH, WALL_DEPTH, WALL_Z, angledBastion, angledGate, angledWallCell, type WallCode } from "../src/defend/angle-walls.ts";
 import type { Building } from "../src/defend/citygen.ts";
 import { Model, modelDepth, render } from "../src/defend/angle-blocks.ts";
 import { angledDepth, angledHouse, angledHouseDepth, angledStructure, hasRecipe } from "../src/defend/angle-recipes.ts";
@@ -55,7 +56,9 @@ test("Angle view lifts each standing sprite by its face, and nothing while off",
   setAngleView(true);
   assert.equal(liftOf(b("archerTower")), angledDepth("archerTower", 2, 2) / ART);
   assert.equal(liftOf(b("house")), angledHouseDepth(2, 2) / ART);
-  for (const kind of ["wall", "gate", "wallBallista"]) assert.equal(liftOf(b(kind)), WALL_FACE_HANG);
+  assert.equal(liftOf(b("wall")), WALL_DEPTH / ART);
+  assert.equal(liftOf(b("gate")), GATE_DEPTH / ART);
+  assert.equal(liftOf(b("wallBallista")), BASTION_DEPTH / ART);
   assert.equal(liftOf(b("wall", { fence: { x1: 0, y1: 0, x2: 1, y2: 0 } })), 0);
   assert.equal(liftOf(b("gate", { woodGate: true })), 0);
   setAngleView(false);
@@ -152,4 +155,45 @@ test("every placed structure and house is built from blocks within its lot", asy
     assert.equal(r.w, cw * ART);
     assert.equal(r.depth, angledHouseDepth(cw, ch));
   }
+});
+
+test("a wall stone stands WALL_Z high, battlemented only toward open ground", () => {
+  // A straight wall two cells thick running east–west, the city to the
+  // south, open ground to the north.
+  const code = (row: number) => (_dx: number, dy: number): WallCode => (dy + row < 0 ? 0 : dy + row < 2 ? 1 : 3);
+  const back = angledWallCell("moss", 10, 10, code(0)), front = angledWallCell("moss", 10, 11, code(1));
+  for (const r of [back, front]) {
+    assert.equal(r.w, ART);
+    assert.equal(r.h, ART + WALL_DEPTH);
+  }
+  const solid = (r: typeof back, row: number) => Array.from({ length: r.w }, (_, x) => r.pixels[row * r.w + x] >>> 24 === 255);
+  // The front stone's south face reaches its foot; nothing below the lot.
+  assert.ok(solid(front, front.h - 1).every(Boolean));
+  // Its own top shows WALL_Z rows above its foot, its face below it.
+  assert.ok(solid(front, front.h - 1 - WALL_Z).some(Boolean));
+  // The back stone's merlons rise above the walk (toward the open north),
+  // alternating; the front stone (toward the city) has none.
+  const merlonRow = back.h - ART - WALL_DEPTH;
+  const m = solid(back, merlonRow);
+  assert.ok(m.some(Boolean) && !m.every(Boolean), "merlons alternate");
+  assert.ok(!solid(front, front.h - ART - WALL_DEPTH).some(Boolean), "no merlons toward the city");
+  // Damage only repaints.
+  const hurt = angledWallCell("moss", 10, 11, code(1), 2, 5);
+  assert.deepEqual(hurt.pixels.map((v) => (v >>> 24 === 255 ? 1 : 0)), front.pixels.map((v) => (v >>> 24 === 255 ? 1 : 0)));
+});
+
+test("stone gates and bastions are block models, their doors swinging on the south", () => {
+  for (const side of ["n", "s", "e", "w"] as const) {
+    const g = angledGate(side, 0, 5, "moss");
+    const across = side === "e" || side === "w";
+    assert.equal(g.w, (across ? 2 : 4) * ART);
+    assert.equal(g.h, (across ? 4 : 2) * ART + GATE_DEPTH);
+  }
+  // A gate whose outside is south shows its doors through the arch, and
+  // they open.
+  assert.notDeepEqual(angledGate("s", 0, 5, "moss").pixels, angledGate("s", 4, 5, "moss").pixels);
+  const bastion = angledBastion("desert");
+  assert.equal(bastion.w, 2 * ART);
+  assert.equal(bastion.depth, BASTION_DEPTH);
+  assert.ok(BASTION_Z > WALL_Z);
 });

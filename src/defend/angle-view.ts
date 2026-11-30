@@ -1,9 +1,10 @@
 /** Angle view's state and measures, shared by the city layer and what is
  * drawn over the buildings each frame (gates swinging, ballistas, the keep's
  * banner). Presentation only. */
-import { ART, WALL_FACE_HANG } from "./art-scale.ts";
+import { ART } from "./art-scale.ts";
 import type { Building } from "./citygen.ts";
 import { angledDepth, angledHouseDepth, angledKeep, hasRecipe } from "./angle-recipes.ts";
+import { BASTION_DEPTH, BASTION_Z, GATE_DEPTH, GATE_HOUSE_Z, GATE_TOWER_Z, WALL_DEPTH } from "./angle-walls.ts";
 
 let on = false;
 /** Whether Angle view is on (`setAngleView` in `city-layer.ts` sets it). */
@@ -26,7 +27,9 @@ export function faceDepth(b: Building): number {
 export function kindFaceDepth(kind: string): number {
   if (kind === "house") return 5;
   if (kind === "keep") return 11;
-  if (kind === "gate" || kind === "wallBallista") return Math.round(ART * WALL_FACE_HANG);
+  if (kind === "gate") return GATE_DEPTH;
+  if (kind === "wallBallista") return BASTION_DEPTH;
+  if (kind === "wall") return WALL_DEPTH;
   if (kind.endsWith("Tower")) return 9;
   return HALL_FACE;
 }
@@ -43,13 +46,22 @@ export const woodGateRise = () => (on ? FENCE_POST_RISE : 0);
 export const HALL_FACE = 7;
 
 /** How far up (in cells) standing building `b`'s sprite is drawn in Angle
- * view, so the foot of its south face is where the foot of its lot is: a
- * wall stone, a gate or a bastion by the wall's face, anything else by its
- * own face. 0 with Angle view off, and for fences and wooden gates. */
+ * view, so the foot of its south face is where the foot of its lot is: by
+ * its depth, wall stones, stone gates and bastions too (`angle-walls.ts`).
+ * 0 with Angle view off, and for fences and wooden gates. */
 export function liftOf(b: Building): number {
   if (!on || b.fence || b.woodGate) return 0;
-  if (b.kind === "wall" || b.kind === "gate" || b.kind === "wallBallista") return WALL_FACE_HANG;
   return faceDepth(b) / ART;
+}
+
+/** How far up (in cells) the top that a bastion's ballista or a gate's
+ * (`twin`: on its towers, else on the gatehouse) stands on is in Angle view;
+ * 0 with it off. */
+export function deckLift(b: Building, twin = false): number {
+  if (!on) return 0;
+  if (b.kind === "wallBallista") return BASTION_Z / ART;
+  if (b.kind === "gate" && !b.woodGate) return (twin ? GATE_TOWER_Z : GATE_HOUSE_Z) / ART;
+  return liftOf(b);
 }
 
 /** `liftOf(b)` in whole canvas pixels at `px` a cell. */

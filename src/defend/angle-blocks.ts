@@ -51,8 +51,9 @@ export class Model {
 }
 
 /** A rendered model: `w` × `h` RGBA pixels, the lot's rows at the bottom,
- * `depth` rows of height above them. */
-export type Render = { pixels: Uint32Array; w: number; h: number; depth: number };
+ * `depth` rows of height above them; `from` names the surface that drew
+ * each pixel (0 for none). */
+export type Render = { pixels: Uint32Array; w: number; h: number; depth: number; from?: Uint8Array };
 
 const rgba = (c: number) => ((255 << 24) | ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff)) >>> 0;
 export const shade = (c: number, f: number) => {
@@ -114,7 +115,7 @@ export function render(m: Model, minDepth = 0): Render {
       }
     }
   for (let i = 0; i < W * H; i++) if (edge[i]) pixels[i] = darken(pixels[i]);
-  return { pixels, w: W, h: H, depth };
+  return { pixels, w: W, h: H, depth, from };
 }
 
 /** How much nearer (twice y + z) a part must stand to edge what is behind it. */
