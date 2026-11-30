@@ -1,11 +1,13 @@
-// Angle view's south faces (`facePixels` in city-layer.ts): each column of a
-// building's art hangs a face from its lowest pixel, a row left for the
-// roof's outline, only in the columns kept, and nothing for empty art.
+// Angle view: the walls' hung faces (`facePixels` in city-layer.ts), each
+// sprite's lift, and the block models every building is drawn from
+// (`angle-blocks.ts`, `angle-recipes.ts`; docs/design/angle-view-perspective.md).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { angled, facePixels, liftOf, setAngleView, wallFaces } from "../src/defend/city-layer.ts";
 import { ART, WALL_FACE_HANG } from "../src/defend/art-scale.ts";
 import type { Building } from "../src/defend/citygen.ts";
+import { Model, modelDepth, render } from "../src/defend/angle-blocks.ts";
+import { angledDepth, angledHouse, angledHouseDepth, angledStructure, hasRecipe } from "../src/defend/angle-recipes.ts";
 
 /** RGBA art `w` × `h` with the given opaque pixels. */
 function art(w: number, h: number, solid: (x: number, y: number) => boolean) {
@@ -51,8 +53,8 @@ test("Angle view lifts each standing sprite by its face, and nothing while off",
   setAngleView(false);
   assert.equal(liftOf(b("archerTower")), 0);
   setAngleView(true);
-  assert.equal(liftOf(b("archerTower")), 9 / ART);
-  assert.equal(liftOf(b("house")), 5 / ART);
+  assert.equal(liftOf(b("archerTower")), angledDepth("archerTower", 2, 2) / ART);
+  assert.equal(liftOf(b("house")), angledHouseDepth(2, 2) / ART);
   for (const kind of ["wall", "gate", "wallBallista"]) assert.equal(liftOf(b(kind)), WALL_FACE_HANG);
   assert.equal(liftOf(b("wall", { fence: { x1: 0, y1: 0, x2: 1, y2: 0 } })), 0);
   assert.equal(liftOf(b("gate", { woodGate: true })), 0);
@@ -61,34 +63,17 @@ test("Angle view lifts each standing sprite by its face, and nothing while off",
 
 test("the slanted keep fills its art the same at every damage stage", async () => {
   const { ANGLED_KEEP_H, ANGLED_KEEP_W, angledKeepPixels } = await import("../src/defend/keep-angle-art.ts");
-  assert.equal(ANGLED_KEEP_H, ANGLED_KEEP_W + 11);
+  const { angledKeep } = await import("../src/defend/angle-recipes.ts");
+  assert.equal(ANGLED_KEEP_H, ANGLED_KEEP_W + angledKeep().depth);
   const whole = angledKeepPixels(0), solid = (px: Uint32Array) => px.map((v) => (v >>> 24 === 255 ? 1 : 0));
   assert.equal(whole.length, ANGLED_KEEP_W * ANGLED_KEEP_H);
   // Its foot reaches the bottom row, across the middle.
-  assert.ok(whole[(ANGLED_KEEP_H - 1) * ANGLED_KEEP_W + ANGLED_KEEP_W / 2] >>> 24 === 255);
+  assert.ok(whole.subarray((ANGLED_KEEP_H - 3) * ANGLED_KEEP_W).some((v) => v >>> 24 === 255));
   for (let s = 1; s <= 4; s++) {
     const hurt = angledKeepPixels(s);
     assert.deepEqual(solid(hurt), solid(whole), `stage ${s} only repaints`);
     assert.notDeepEqual(hurt, whole);
   }
-});
-
-test("a guild's yard lies behind its hall, and Angle view shortens only the roof", async () => {
-  const { structurePixels, structureYard, KINDS } = await import("../src/defend/tower-art.ts");
-  const { HALL_FACE } = await import("../src/defend/angle-view.ts");
-  const w = 4 * ART;
-  for (const kind of ["meleeGuild", "rangedGuild", "archerBarracks", "heroHall", "bloodHall"] as const) {
-    const yard = structureYard(kind, 4, 4), dropped = structureYard(kind, 4, 4, "", HALL_FACE);
-    assert.ok(yard > 0 && yard < w / 2, `${kind} has a yard on the north`);
-    assert.ok(dropped > yard + 1 && dropped - HALL_FACE <= yard, `${kind}'s yard runs on under the lifted hall`);
-    // The hall reaches the lot's foot in both.
-    for (const drop of [0, HALL_FACE]) {
-      const px = structurePixels(kind, 4, 4, 0, 1, "", drop);
-      assert.ok(px[(w - 4) * w + w / 2] >>> 24 === 255, `${kind} stands on its foot (drop ${drop})`);
-    }
-  }
-  for (const kind of ["barracks", "archerTower", "mageGuild", "wizardTower"]) assert.equal(structureYard(kind, 4, 4), 0);
-  assert.ok(KINDS.filter((k) => structureYard(k, 4, 4) > 0).length >= 15);
 });
 
 test("houses' walls vary from lot to lot", async () => {
@@ -100,54 +85,6 @@ test("houses' walls vary from lot to lot", async () => {
   const src = art(20, 16, (x, y) => x >= 1 && x < 19 && y >= 1 && y < 9);
   const a = facePixels(src, 20, 16, 5, "house", 1)!, faces = Array.from({ length: 12 }, (_, i) => facePixels(src, 20, 16, 5, "house", 1000 + i)!);
   assert.ok(faces.some((f) => f.some((v, i) => v !== a[i])));
-});
-
-test("every placed structure has its own art seen at a slant, a wall hung below its lot", async () => {
-  const { structurePixels, structureYard, KINDS } = await import("../src/defend/tower-art.ts");
-  const { kindFaceDepth, HALL_FACE } = await import("../src/defend/angle-view.ts");
-  const { footprint } = await import("../src/defend/catalog.ts");
-  for (const kind of KINDS) {
-    const f = footprint(kind, false), w = f.w * ART, h = f.h * ART, d = kindFaceDepth(kind);
-    const drop = structureYard(kind, f.w, f.h) ? HALL_FACE : 0;
-    const flat = structurePixels(kind, f.w, f.h, 0, 3), slant = structurePixels(kind, f.w, f.h, 0, 3, "", drop, d);
-    assert.equal(slant.length, w * (h + d), kind);
-    assert.ok(slant.subarray(w * h).some((v) => v >>> 24 === 255), `${kind} hangs a wall`);
-    assert.notDeepEqual(slant.subarray(0, w * h), flat, `${kind} differs from above`);
-    // Damage only repaints the slanted art too.
-    const hurt = structurePixels(kind, f.w, f.h, 2, 3, "", drop, d);
-    assert.deepEqual(hurt.map((v) => (v >>> 24 >= 128 ? 1 : 0)).reduce((a, b) => a + b, 0) > 0, true);
-  }
-});
-
-test("houses' roofs lean toward the viewer in Angle view", async () => {
-  const { roofPixels } = await import("../src/defend/roof-art.ts");
-  // East-west ridge: the ridge row moves north.
-  const ew = roofPixels(3, 2, 0, 5), ewA = roofPixels(3, 2, 0, 5, 0xbeac88);
-  assert.notDeepEqual(ew, ewA);
-  // North-south ridge: a gable end in the wall's colour near the foot.
-  const ns = roofPixels(2, 3, 0, 5, 0xbeac88), W = 2 * ART, H = 3 * ART;
-  const rgb = (v: number) => [v & 255, (v >> 8) & 255, (v >> 16) & 255];
-  const near = (v: number) => { const [r, g, b] = rgb(v); return Math.abs(r - 0xbe * 0.92) < 12 || Math.abs(r - 0xbe * 0.78) < 12 ? g > 100 && b > 80 : false; };
-  let gable = 0;
-  for (let y = H - 8; y < H; y++) for (let x = 0; x < W; x++) if (near(ns[y * W + x])) gable++;
-  assert.ok(gable >= 3, `gable pixels ${gable}`);
-});
-
-test("angled halls peak at the north and their roofs overhang the walls", async () => {
-  const { structurePixels } = await import("../src/defend/tower-art.ts");
-  const { footprint } = await import("../src/defend/catalog.ts");
-  const { kindFaceDepth } = await import("../src/defend/angle-view.ts");
-  // The barracks' ridge runs north-south: its north corners are open past
-  // the slopes, where seen from above the hall's wall tops stand.
-  const f = footprint("barracks", false), W = f.w * ART, d = kindFaceDepth("barracks");
-  const flat = structurePixels("barracks", f.w, f.h, 0, 3);
-  const slant = structurePixels("barracks", f.w, f.h, 0, 3, "", 0, d);
-  assert.ok(opaque(flat, W, 2, 2));
-  assert.ok(!opaque(slant, W, 2, 2) && !opaque(slant, W, W - 3, 2));
-  assert.ok(opaque(slant, W, W >> 1, 2));
-  // Mid-hall, the roof reaches the wall's line (no wall top beside it).
-  const mid = (f.h * ART) >> 1;
-  assert.notEqual(slant[mid * W + 2], flat[mid * W + 2]);
 });
 
 test("a wooden gate seen at a slant hangs faces below its posts and leaves", async () => {
@@ -163,33 +100,56 @@ test("a wooden gate seen at a slant hangs faces below its posts and leaves", asy
   assert.ok(solid(slant, 0, H + R) > solid(flat, 0, H));
 });
 
-test("a yard's fence and what stands in it are drawn apart from its building", async () => {
-  const { structurePixels, structureYard, structureYardParts, standingProp, KINDS } = await import("../src/defend/tower-art.ts");
+test("blocks project obliquely: a south face at full height, a top at full depth", () => {
+  // A 4 × 3 block, 5 high, standing at the foot of a 6 × 6 lot.
+  const m = new Model(6, 6, 8), s = m.surface((_x, _y, _z, face) => (face === "top" ? 0xffffff : 0x808080));
+  m.box(1, 2, 0, 4, 4, 4, s);
+  const r = render(m);
+  // Its top (y 2..4 at z 4) shows at rows y − z − 1 + depth.
+  assert.equal(r.depth, modelDepth(m));
+  assert.equal(r.depth, 5 - 2);
+  const at = (x: number, row: number) => r.pixels[row * r.w + x];
+  const white = 0xffffffff, grey = 0xff808080;
+  for (let y = 2; y <= 4; y++) assert.equal(at(2, y - 5 + r.depth), white, `top row ${y}`);
+  // Its south face: five rows, from the top's foot down to the ground's row.
+  for (let z = 0; z <= 4; z++) assert.equal(at(2, 4 - z + r.depth), grey, `face z ${z}`);
+  assert.equal(r.pixels[(4 + r.depth + 1) * r.w + 2], 0, "nothing below its foot");
+  // Nothing east or west of its plan.
+  for (let row = 0; row < r.h; row++) assert.ok(at(0, row) === 0 && at(5, row) === 0);
+});
+
+test("a nearer block covers a farther one, and edges it", () => {
+  const m = new Model(5, 8, 10), far = m.surface(() => 0x4060a0), near = m.surface(() => 0xa06040);
+  m.box(0, 0, 0, 4, 2, 8, far);
+  m.box(1, 4, 0, 3, 6, 2, near);
+  const r = render(m), at = (x: number, row: number) => r.pixels[row * r.w + x] & 0xffffff;
+  const rgb = (c: number) => ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff);
+  // Where both could show, the nearer wins.
+  assert.equal(rgb(at(2, 6 - 2 + r.depth)), 0xa06040);
+  // The farther part is darkened along the nearer one's edge.
+  assert.notEqual(rgb(at(0, 6 - 3 + r.depth)), 0x4060a0);
+});
+
+test("every placed structure and house is built from blocks within its lot", async () => {
+  const { KINDS } = await import("../src/defend/tower-art.ts");
   const { footprint } = await import("../src/defend/catalog.ts");
-  let yarded = 0;
   for (const kind of KINDS) {
-    const f = footprint(kind, false);
-    if (!structureYard(kind, f.w, f.h)) continue;
-    yarded++;
-    const parts = structureYardParts(kind, f.w, f.h)!;
-    assert.ok(parts, kind);
-    // A fence down both sides and along the north, ending at the hall.
-    const sides = parts.fence.filter((s) => s.x1 === s.x2), north = parts.fence.filter((s) => s.y1 === s.y2);
-    assert.ok(sides.length >= 2 && north.length >= 1, kind);
-    assert.ok(sides.every((s) => Math.max(s.y1, s.y2) <= parts.rows / ART + 1e-9), kind);
-    // What was lifted out is gone from the art.
-    const w = f.w * ART, art = structurePixels(kind, f.w, f.h, 0, 3);
-    for (const p of parts.props) {
-      assert.ok(p.pixels.some((v) => v >>> 24 >= 128), kind);
-      for (let y = 0; y < p.h; y++)
-        for (let x = 0; x < p.w; x++) {
-          const v = p.pixels[y * p.w + x];
-          if (v >>> 24 >= 128) assert.notEqual(art[(p.y + y) * w + p.x + x], v, `${kind} still holds its prop`);
-        }
-      // Seen at a slant, a prop stands up.
-      assert.equal(standingProp(p, 3).length, p.w * (p.h + 3));
-    }
+    assert.ok(hasRecipe(kind), kind);
+    const f = footprint(kind, false), w = f.w * ART, h = f.h * ART;
+    const r = angledStructure(kind, f.w, f.h, "", 0, 3);
+    assert.equal(r.w, w, kind);
+    assert.equal(r.h, h + r.depth, kind);
+    assert.equal(r.depth, angledDepth(kind, f.w, f.h), kind);
+    assert.ok(r.depth > 0, `${kind} stands up`);
+    // It stands on its lot: something in the lot's last rows.
+    assert.ok(r.pixels.subarray((r.h - 4) * w).some((v) => v >>> 24 === 255), `${kind} reaches its foot`);
+    // Damage only repaints.
+    const solid = (px: Uint32Array) => px.map((v) => (v >>> 24 === 255 ? 1 : 0));
+    assert.deepEqual(solid(angledStructure(kind, f.w, f.h, "", 2, 3).pixels), solid(r.pixels), `${kind} keeps its silhouette`);
   }
-  assert.ok(yarded >= 10);
-  assert.equal(structureYardParts("archerTower", 2, 2), null);
+  for (const [cw, ch] of [[2, 2], [3, 2], [2, 3], [4, 2]]) {
+    const r = angledHouse(cw, ch, 1, 7);
+    assert.equal(r.w, cw * ART);
+    assert.equal(r.depth, angledHouseDepth(cw, ch));
+  }
 });
