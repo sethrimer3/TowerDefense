@@ -19,6 +19,9 @@ The marked road that ground enemies follow through an Ambush level.
 **Lane**:
 One of an Ambush track's ways in, from its own entry at the board's edge to the keep. Later levels have two or three; lanes may join on the way.
 
+**Charging circle**:
+The magic circle a wizard tower (or any tower grown from it) assembles over its roof while it readies its next spell, in that spell's element (fire, frost, lightning or sigil), discharging in a flash when it casts.
+
 **Tutorial lesson**:
 A short run of parchment cards that dims the page and points at one part of the game the first time the player meets it (the build menu, the first battle, the Mine, the Library). Each shows once.
 

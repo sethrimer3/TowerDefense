@@ -1,5 +1,5 @@
 // The Sigil tower in the real game: the Wizard tower's tree offers it as a
-// fourth branch, and in battle it charges (fireflies round its roof), draws
+// fourth branch, and in battle it charges (a charging circle over its roof), draws
 // its magic circle on the ground and bursts. Needs `npm run dev`; writes
 // screenshots to test-results/.
 import { chromium } from '@playwright/test';

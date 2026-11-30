@@ -1,7 +1,7 @@
 /** The Sigil tower, the Wizard tower's fourth branch: a "wireless" caster.
  *
- * It charges for `SIGIL.charge[rank]` seconds (the renderer glows its roof
- * and lets fireflies gather round it as it does). Charged, it marks where
+ * It charges for `SIGIL.charge[rank]` seconds (the renderer assembles a
+ * charging circle over its roof as it does, `charge-art.ts`). Charged, it marks where
  * the nearest ground enemy in reach stands (it never aims at fliers) and a
  * magic circle starts drawing itself there on the ground, taking
  * `SIGIL.draw` seconds. The circle doesn't follow anyone: when it closes it
@@ -44,6 +44,8 @@ const grounded = (e: Enemy) => !enemyFlying(e);
 /** Each Sigil tower's charge, 0 to 1. */
 export class SigilTowers {
   readonly charge = new Map<number, number>();
+  /** When (on the sim's clock) each tower last cast, for the renderer only. */
+  readonly castAt = new Map<number, number>();
   private cast = 0;
 
   step(sim: DefendSim, dt: number) {
@@ -56,11 +58,12 @@ export class SigilTowers {
       const c = center(b.rect), range = sigilReach(sim, b);
       const target = sim.buildingTarget(b, range, grounded);
       if (!target) {
-        chargeIdle(sim, c, range, sigilDamage(sim, rank), () => true, () => this.charge.set(b.id, 0));
+        chargeIdle(sim, c, range, sigilDamage(sim, rank), () => true, () => { this.charge.set(b.id, 0); this.castAt.set(b.id, sim.time); });
         continue;
       }
       sim.sigils.push({ tower: b.id, x: target.x, y: target.y, t: 0, draw: SIGIL.draw, r: SIGIL.radius[rank], rank, seed: b.id * 7919 + this.cast++ * 104729, origin: { x: c.x, y: c.y, building: b.id } });
       this.charge.set(b.id, 0);
+      this.castAt.set(b.id, sim.time);
     }
   }
 
@@ -71,6 +74,7 @@ export class SigilTowers {
 
   forget(id: number) {
     this.charge.delete(id);
+    this.castAt.delete(id);
   }
 }
 
