@@ -396,8 +396,10 @@ function lit(x: number, y: number, dx: number, dy: number, d: number) {
   return Math.max(0, Math.min(3, Math.floor(t + ((x + y) % 2 ? 0.25 : -0.25))));
 }
 
-/** A square tower's walls: outline, a parapet of merlons and crenels (lit
- * to the upper left), and an inner outline; returns the floor's corners. */
+/** A square tower's walls: a parapet of whole merlons (two pixels each,
+ * one at every corner) parted by dark crenels, lit to the upper left, the
+ * wall-walk inside it laid in flags, and an inner outline; returns the
+ * floor's corners. */
 function squareTower(p: Pix, crenels: boolean) {
   const { x0, y0, x1, y1 } = frame(p.w, p.h);
   for (let y = y0; y <= y1; y++)
@@ -408,56 +410,179 @@ function squareTower(p: Pix, crenels: boolean) {
       else if (ring > 3) continue;
       else {
         const sunny = x - x0 < 3 || y - y0 < 3;
-        const tone = sunny ? 3 : 1;
-        const crenel = crenels && ring === 1 && (x + y) % 3 === 0;
-        p.set(x, y, crenel ? C.stone[0] : ring === 2 ? C.stone[tone - 1] : C.stone[tone]);
+        // Along the side this pixel stands on, from its first merlon.
+        const side = Math.min(y - y0, y1 - y) <= Math.min(x - x0, x1 - x);
+        const a = side ? x - x0 - 1 : y - y0 - 1;
+        if (ring === 2) {
+          // The wall-walk: flags in the shade of the parapet, a joint
+          // every third stone.
+          p.set(x, y, a % 3 === 0 ? C.stone[0] : sunny ? C.stone[2] : C.stone[1]);
+          continue;
+        }
+        const crenel = crenels && a % 3 === 2 && a > 1 && a < (side ? x1 - x0 - 3 : y1 - y0 - 3);
+        // A merlon's cap catches the sun on its upper left, its other
+        // stone a step darker.
+        const cap = a % 3 === 0;
+        p.set(x, y, crenel ? C.stone[0] : sunny ? C.stone[cap ? 3 : 2] : C.stone[cap ? 2 : 1]);
       }
     }
   return { x0: x0 + 4, y0: y0 + 4, x1: x1 - 4, y1: y1 - 4 };
 }
 
-/** Plank flooring over a box, boards running across, with seams. */
+/** Plank flooring over a box, boards running across with staggered butt
+ * joints and a nail at each, grain streaks, and the parapet's shadow along
+ * its north and west edges. */
 function planks(p: Pix, { x0, y0, x1, y1 }: { x0: number; y0: number; x1: number; y1: number }) {
   for (let y = y0; y <= y1; y++)
     for (let x = x0; x <= x1; x++) {
       const board = Math.floor((y - y0) / 2), seam = (x + board * 3) % 6 === 5;
       const tone = (y - y0) % 2 === 1 ? 0 : 1 + (hash(board, 7) % 2);
-      p.set(x, y, seam ? C.plank[0] : y === y0 || x === x0 ? C.plank[0] : C.plank[tone]);
+      let c = seam ? C.plank[0] : y === y0 || x === x0 ? C.plank[0] : C.plank[tone];
+      if (!seam && tone && (x + board * 3) % 6 === 0) c = shade(c, 0.82);
+      else if (!seam && tone && hash(x, board, 8) % 7 === 0) c = shade(c, 1.12);
+      p.set(x, y, c);
     }
 }
 
+/** Lichen and moss for weathered roofs. */
+const LICHEN = 0x9aa05c, MOSS = 0x4a6a2e;
+/** Roofs too fine for lichen: gold, marble, glass, metal and canvas. */
+const UNWEATHERED = new Set<number>([C.gold[0], C.gold[1], C.marble[2], C.marble[3], C.iron[1], C.iron[2], C.canvas[1], C.cloud[2], C.ice[1], C.brass[1]]);
+
+/** A blend of `a` toward `b` by `t` (0xRRGGBB). */
+function mix(a: number, b: number, t: number) {
+  const ch = (s: number) => Math.round(((a >> s) & 0xff) * (1 - t) + ((b >> s) & 0xff) * t);
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+}
+
 /** A gabled roof over a box, ridge along its long axis: two slopes (the
- * sunny one lighter) in staggered courses of tiles, the ridge in outline. */
-function gable(p: Pix, x0: number, y0: number, x1: number, y1: number, base: number) {
+ * sunny one lighter) in staggered courses of tiles, the course under the
+ * ridge catching the light on the sunny slope and in shade on the other,
+ * verge tiles down both gable ends, the odd tile spotted with lichen, and
+ * moss along the shaded eave of a weathered roof. A `hip` roof slopes at
+ * its ends too, the end faces lit to the west (or north), parted from the
+ * long slopes by dark hips. `dress` adds a hall's chimney and dormers
+ * (`dressRoof`). */
+function gable(p: Pix, x0: number, y0: number, x1: number, y1: number, base: number, dress = false, hip = false) {
   const along = x1 - x0 >= y1 - y0;
   const U = along ? x1 - x0 + 1 : y1 - y0 + 1, V = along ? y1 - y0 + 1 : x1 - x0 + 1, ridge = Math.floor(V * 0.5);
+  const worn = !UNWEATHERED.has(base) && U >= 8 && V >= 6;
+  hip &&= U >= V + 4 && V >= 7;
   for (let v = 0; v < V; v++)
     for (let u = 0; u < U; u++) {
       const x = along ? x0 + u : x0 + v, y = along ? y0 + v : y0 + u;
+      // How far in from the long eave and from the end.
+      const dl = v <= ridge ? v : V - 1 - v, de = Math.min(u, U - 1 - u);
+      if (hip && de <= dl) {
+        if (de === dl) {
+          p.set(x, y, OUTLINE);
+          continue;
+        }
+        // An end face: courses parallel to its eave, tiles across it.
+        const course = de >> 1, west = u < U / 2, off = (course * 2 + (west ? 0 : 1)) % 3;
+        let c = shade(base, west ? (along ? 1.2 : 1.13) : along ? 0.72 : 0.8);
+        const t = hash(course, west ? 2 : 3, Math.floor((v + off) / 3), 41) % 9;
+        c = shade(c, t < 2 ? 0.9 : t > 7 ? 1.08 : 1);
+        if (de & 1) c = shade(c, 0.8);
+        else if ((v + off) % 3 === 2) c = shade(c, 0.86);
+        if (de === 0) c = shade(c, west ? 0.9 : 0.78);
+        p.set(x, y, c);
+        continue;
+      }
       if (v === ridge) {
         p.set(x, y, OUTLINE);
         continue;
       }
+      const verge = !hip && U >= 8 && V >= 5 && (u === 0 || u === U - 1);
       const side = v < ridge ? 0 : 1, d = side ? v - ridge - 1 : ridge - 1 - v;
-      const course = d >> 1, off = (course * 2 + side) % 3;
+      const course = d >> 1, off = (course * 2 + side) % 3, col = Math.floor((u + off) / 3);
       let c = shade(base, side ? 0.86 : 1.13);
-      const t = hash(course, side, Math.floor((u + off) / 3), 41) % 9;
+      const t = hash(course, side, col, 41) % 9;
       c = shade(c, t < 2 ? 0.9 : t > 7 ? 1.08 : 1);
       if (d & 1) c = shade(c, 0.8);
       else if ((u + off) % 3 === 2) c = shade(c, 0.86);
-      if (v === 0 || v === V - 1) c = shade(c, 0.9);
+      // The course just under the ridge: sunlit on the sunny slope, in the
+      // ridge's shadow on the other.
+      if (d === 0 && V >= 5) c = shade(c, side ? 0.82 : 1.14);
+      if (v === 0) c = shade(c, 0.9);
+      else if (v === V - 1) c = shade(c, 0.78);
+      if (verge) c = shade(base, u === 0 ? 1.02 : 0.62);
+      else if (worn) {
+        const roll = hash(course, side, col, 42) % 23;
+        if (roll === 0 && !(d & 1)) c = mix(c, LICHEN, 0.45);
+        else if (side && d >= V - ridge - 3 && hash(col, course, 43) % 4 === 0) c = mix(c, MOSS, d & 1 ? 0.3 : 0.45);
+      }
       p.set(x, y, c);
     }
+  if (dress) dressRoof(p, along, x0, y0, U, V, ridge, base, hip);
   return { along, ridge: (along ? y0 : x0) + ridge };
 }
 
-/** Stone walls round the hall, two pixels thick and lit to the upper left,
- * then the roof inside; returns the roof's ridge. */
-function hall(p: Pix, x0: number, y0: number, x1: number, y1: number, roof: number, wall: "stone" | "timber" | "marble" | "pale" = "stone") {
+/** A hall's roof furniture over a gable (`gable`'s frame): a stone
+ * chimney astride the ridge near its first end, soot round its flue, and
+ * on a long roof dormers on the shaded slope (on both, on a deep roof),
+ * each a little gable of its own at right angles to the ridge. */
+function dressRoof(p: Pix, along: boolean, x0: number, y0: number, U: number, V: number, ridge: number, base: number, hip: boolean) {
+  const put = (u: number, v: number, c: number) => p.set(along ? x0 + u : x0 + v, along ? y0 + v : y0 + u, c);
+  if (U >= 16 && V >= 7) {
+    // The chimney: three by three, its lit rim to the upper left round a
+    // sooty flue, its shadow on the slope beyond it.
+    const cu = hip ? ridge + 1 : 3, cv = ridge - 1;
+    for (let dv = 0; dv < 3; dv++)
+      for (let du = 0; du < 3; du++) {
+        const a = along ? du : dv, b = along ? dv : du;
+        put(cu + du, cv + dv, du === 1 && dv === 1 ? 0x241c16 : a === 0 || b === 0 ? C.stone[3] : a === 2 && b === 2 ? C.stone[0] : C.stone[1]);
+      }
+    for (let dv = 0; dv < 3; dv++) if (cv + dv !== ridge) put(cu + 3, cv + dv, shade(base, 0.62));
+    if (cv + 3 !== ridge) put(cu + 1, cv + 3, shade(base, 0.62));
+  }
+  if (U < 22 || V < 9 || !along) return;
+  // The dormers: a ridge of dark tiles down the middle, the lit cheek to
+  // the west (or north), its shaded cheek and a dark eave at the foot.
+  const inset = Math.max(Math.round(U * 0.22), hip ? ridge + 2 : 2);
+  const sides = V >= 16 ? [0, 1] : [1];
+  for (const side of sides)
+    for (const du of [inset, U - 1 - inset])
+      for (let k = 0; k < 3; k++) {
+        const v = side ? V - 4 + k : 3 - k, foot = k === 2;
+        if (side ? v <= ridge + 1 : v >= ridge - 1) continue;
+        const sun = side ? 1 : 1.12;
+        put(du - 1, v, foot ? shade(base, 0.6) : shade(base, 1.2 * sun));
+        put(du, v, foot ? 0x1c1612 : shade(base, 0.55 * sun));
+        put(du + 1, v, foot ? shade(base, 0.6) : shade(base, 0.78 * sun));
+      }
+}
+
+/** Walls round the hall, lit to the upper left and dressed in its `wall`
+ * (stone courses with lit quoins at the corners, timber boards between
+ * dark posts, or pale stone), a door in the middle of the south wall over
+ * a stone step, then the roof inside an inner outline; returns the roof's
+ * ridge. */
+function hall(p: Pix, x0: number, y0: number, x1: number, y1: number, roof: number, wall: "stone" | "timber" | "marble" | "pale" = "stone", hip = false) {
+  const tones = wall === "timber" ? C.plank : wall === "pale" || wall === "marble" ? C.pale : C.stone;
   for (let y = y0 + 1; y < y1; y++)
-    for (let x = x0 + 1; x < x1; x++) p.set(x, y, x === x0 + 1 || y === y0 + 1 ? C.stone[3] : x === x1 - 1 || y === y1 - 1 ? C.stone[1] : C.stone[2]);
+    for (let x = x0 + 1; x < x1; x++) {
+      const lit = x === x0 + 1 || y === y0 + 1, dim = x === x1 - 1 || y === y1 - 1;
+      let c = lit ? tones[3] : dim ? tones[1] : tones[2];
+      const a = lit || dim ? (y === y0 + 1 || y === y1 - 1 ? x - x0 : y - y0) : 0;
+      const corner = Math.min(x - x0, x1 - x) <= 2 && Math.min(y - y0, y1 - y) <= 2;
+      if (wall === "timber") {
+        // Posts at the corners and every sixth pixel, boards between.
+        if (corner || a % 6 === 0) c = C.plank[0];
+      } else if (corner) c = shade(tones[3], 1.06);
+      else if (a % 4 === 0) c = shade(c, 0.8);
+      p.set(x, y, c);
+    }
   rect(p, x0 + 2, y0 + 2, x1 - 2, y1 - 2, OUTLINE);
-  return gable(p, x0 + 3, y0 + 3, x1 - 3, y1 - 3, roof);
+  // The door: dark oak in the south wall, a worn stone step before it.
+  const dx = Math.round((x0 + x1) / 2) - 1;
+  if (x1 - x0 >= 10) {
+    for (let i = 0; i < 3; i++) {
+      p.set(dx + i, y1 - 1, i === 1 ? C.plank[1] : C.plank[0]);
+      p.set(dx + i, y1, i === 0 ? C.stone[3] : i === 1 ? C.stone[2] : C.stone[1]);
+    }
+  }
+  return gable(p, x0 + 3, y0 + 3, x1 - 3, y1 - 3, roof, true, hip);
 }
 
 /** The Assassins' den's emblem on the ridge: a dagger, point up. */
@@ -468,14 +593,8 @@ function paintBarracks(p: Pix, look: string) {
   const crusaders = look === "crusaders", berserk = look === "berserkers", halberd = look === "halberdiers";
   // Crusaders hold a lead-roofed hall, Berserkers a blood-dark one,
   // Halberdiers a mossy one.
-  const { along, ridge } = hall(p, x0, y0, x1, y1, crusaders ? C.lead : berserk ? C.kiln[1] : halberd ? C.moss : C.red);
-  // A chimney near one gable end.
-  const [chx, chy] = along ? [x0 + 5, ridge - 2] : [ridge - 2, y0 + 5];
-  for (let dy = 0; dy < 4; dy++)
-    for (let dx = 0; dx < 4; dx++) {
-      const rim = dx === 0 || dy === 0 || dx === 3 || dy === 3;
-      p.set(chx + dx, chy + dy, rim ? OUTLINE : dx === 1 && dy === 1 ? C.stone[3] : dx === 2 && dy === 2 ? 0x2a221c : C.stone[1]);
-    }
+  // Its chimney is the hall's own (`dressRoof`).
+  hall(p, x0, y0, x1, y1, crusaders ? C.lead : berserk ? C.kiln[1] : halberd ? C.moss : C.red, "stone", true);
   const sx = Math.round((x0 + x1) / 2) - 2, sy = Math.round((y0 + y1) / 2) - 3;
   // The shield on the ridge, mid-roof: blue with a lit upper left and a
   // gold boss, pointed at the foot; the Crusaders' white with a red cross,
@@ -649,8 +768,16 @@ function liftProps(out: Uint32Array, w: number, box: YardBox): YardProp[] {
   return props;
 }
 
-/** A yard's earth at art pixel (x, y). */
-const yardDirt = (x: number, y: number) => C.dirt[hash(x, y, 43) % 5 === 0 ? 0 : hash(x, y, 44) % 4 === 0 ? 2 : 1];
+/** A yard's earth at art pixel (x, y): packed dirt, darker hollows and
+ * drier humps, the odd pebble catching the light with its shadow under it,
+ * and a few tufts of grass. */
+const yardDirt = (x: number, y: number) => {
+  if (hash(x, y, 45) % 41 === 0) return PEBBLE[1];
+  if (hash(x, y - 1, 45) % 41 === 0) return C.dirt[0];
+  if (hash(x, y, 46) % 53 === 0) return TUFT[hash(x, y, 47) % 2];
+  return C.dirt[hash(x, y, 43) % 5 === 0 ? 0 : hash(x, y, 44) % 4 === 0 ? 2 : 1];
+};
+const PEBBLE = [0x6e6a60, 0x9c968a], TUFT = [0x4f6a2c, 0x6a8a3a];
 
 /** The earth of the yard last painted (`yardGround`), or null. */
 let yardBox: YardBox | null = null;
@@ -1503,7 +1630,14 @@ function paintCannonTower(p: Pix, look: string) {
       return sector % 2 ? C.stone[1] : C.stone[Math.min(3, 2 + (lit(x, y, dx, dy, d) >> 1))];
     }
     if (d > r - 3.4) return OUTLINE;
-    return hash(x, y, 45) % 6 === 0 ? C.stone[1] : hash(x, y, 46) % 5 === 0 ? C.stone[3] : C.stone[2];
+    // The gun deck: flagstones in courses, their joints dark, the odd
+    // stone a shade lighter or darker, in the parapet's shadow to the
+    // upper left.
+    const row = Math.floor(y / 3), joint = y % 3 === 0 || (x + row * 2) % 4 === 0;
+    if (joint) return C.stone[1];
+    if (d > r - 4.4 && dx + dy < 0) return C.stone[1];
+    const t = hash(Math.floor((x + row * 2) / 4), row, 45) % 5;
+    return t === 0 ? C.stone[3] : t === 1 ? shade(C.stone[2], 0.92) : C.stone[2];
   });
   const gx = Math.round(cx), gy = Math.round(cy);
   if (look === "minelaying") {
@@ -1629,7 +1763,9 @@ function paintWizardTower(p: Pix, look: string) {
     const seam = Math.abs((f % 1) - 0.5) > (storm ? 0.4 : 0.44) && d > 1.2;
     if (seam) return storm ? (hash(x, y, 48) % 3 ? C.bolt : 0xfff4c8) : tiles[0];
     const t = (-(Math.cos(mid) + Math.sin(mid)) / Math.SQRT2) * 1.5 + 1.5;
-    return tiles[Math.max(0, Math.min(3, Math.floor(t + ((x + y) % 2 ? 0.25 : -0.25))))];
+    const tone = tiles[Math.max(0, Math.min(3, Math.floor(t + ((x + y) % 2 ? 0.25 : -0.25))))];
+    // Courses of tiles round the cone, each one's lower edge in shadow.
+    return d > 1.6 && Math.floor(e * 0.8) % 2 === 1 && Math.floor(e * 1.6) % 2 === 1 ? shade(tone, 0.86) : tone;
   });
   // The finial: gold, lit at its upper left (a flame's colours on Pyromancy,
   // an ice crystal on Rime, a lightning rod's spark on Stormcalling). The
@@ -1735,7 +1871,7 @@ function paintMageGuild(p: Pix, look: string) {
   const { x0, y0, x1, y1 } = frame(p.w, p.h);
   if (look === "cinders" || look === "conduction") {
     const frost = look === "cinders", tones = frost ? C.ice : C.cloud;
-    hall(p, x0, y0, x1, y1, tones[1]);
+    hall(p, x0, y0, x1, y1, tones[1], "stone", true);
     const cx = Math.floor((x0+x1)/2), cy = Math.floor((y0+y1)/2);
     disc(p, cx, cy, 4.2, (_x,_y,d) => d > 3.4 ? OUTLINE : d > 2.4 ? tones[2] : frost ? C.ice[3] : C.cloud[0]);
     if (frost) {
@@ -1749,7 +1885,7 @@ function paintMageGuild(p: Pix, look: string) {
   // the Cinders' is charcoal over a well of smouldering coals, their
   // banners black.
   const pyro = look === "pyroclasm", cinders = look === "cinders";
-  hall(p, x0, y0, x1, y1, pyro ? C.scorch : cinders ? C.char[2] : C.wine[1]);
+  hall(p, x0, y0, x1, y1, pyro ? C.scorch : cinders ? C.char[2] : C.wine[1], "stone", true);
   // Ember runes glowing on the four slopes, each a lit pixel and its dimmer
   // tail.
   const ny = y0 + 6;
