@@ -97,28 +97,67 @@ export const earth = (r: Ramp, seed = 0): Surface => (x, y) => {
 /** Which way a roof block's slope faces. */
 export type Slope = "S" | "N" | "W" | "E" | "top";
 
-/** Roofing: tile, slate, shingle, lead courses or straw thatch, shaded by
- * which way each block's slope faces (`facing`). */
-export const roofing = (r: Ramp, kind: "tile" | "slate" | "shingle" | "thatch" | "lead", facing: (x: number, y: number, z: number) => Slope, decor: Decor = none): Surface => (x, y, z, face) => {
-  const d = decor(x, y, z, face);
-  if (d >= 0) return d;
-  const s = facing(x, y, z);
-  const n = hash(x, y * 7 + z, 21);
-  if (s === "S") {
-    // Courses: each 45-degree step shows a top row and a south row.
-    if (kind === "thatch") return face === "south" ? (n % 3 ? r[1] : r[2]) : n % 5 === 0 ? r[3] : r[2];
-    if (face === "south") return z % 2 ? r[1] : r[0];
-    if (kind === "slate" || kind === "shingle") return (x + (z % 2) * 2) % 4 === 0 ? r[1] : r[2];
-    if (kind === "lead") return x % 5 === 0 ? r[1] : r[2];
-    return (x + (z % 2)) % 2 ? r[2] : mix(r[2], r[3], 0.4);
-  }
-  const lit = s === "W" || s === "top", tone = lit ? 3 : s === "E" ? 1 : 1;
-  if (kind === "thatch") return n % 4 === 0 ? r[Math.max(0, tone - 1)] : r[tone];
-  const rows = kind === "lead" ? 4 : 2;
-  if (y % rows === 0) return r[Math.max(0, tone - 1)];
-  if (kind === "slate" || kind === "shingle") return (y + (x % 2) * 2) % 4 === 0 ? r[Math.max(0, tone - 1)] : r[tone];
-  return r[tone];
+/** Roofing, shaded by which way each block's slope faces (`facing`), in
+ * courses of separate pieces, each its own shade:
+ * - tile: barrel tiles in columns, a lit crest and a shaded trough, their
+ *   rounded lips over the course below;
+ * - slate: staggered slates 4 wide with scalloped ends, blue-grey sheen;
+ * - shingle: staggered wooden shingles 3 wide, weathered unevenly;
+ * - thatch: straw in streaks, its layered edge ragged, bound every third
+ *   course;
+ * - lead: sheets between standing seams, each seam lit on its west side.
+ * A south slope shows each course as two rows of its pieces' faces and the
+ * row of their butt ends below; other slopes show the pieces' faces in
+ * rows, lit on the west, shaded on the east and north. */
+export const roofing = (r: Ramp, kind: "tile" | "slate" | "shingle" | "thatch" | "lead", facing: (x: number, y: number, z: number) => Slope, decor: Decor = none): Surface => {
+  const W = kind === "slate" || kind === "lead" ? 4 : 3;
+  const sheen = mix(r[3], 0xffffff, 0.15);
+  // A piece's own shade, so the roof reads as laid by hand.
+  const vary = (c: number, h: number) => (kind === "tile" ? (h % 4 === 0 ? shade(c, 0.9) : h % 5 === 0 ? mix(c, 0xd08040, 0.15) : c) : h % 3 === 0 ? shade(c, 0.9) : h % 7 === 0 ? mix(c, r[3], 0.35) : c);
+  return (x, y, z, face) => {
+    const d = decor(x, y, z, face);
+    if (d >= 0) return d;
+    const s = facing(x, y, z);
+    if (s === "S") {
+      const course = z;
+      const stagger = kind === "tile" ? 0 : kind === "shingle" ? hash(course, 0x5e) % W : (course % 2) * (W >> 1);
+      const p = mod(x + stagger, W), piece = hash(Math.floor((x + stagger) / W), course, 0x5f);
+      if (kind === "thatch") {
+        const streak = hash(x, Math.floor(course / 2), 0x60);
+        if (face === "south") return course % 3 === 0 ? (x % 2 ? r[0] : mix(r[0], r[1], 0.5)) : streak % 2 ? r[1] : r[0];
+        return y % 2 ? (streak % 4 === 0 ? r[3] : r[2]) : streak % 3 === 0 ? sheen : mix(r[2], r[3], 0.5);
+      }
+      if (face === "south") {
+        // The butt ends: tiles' and slates' rounded lips, a shingle's square edge.
+        if (kind === "tile") return p === 0 ? r[2] : p === 1 ? r[1] : r[0];
+        if (kind === "slate") return p === 1 || p === 2 ? r[1] : r[0];
+        if (kind === "lead") return p === 0 ? r[2] : r[1];
+        return p === 0 ? r[0] : vary(r[1], piece);
+      }
+      if (kind === "tile") {
+        const c = p === 0 ? (y % 2 ? r[3] : sheen) : p === 1 ? r[2] : r[1];
+        return vary(c, piece);
+      }
+      if (kind === "lead") return p === 0 ? sheen : p === 1 ? r[1] : y % 2 ? r[2] : mix(r[2], r[3], 0.3);
+      if (p === 0) return r[1];
+      // The upper row of a course shines where the one above lets light in.
+      const c = y % 2 === 0 && p === 1 ? mix(r[2], r[3], 0.6) : kind === "slate" && p === W - 1 ? mix(r[1], r[2], 0.5) : r[2];
+      return vary(c, piece);
+    }
+    const lit = s === "W" || s === "top", tone = lit ? 3 : 1;
+    const t = r[tone], dim = r[Math.max(0, tone - 1)];
+    const across = s === "W" || s === "E" ? x : y, along = s === "W" || s === "E" ? y : x;
+    const course = Math.floor(across / 2), stagger = kind === "tile" ? 0 : (course % 2) * (W >> 1);
+    const p = mod(along + stagger, W), piece = hash(Math.floor((along + stagger) / W), course, 0x61);
+    if (kind === "thatch") return hash(along, course, 0x62) % 3 === 0 ? dim : across % 2 ? t : mix(t, r[Math.min(3, tone + 1)], 0.4);
+    if (kind === "lead") return p === 0 ? (lit ? sheen : r[2]) : across % 4 === 0 ? dim : t;
+    if (across % 2 === 0) return dim;
+    if (kind === "tile") return vary(p === 0 ? (lit ? sheen : r[2]) : p === 2 ? dim : t, piece);
+    return p === 0 ? dim : vary(t, piece);
+  };
 };
+
+const mod = (a: number, n: number) => ((a % n) + n) % n;
 
 /** A rounded body's colour: lit to the left of its axis `cx`, dark to the
  * right. */
