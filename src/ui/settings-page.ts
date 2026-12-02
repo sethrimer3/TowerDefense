@@ -120,7 +120,8 @@ export function renderSettingsPage(ctx: AppContext) {
       `<button class="wide" id="dev-idle">${t("settings.idleHour")}</button>` +
       `<button class="wide" id="dev-idle-day">${t("settings.idleDay")}</button>` +
       `<button class="wide" id="dev-waves">${t("settings.unlockWaves", {count: UNLOCK_WAVES})}</button>` +
-      `<p class="hint" id="dev-waves-reach">${t("settings.waveHint", {wave: waveReach(ctx.save().defend)})}</p>`) : "") +
+      `<p class="hint" id="dev-waves-reach">${t("settings.waveHint", {wave: waveReach(ctx.save().defend)})}</p>` +
+      `<button class="wide" id="dev-codex">${t("settings.spriteCodex")}</button>`) : "") +
     `<button class="wide" id="choose-game">${t("settings.chooseGame")}</button>` +
     `<button class="wide" id="replay-tutorial">${t("settings.replayTutorial")}</button>` +
     `<button class="wide danger" id="erase">${t("settings.erase")}</button>`;
@@ -198,6 +199,7 @@ export function renderSettingsPage(ctx: AppContext) {
   };
   el("dev-idle").onclick = () => ctx.addIdle(HOUR_MS);
   el("dev-idle-day").onclick = () => ctx.addIdle(24 * HOUR_MS);
+  el("dev-codex").onclick = () => void import("./sprite-codex.ts").then((m) => m.openSpriteCodex());
   el("dev-waves").onclick = () => {
     const defend = ctx.save().defend;
     unlockWaves(defend);
