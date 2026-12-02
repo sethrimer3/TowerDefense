@@ -2770,3 +2770,76 @@ dialog.ad-dialog .ad-bar > i { display: block; height: 100%; width: 0; backgroun
   :root:not(.landscape) .shell.seven-tabs > nav button canvas.ui-sprite { width: 24px; height: 24px; }
 }
 #shop .shop-panel { max-width: 520px; margin-inline: auto; }
+
+/* ── Sprite Codex: a stone gallery, an oak bar, slate cards in iron and brass ── */
+#sprite-codex {
+  color: #d9c9a6;
+  background:
+    radial-gradient(ellipse 70% 30% at 50% 0%, #ff9a3c22, transparent 70%),
+    linear-gradient(#000000a8, #000000d0),
+    var(--stone),
+    #0b0a09;
+}
+.codex-bar {
+  border-bottom: 3px solid #0c0806;
+  background:
+    linear-gradient(#ffffff10, transparent 40%, #00000070),
+    linear-gradient(#00000040, #00000040),
+    var(--wood),
+    #3a2616;
+  box-shadow: inset 0 -2px 0 var(--brass), 0 4px 10px #000000b0;
+}
+.codex-bar h2 {
+  font-family: var(--font);
+  font-size: clamp(18px, 3.6vw, 26px);
+  letter-spacing: 1px;
+  color: var(--gold);
+  text-shadow: 0 2px 0 #000, 0 0 14px #ff9a3c55;
+}
+.codex-total { color: var(--muted); font-size: 14px; text-shadow: 0 1px 0 #000; }
+.codex-bar button { font-family: var(--font); font-size: 14px; }
+#sprite-codex.loading .codex-scroll { background: radial-gradient(circle at 50% 30%, #ff9a3c14, transparent 40%); }
+.codex-group h3 {
+  font-family: var(--font);
+  font-size: 18px;
+  color: var(--brass-hi);
+  text-shadow: 0 2px 0 #000;
+  padding-bottom: 6px;
+  border-bottom: 2px solid transparent;
+  border-image: linear-gradient(90deg, var(--brass), #b98a3e40 60%, transparent) 1;
+}
+.codex-group h3 small { color: var(--muted); font-size: 13px; }
+.codex-card {
+  border: 2px solid #0c0a08;
+  border-radius: 3px;
+  background:
+    var(--nails),
+    linear-gradient(#ffffff0c, transparent 30%, #00000050),
+    #26231f;
+  box-shadow: inset 0 0 0 1px #4a3a24, 0 2px 0 #000000b0;
+}
+.codex-opens { cursor: pointer; }
+.codex-opens:hover,
+.codex-opens:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--brass-hi), inset 0 0 16px #ff9a3c30, 0 2px 0 #000000b0;
+}
+.codex-well {
+  border: 2px solid #0c0a08;
+  background:
+    repeating-conic-gradient(#5a574f 0 25%, #4e4b44 0 50%) 0 0 / 12px 12px;
+  box-shadow: inset 0 0 0 1px #00000060, inset 0 2px 6px #00000080;
+}
+.codex-name { font-family: var(--font); font-size: 12px; color: #e8d8b0; text-shadow: 0 1px 0 #000; }
+.codex-count {
+  min-width: 18px;
+  padding: 1px 4px;
+  font-family: var(--font);
+  font-size: 11px;
+  text-align: center;
+  color: #ffe1a0;
+  background: #3a2616;
+  border: 1px solid var(--brass);
+  border-radius: 2px;
+  box-shadow: 0 1px 0 #000;
+}
