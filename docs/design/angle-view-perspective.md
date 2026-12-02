@@ -105,8 +105,15 @@ light.
 - Stone walls: courses every 3 rows, blocks staggered. Brick: courses every 2.
   Planks: vertical, seams every 3 columns. Timber framing: dark posts at the
   corners and every 6 columns, plaster between.
-- Thatch, tile, slate and shingle each have their own course pattern on the
-  south slope.
+- Roofs are laid in pieces, each its own shade: barrel tiles in columns
+  (lit crest, shaded trough, rounded lips), staggered slates with scalloped
+  ends, staggered wooden shingles weathered unevenly, streaky thatch with a
+  ragged layered edge, lead sheets between lit standing seams. A south
+  slope shows each course as two rows of faces over a row of butt ends.
+- The city wall, gates and bastions are dressed ashlar: staggered blocks
+  with a lit chamfer on top and left, a shaded right edge and sunk joints,
+  a darker plinth course, a lit coping under the walk, merlons capped in the
+  light, and staggered flagstones on top.
 - Yards lie on the ground (`z = 0`) inside the lot. Their fences and props are
   blocks like everything else, standing up by the heights above.
 

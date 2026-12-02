@@ -6,8 +6,8 @@
  * and merlons on every side open to the outside; gates are two towers and a
  * gatehouse over an arched passage whose doors swing inward; a bastion is a
  * battlemented tower the ballista stands on. Pure. */
-import { Model, render, type Render, shade } from "./angle-blocks.ts";
-import { R, planks, slit, stone, decors, type Decor } from "./angle-parts.ts";
+import { Model, mix, render, type Render, shade } from "./angle-blocks.ts";
+import { R, planks, slit, decors, type Decor } from "./angle-parts.ts";
 import { damaged } from "./angle-recipes.ts";
 import { wallStone } from "./area-wall-art.ts";
 import type { AreaId } from "./areas.ts";
@@ -42,21 +42,50 @@ function ring(r: Render, openSides: boolean) {
   for (const i of line) pixels[i] = rgba(OUTLINE);
 }
 
-/** The area's stone surface, its courses keyed to the board (`ox`, `oy`
- * added to the model's own coordinates) so neighbouring pieces match. */
-function wallSurface(area: AreaId, ox: number, oy: number, decor: Decor = () => -1) {
-  const { ramp } = wallStone(area);
-  const base = stone(ramp, decor, 0x3a11);
-  const mossy = area === "moss";
+/** The area's dressed stone, keyed to the board (`ox`, `oy` added to the
+ * model's own coordinates) so neighbouring pieces match, `top` high. South faces are
+ * ashlar: courses 3 rows high of blocks 6 wide, staggered, each with a lit
+ * chamfer along its top and left, a shaded right edge and a sunk joint
+ * below; a darker plinth course at the foot and a lit coping course with a
+ * shadow under it at the wall walk, merlons capped in the light. Tops are
+ * staggered flagstones, each lit along its north and west edges, the
+ * joints between them dark (mossy in Mossbound Ruins, where moss also
+ * creeps up the foot and hangs from the coping). */
+function wallSurface(area: AreaId, ox: number, oy: number, decor: Decor = () => -1, top = WALL_Z) {
+  const { ramp, mortar } = wallStone(area);
+  const [r0, r1, r2, r3] = ramp;
+  const joint = mix(mortar, r0, 0.5), shine = mix(r3, 0xffffff, 0.18), chamfer = mix(r2, r3, 0.55);
+  const mossy = area === "moss", moss = [0x3c4a26, 0x4e5e30, 0x627640] as const;
+  const vary = (c: number, h: number) => (h % 5 === 0 ? shade(c, 0.92) : h % 7 === 0 ? shade(c, 1.05) : c);
   return (x: number, y: number, z: number, face: "top" | "south") => {
+    const d = decor(x, y, z, face);
+    if (d >= 0) return d;
     const wx = mod(x + ox, 64), wy = mod(y + oy, 64);
     if (face === "top") {
-      // Flags a cell's half across, their joints a tone down, moss in the cracks.
-      if (wx % 4 === 0 || wy % 4 === 0) return mossy && hash(wx, wy, 7) % 5 === 0 ? 0x4e5a30 : ramp[2];
-      return hash(wx, wy, 3) % 9 === 0 ? ramp[2] : ramp[3];
+      if (z >= top) return shine;
+      // Flagstones 5 by 3, each row staggered.
+      const row = Math.floor(wy / 3), u = mod(wx + (row % 2) * 2 + (row % 3), 5), v = wy % 3;
+      const flag = hash(Math.floor((wx + (row % 2) * 2 + (row % 3)) / 5), row, 0x51);
+      if (u === 0 || v === 0) return mossy && hash(wx, wy, 7) % 4 === 0 ? moss[1] : joint;
+      if (u === 1 || v === 1) return vary(shine, flag);
+      return vary(flag % 3 === 0 ? chamfer : r3, flag);
     }
-    const c = base(wx, wy, z, face);
-    return mossy && z === 0 && hash(wx, 11) % 3 === 0 ? shade(0x4e5a30, 0.9) : c;
+    // The coping at the wall walk, and the shadow it throws.
+    if (z === top - 1) return mossy && hash(wx, 31) % 9 === 0 ? moss[2] : wx % 2 ? r3 : shine;
+    if (z === top - 2) return mossy && hash(wx, 33) % 6 === 0 ? moss[0] : shade(r1, 0.85);
+    // Merlons: plain blocks capped in the light.
+    if (z >= top) return z === top + 1 ? chamfer : wx % 2 ? r2 : vary(r2, hash(wx, z));
+    const course = Math.floor(z / 3), zr = z % 3;
+    const b = wx + (course % 2) * 3, p = mod(b, 6), block = hash(Math.floor(b / 6), course, 0x52);
+    // Moss creeping up from the ground.
+    if (mossy && z <= 1 + (hash(wx, 35) % 3) && hash(Math.floor(wx / 3), 36) % 3 === 0) return moss[z % 3];
+    if (zr === 0) return joint;
+    if (p === 0) return joint;
+    const plinth = course === 0;
+    let c = zr === 2 ? chamfer : p === 1 ? mix(r2, r3, 0.3) : p === 5 ? r1 : r2;
+    if (zr !== 2 && p !== 1 && p !== 5 && hash(wx, z, block) % 11 === 0) c = r1;
+    c = vary(c, block);
+    return plinth ? shade(c, 0.86) : c;
   };
 }
 
@@ -135,8 +164,8 @@ export function angledGate(side: Side, frame: number, frames: number, area: Area
   const T = ART; // A tower's width along the wall.
   const passage = { a0: T + 2, a1: L - T - 3 };
   const arch: Decor = (x, _y, z, face) => (face === "south" && along && z === 8 && (x === passage.a0 || x === passage.a1) ? ramp[0] : -1);
-  const body = m.surface(wallSurface(area, 0, 0, decors(arch, slit(3, 9), slit(L - 4, 9))));
-  const house = m.surface(wallSurface(area, 0, 0, arch));
+  const body = m.surface(wallSurface(area, 0, 0, decors(arch, slit(3, 9), slit(L - 4, 9)), GATE_TOWER_Z));
+  const house = m.surface(wallSurface(area, 0, 0, arch, GATE_HOUSE_Z));
   const floor = m.surface(() => shade(mortar, 0.7), true);
   const wood = m.surface(planks(R.plank, (_x, _y, z) => (z === 3 || z === 6 ? R.iron[1] : -1)));
   if (along) {
@@ -182,7 +211,7 @@ export function angledBastion(area: AreaId, stage = 0, seed = 0): Render {
   let r = bastions.get(key);
   if (r) return r;
   const N = 2 * ART, m = new Model(N, N, BASTION_DEPTH);
-  const s = m.surface(wallSurface(area, 0, 0, decors(slit(4, 5), slit(N - 5, 5))));
+  const s = m.surface(wallSurface(area, 0, 0, decors(slit(4, 5), slit(N - 5, 5)), BASTION_Z));
   m.box(0, 0, 0, N - 1, N - 1, BASTION_Z - 1, s);
   for (const side of ["n", "s", "w", "e"] as const) parapet(m, 0, 0, N - 1, N - 1, side, BASTION_Z, s);
   r = render(m, BASTION_DEPTH);
