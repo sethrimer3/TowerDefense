@@ -8,6 +8,9 @@
 /** Darkest grain line to brightest sheen. */
 export const WOOD_PALETTE = ["#463626", "#604c37", "#725b42", "#82684b", "#947756"] as const;
 
+/** The same browns stained darker, for panels: the light oak of buttons and the things on them stands out. */
+export const STAINED_PALETTE = ["#2c1f15", "#3b2a1d", "#463222", "#503a28", "#5c4430"] as const;
+
 /** Screen (CSS) pixels to an art pixel. */
 export const WOOD_SCALE = 2;
 
