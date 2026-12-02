@@ -585,8 +585,6 @@ function hall(p: Pix, x0: number, y0: number, x1: number, y1: number, roof: numb
   return gable(p, x0 + 3, y0 + 3, x1 - 3, y1 - 3, roof, true, hip);
 }
 
-/** The Assassins' den's emblem on the ridge: a dagger, point up. */
-const DAGGER = ["..0..", ".030.", ".032.", ".032.", ".032.", "00500", "05450", "00500", ".010.", ".000."];
 
 function paintBarracks(p: Pix, look: string) {
   const { x0, y0, x1, y1 } = frame(p.w, p.h);
@@ -645,17 +643,78 @@ function glyph(p: Pix, x: number, y: number, rows: readonly string[], pal: Recor
   rows.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== ".") p.set(x + i, y + j, pal[ch]); }));
 }
 
-/** A guild's hall on the south of its lot, under a roof of `roof`, with an
- * emblem centred on it, and its packed-earth yard behind it to the north
- * inside a fence outline (so the hall's own wall is what faces the street);
- * returns the yard's box. */
-function guild(p: Pix, roof: number, emblem: readonly string[], pal: Record<string, number>) {
+/** The crests' colours: `k` ink, then steel, gold, wood, red, fire,
+ * green, blue, violet, skin, bone and shadow-cloth, light before dark. */
+const CREST_PAL: Record<string, number> = {
+  k: OUTLINE, w: 0xe8ecf2, s: 0x9aa2ae, S: 0x5c6470, g: 0xf2cc5a, G: 0xb08a3e, b: 0xa87a48, B: 0x6e4a26,
+  r: 0xd8443a, R: 0x8e2620, o: 0xf0a040, y: 0xfff4c8, n: 0x8ac83a, N: 0x3e7a2c, u: 0x6a9ee8, U: 0x2f5592,
+  p: 0xa07ad8, P: 0x4e3478, e: 0xe0a878, E: 0xa8683e, x: 0xf4efe0, X: 0xb8ae94, m: 0x3a3440,
+};
+/** The painted parchment of a crest, shaded to lit. */
+const PARCHMENT = [0xb4a074, 0xd6c496, 0xece0bc];
+/** Each yarded hall's crest: a symbol of seven by seven pixels (keys into
+ * `CREST_PAL`, "." the parchment) painted on a round plaque on its roof. */
+const CREST = {
+  fist: [".kkkkk.", "kekekek", "kEkEkEk", "kkkkkEk", "keEEEEk", ".kEEEk.", "..kkk.."],
+  slingshot: ["B.....B", "B..S..B", ".B.S.B.", "..BBB..", "...B...", "...B...", "...B..."],
+  crosshair: ["..rrr..", ".r.k.r.", "r..k..r", "rkkrkkr", "r..k..r", ".r.k.r.", "..rrr.."],
+  blueCrosshair: ["..UUU..", ".U.k.U.", "U..k..U", "UkkUkkU", "U..k..U", ".U.k.U.", "..UUU.."],
+  goldCrosshair: ["..GGG..", ".G.k.G.", "G..k..G", "GkkGkkG", "G..k..G", ".G.k.G.", "..GGG.."],
+  eye: [".......", "..kkk..", ".kxux.k", "kxuUuxk", ".kxux.k", "..kkk..", "......."],
+  spyglass: [".......", "......k", "....kGu", "..kGgk.", "kGgGk..", "kgGk...", ".kk...."],
+  ricochet: [".......", "k...k..", ".k.k.k.", "..k...k", "......k", "....kkk", "......."],
+  pierce: [".......", "..rrr..", ".r...r.", "kkkkkSw", ".r...r.", "..rrr..", "......."],
+  musket: ["......k", ".....kS", "....kS.", "...kS..", "..kBk..", ".kBB...", "kBk...."],
+  muskets: ["k.....k", "Sk...kS", ".Sk.kS.", "..kBk..", ".kBkBk.", "kBk.kBk", "Bk...kB"],
+  bayonet: ["......w", ".....ws", "....kS.", "...kS..", "..kBk..", ".kBB...", "kBk...."],
+  grenade: ["....yo.", "...k...", "..kSk..", ".kSsSk.", ".kSSSk.", ".kSSSk.", "..kkk.."],
+  pistol: [".......", "kkkkkkk", "kSsssSk", "kkkBkkk", "...kBk.", "...kBk.", "...kkk."],
+  brassPistol: [".......", "kkkkkkk", "kGgggGk", "kkkBkkk", "...kBk.", "...kBk.", "...kkk."],
+  twinPistols: ["kkkkk..", "kSssk..", "kkBkk..", "..kkkkk", "..kSssk", "...kkBk", "....kBk"],
+  machineGun: [".......", "kkkkkkk", "kssssSk", "kkkkSkk", "...kSk.", "..k.k.k", ".k..k.."],
+  gatling: ["..kkk..", ".kSsSk.", "kSkSkSk", "ksSkSsk", "kSkSkSk", ".kSsSk.", "..kkk.."],
+  rocket: ["...k...", "..kwk..", "..kwk..", "..krk..", ".kkrkk.", ".kk.kk.", "..oyo.."],
+  rockets: [".k.k.k.", "kwkwkwk", "krkrkrk", "krkrkrk", "kkkkkkk", ".o.o.o.", ".y.y.y."],
+  dagger: [".......", "...k...", "..kwk..", "..kwk..", ".kgggk.", "..kBk..", "...g..."],
+  bloodDagger: [".......", "...k...", "..kwk..", "..krk..", ".kgggk.", "..kBkr.", "...g.r."],
+  hood: ["..kkk..", ".kmmmk.", "kmkkkmk", "kmkukmk", "kmkkkmk", "kmm.mmk", "kkk.kkk"],
+  vial: ["..kBk..", "..kxk..", ".kkxkk.", "kxnnnxk", "knnNnnk", "knNNNnk", ".kkkkk."],
+  skull: [".kkkkk.", "kxxxxxk", "kxkxkxk", "kxkxkxk", "kxxkxxk", ".kxxxk.", ".kxkxk."],
+  spear: ["...k...", "..kwk..", "..ksk..", "...k...", "...B...", "...B...", "...B..."],
+  roundShield: ["..kkk..", ".kGgGk.", "kGgggGk", "kgggrgk", "kGgggGk", ".kGgGk.", "..kkk.."],
+  javelins: ["kk...kk", "kS...Sk", "..B.B..", "...B...", "..B.B..", ".B...B.", "B.....B"],
+  horse: ["..k.k..", ".kBkBk.", "kBbbbk.", "kbkbbbk", ".kkbbbk", "...kbbk", "...kkkk"],
+  wing: ["k......", "kxk....", "kxxkk..", "kxxxxkk", ".kxxxxk", "..kXXXk", "...kkkk"],
+  sword: ["...k...", "..kwk..", "..kwk..", "..kwk..", "kgggggk", "..kBk..", "..kgk.."],
+  crossedSwords: ["S.....S", ".S...S.", "..S.S..", "...S...", "..G.G..", ".B...B.", "G.....G"],
+  laurel: [".N...N.", "N.....N", "N..G..N", "N.GgG.N", "N..G..N", ".N...N.", "..N.N.."],
+  shade: ["..kkk..", ".kmmmk.", "kmmmmmk", "kmymymk", "kmmmmmk", "kmmmmmk", "k.k.k.k"],
+  bow: ["..kB...", ".kB.k..", "kB...k.", "B.kkkkw", "kB...k.", ".kB.k..", "..kB..."],
+} as const;
+
+/** A crest centred at (cx, cy): a round parchment plaque eleven pixels
+ * across in an ink rim, lit to the upper left, its `symbol` painted on it. */
+function crest(p: Pix, cx: number, cy: number, symbol: readonly string[]) {
+  const x0 = cx - 5, y0 = cy - 5;
+  for (let y = 0; y < 11; y++)
+    for (let x = 0; x < 11; x++) {
+      const dx = x - 5, dy = y - 5, d = Math.hypot(dx, dy);
+      if (d > 5.5) continue;
+      const key = d <= 4.5 ? symbol[y - 2]?.[x - 2] : undefined;
+      p.set(x0 + x, y0 + y, d > 4.5 ? OUTLINE : key && key !== "." ? CREST_PAL[key] : PARCHMENT[dx + dy < -3.5 ? 2 : dx + dy > 3.5 ? 0 : 1]);
+    }
+}
+
+/** A guild's hall on the south of its lot, under a roof of `roof`, its
+ * `symbol`'s crest (`CREST`) centred on it, and its packed-earth yard
+ * behind it to the north inside a fence outline (so the hall's own wall is
+ * what faces the street); returns the yard's box. */
+function guild(p: Pix, roof: number, symbol: readonly string[] | null) {
   const { x0, y0, x1, y1 } = frame(p.w, p.h);
   const { split, seen } = yardSplit(y0, y1, 0.6);
   yardGround(p, x0, y0, x1, split);
   hall(p, x0, split, x1, y1, roof);
-  const w = emblem[0].length, h = emblem.length;
-  glyph(p, Math.round((x0 + x1 - w) / 2), Math.round((split + y1 - h) / 2), emblem, pal);
+  if (symbol) crest(p, Math.round((x0 + x1) / 2), Math.round((split + y1) / 2), symbol);
   return { x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: seen - 1 };
 }
 
@@ -821,16 +880,9 @@ export function structureYard(kind: string, cw: number, ch: number, look = ""): 
   return rows;
 }
 
-/** A clenched fist, knuckles up, in outline. */
-const FIST = [".0000.", "033330", "032220", "032220", "002220", ".0110.", ".0000."];
-/** A sniper's crosshair. */
-const CROSSHAIR = ["..0..", ".000.", "00300", ".000.", "..0.."];
-/** A burst of powder, white-hot at the heart. */
-const BURST = ["0.0.0", ".010.", "01210", ".010.", "0.0.0"];
 
 function paintMeleeGuild(p: Pix) {
-  const skin = { 0: OUTLINE, 1: 0x8a5a3a, 2: 0xc98e62, 3: 0xe8b88a };
-  const y = guild(p, C.straw[1], FIST, skin);
+  const y = guild(p, C.straw[1], CREST.fist);
   // The sparring ring: rope on corner posts round trodden earth, and a
   // leather punching bag hung from a post in the corner.
   const rx0 = y.x0 + 1, rx1 = y.x1 - 6, ry0 = y.y0 + 1, ry1 = y.y1 - 1;
@@ -845,7 +897,7 @@ function paintMeleeGuild(p: Pix) {
 function paintRangedGuild(p: Pix) {
   const slate = [0x3a3c42, 0x5a5c62, 0x7a7c84, 0x9ea0a8];
   // A sling's stone on the ridge.
-  const y = guild(p, slate[1], [".000.", "02330", "01230", "01120", ".000."], { 0: OUTLINE, 1: slate[0], 2: slate[1], 3: slate[3] });
+  const y = guild(p, slate[1], CREST.slingshot);
   // A heap of throwing stones by the door, and a clay pot on a post to aim at.
   for (const [dx, dy, r] of [[2.5, 2.5, 1.6], [4.6, 3.2, 1.4], [3.4, 4.6, 1.3], [5.8, 1.8, 1.1]] as const)
     disc(p, y.x0 + dx, y.y1 + 1 - dy, r, (x, yy, d, ox, oy) => (d > r - 0.7 ? OUTLINE : slate[1 + Math.min(2, lit(x, yy, ox, oy, d))]));
@@ -854,10 +906,6 @@ function paintRangedGuild(p: Pix) {
   p.set(Math.round(px) - 1, Math.round(py) - 1, 0x2a1810);
 }
 
-/** The Marksmen's brass spyglass, lens to the right. */
-const SPYGLASS = ["0000000", "0122230", "0122230", "0000000"];
-/** Ricochet's bouncing track, a zigzag. */
-const ZIGZAG = ["0...0..", ".0.0.0.", "..0...0"];
 
 /** The Sniper lodge: a canvas-roofed hall with a crosshair on the ridge over
  * a firing lane, sandbags at the near end and a small far target. Its paths
@@ -867,12 +915,12 @@ const ZIGZAG = ["0...0..", ".0.0.0.", "..0...0"];
  * Piercing rounds' a bullet through three marks and three targets in file. */
 function paintSniperLodge(p: Pix, look: string) {
   const marks = look === "marksmen", glance = look === "ricochet", supp = look === "suppressors", deadeye = look === "deadeye", pierce = look === "piercing";
-  const y = deadeye ? guild(p, C.kiln[0], EYE, { 0: OUTLINE, 1: OUTLINE, 3: C.pale[3], 4: C.canvas[2] })
-    : pierce ? guild(p, C.iron[1], SKEWER, { 0: OUTLINE, 3: C.iron[3], 4: C.target[1] })
-    : marks ? guild(p, C.tar, SPYGLASS, { 0: OUTLINE, 1: C.brass[0], 2: C.brass[1], 3: C.ice[3] })
-    : glance ? guild(p, C.lead, ZIGZAG, { 0: C.brass[2] })
-    : supp ? guild(p, C.ice[1], CROSSHAIR, { 0: OUTLINE, 3: C.ice[3] })
-    : guild(p, C.canvas[1], CROSSHAIR, { 0: OUTLINE, 3: C.target[1] });
+  const y = deadeye ? guild(p, C.kiln[0], CREST.eye)
+    : pierce ? guild(p, C.iron[1], CREST.pierce)
+    : marks ? guild(p, C.tar, CREST.spyglass)
+    : glance ? guild(p, C.lead, CREST.ricochet)
+    : supp ? guild(p, C.ice[1], CREST.blueCrosshair)
+    : guild(p, C.canvas[1], CREST.crosshair);
   // The firing lane: sandbags across the near end (Suppressing fire's two
   // deep), a trodden lane east to a small far target.
   for (let yy = y.y0 + 1; yy < y.y1; yy++) {
@@ -909,17 +957,7 @@ function paintSniperLodge(p: Pix, look: string) {
   if (supp) for (const [dx, dy] of [[9, -1], [11, 1], [13, -2], [12, 2]] as const) p.set(y.x0 + dx, ly + dy, C.iron[3]);
 }
 
-/** Deadeye's open eye, a green iris. */
-const EYE = ["..000..", ".03330.", "0334330", "0341430", "0334330", ".03330.", "..000.."];
-/** Piercing rounds' bullet through three marks in file. */
-const SKEWER = [".0.0.0.", ".4.4.4.", "0333333", ".4.4.4.", ".0.0.0."];
 
-/** The Grenadiers' grenade: a black iron ball with a lit fuse. */
-const GRENADE = ["...4.", "..3..", ".000.", "01220", "01120", "01110", ".000."];
-/** Volley fire's crossed muskets, brass at the locks. */
-const MUSKETS = ["0...0", ".0.0.", "..2..", ".1.1.", "1...1"];
-/** The Bayonets' blade, point up, on a musket's muzzle. */
-const BAYONET_BLADE = ["..0..", ".030.", ".032.", ".032.", ".010.", "00100", ".010."];
 
 /** The Musket hall: a hall with a powder burst on the ridge over a yard of
  * powder kegs, scorched where shot has burst. Its paths change the roof,
@@ -927,11 +965,11 @@ const BAYONET_BLADE = ["..0..", ".030.", ".032.", ".032.", ".010.", "00100", ".0
  * scorching, Volley fire's a rack of muskets, the Bayonets' a straw dummy. */
 function paintMusketHall(p: Pix, look: string) {
   const grenade = look === "grenadiers", volley = look === "volleyFire", bayonet = look === "bayonets", sharp = look === "sharpMuskets";
-  const y = grenade ? guild(p, C.kiln[1], GRENADE, { 0: OUTLINE, 1: C.iron[1], 2: C.iron[2], 3: C.straw[1], 4: C.ember })
-    : volley ? guild(p, C.lead, MUSKETS, { 0: C.plank[0], 1: C.plank[2], 2: C.brass[2] })
-    : bayonet ? guild(p, C.moss, BAYONET_BLADE, { 0: OUTLINE, 1: C.plank[1], 2: C.iron[2], 3: C.iron[3] })
-    : sharp ? guild(p, C.canvas[0], CROSSHAIR, { 0: OUTLINE, 3: C.brass[2] })
-    : guild(p, 0x5a3a2a, BURST, { 0: C.ember, 1: C.fire[2], 2: C.fire[3] });
+  const y = grenade ? guild(p, C.kiln[1], CREST.grenade)
+    : volley ? guild(p, C.lead, CREST.muskets)
+    : bayonet ? guild(p, C.moss, CREST.bayonet)
+    : sharp ? guild(p, C.canvas[0], CREST.goldCrosshair)
+    : guild(p, 0x5a3a2a, CREST.musket);
   if (sharp) {
     // A long firing lane to a far target, with a rest for the barrel.
     const ly = Math.round((y.y0 + y.y1) / 2);
@@ -969,19 +1007,6 @@ function paintMusketHall(p: Pix, look: string) {
   if (grenade) p.set(sx + 2, sy + 2, C.fire[1]);
 }
 
-/** The Gunner hall's pistol, barrel to the right. */
-const PISTOL = ["0000000", "0333330", "0002000", "..0110.", "..010..", "..000.."];
-/** The machine gun on its tripod, barrel to the right. */
-const MACHINE_GUN = ["00000000", "02333330", "00000000", ".0.0....", "0...0..."];
-/** The Gatling's ring of barrels, end on. */
-const BARRELS = [".000.", "03030", "00200", "03030", ".000."];
-/** A rocket, nose up: a red cone on a fat pale body banded red, wide fins
- * and a flame under it. */
-const ROCKET = ["...0...", "..020..", ".02220.", ".03330.", ".02220.", ".03330.", "0033300", "00.4.00", "...4..."];
-/** Quickdraw's two pistols, one over the other, barrels to the right. */
-const TWIN_PISTOLS = ["0000000.", "0333330.", "00020...", ".0000000", ".0333330", "..00020."];
-/** Cluster rockets' three small rockets in a bundle. */
-const CLUSTER_ROCKETS = [".0.0.0.", "0202020", "0303030", "0303030", "0000000", ".4.4.4."];
 
 /** Sandbags round the edge of a yard box, two courses on the near side. */
 function sandbags(p: Pix, y: { x0: number; y0: number; x1: number; y1: number }) {
@@ -1002,8 +1027,8 @@ function sandbags(p: Pix, y: { x0: number; y0: number; x1: number; y1: number })
  * lane between two posts. */
 function paintGunHall(p: Pix, look: string) {
   const quick = look === "quickdraw", duel = look === "duelists";
-  const y = quick ? guild(p, C.kiln[1], TWIN_PISTOLS, { 0: OUTLINE, 2: C.plank[1], 3: C.iron[3] })
-    : guild(p, duel ? C.lead : C.iron[2], PISTOL, { 0: OUTLINE, 1: C.plank[1], 2: duel ? C.brass[0] : C.iron[1], 3: duel ? C.brass[2] : C.iron[3] });
+  const y = quick ? guild(p, C.kiln[1], CREST.twinPistols)
+    : guild(p, duel ? C.lead : C.iron[2], duel ? CREST.brassPistol : CREST.pistol);
   for (let x = y.x0 + 1; x <= y.x0 + 6; x++) { p.set(x, y.y0 + 2, C.plank[2]); p.set(x, y.y0 + 3, C.plank[0]); }
   for (const x of [y.x0 + 2, y.x0 + 5]) p.set(x, y.y0 + 1, C.iron[3]);
   if (duel) {
@@ -1028,7 +1053,7 @@ function paintGunHall(p: Pix, look: string) {
  * shingled in wood and a gun stands on its tripod in the yard with range stakes. */
 function paintGunNest(p: Pix, look: string) {
   const belt = look === "beltFeed", tripod = look === "tripod";
-  const y = guild(p, belt ? C.tar : tripod ? C.plank[1] : C.canvas[1], MACHINE_GUN, { 0: OUTLINE, 2: C.plank[1], 3: belt ? C.brass[1] : C.iron[2] });
+  const y = guild(p, belt ? C.tar : tripod ? C.plank[1] : C.canvas[1], CREST.machineGun);
   sandbags(p, y);
   for (const [dx, dy] of [[2, 2], [5, 2], [2, 4]] as const) {
     rect(p, y.x0 + dx, y.y0 + dy, y.x0 + dx + 2, y.y0 + dy + 1, OUTLINE);
@@ -1055,7 +1080,7 @@ function paintGunNest(p: Pix, look: string) {
  * Stopping power roofs it in pale blue, a flared muzzle over scraped furrows. */
 function paintGatlingNest(p: Pix, look: string) {
   const shield = look === "gunShield", over = look === "overdrive", stop = look === "stoppingPower";
-  const y = guild(p, shield ? C.iron[1] : over ? C.kiln[1] : stop ? C.ice[1] : C.brass[0], BARRELS, { 0: OUTLINE, 2: over ? C.ember : C.brass[2], 3: over ? C.fire[1] : C.iron[2] });
+  const y = guild(p, shield ? C.iron[1] : over ? C.kiln[1] : stop ? C.ice[1] : C.brass[0], CREST.gatling);
   sandbags(p, y);
   const cy = Math.round((y.y0 + y.y1) / 2), cx = Math.round((y.x0 + y.x1) / 2) - 3;
   for (const dx of [-1, 4]) disc(p, cx + dx + 0.5, cy + 1.5, 1.6, (x, yy, d, ox, oy) => (d > 1 ? OUTLINE : C.plank[Math.min(3, lit(x, yy, ox, oy, d))]));
@@ -1124,8 +1149,8 @@ function paintRevolutionary(p: Pix) {
  * by bomblet scorches; Salvo racks roof it in lead and fill a second rack. */
 function paintRocketBattery(p: Pix, look: string) {
   const cluster = look === "clusterRockets", salvo = look === "salvoRacks";
-  const y = cluster ? guild(p, C.char[2], CLUSTER_ROCKETS, { 0: OUTLINE, 2: C.banner[2], 3: C.pale[2], 4: C.ember })
-    : guild(p, salvo ? C.lead : C.kiln[2], ROCKET, { 0: OUTLINE, 2: C.banner[2], 3: C.pale[2], 4: C.ember });
+  const y = cluster ? guild(p, C.char[2], CREST.rockets)
+    : guild(p, salvo ? C.lead : C.kiln[2], CREST.rocket);
   // The rack: a rail with three rockets leaning on it, noses up and right;
   // Salvo racks' a second rail behind with three more.
   const rack = (ry: number) => {
@@ -1143,24 +1168,16 @@ function paintRocketBattery(p: Pix, look: string) {
   if (cluster) for (const [ox, oy] of [[-3, 1], [4, 1], [1, -3], [1, 4], [-2, -2], [3, 3]]) p.set(sx + ox, sy + oy, oy === 4 ? C.ember : C.char[0]);
 }
 
-/** The Shadowcloak's hood with two eyes glinting in it. */
-const HOOD = ["..000..", ".01110.", "0122210", "0200020", "0204020", "0200020", "0122210", "0011100"];
-/** The Venomblades' green vial, stoppered. */
-const VIAL = ["..0..", ".030.", "00000", "02220", "21112", "21112", "02220", ".000."];
-/** The Headhunters' skull. */
-const SKULL = [".000.", "02220", "20202", "02220", ".202.", ".000."];
 
 /** The Assassins' den: a soot-black hall with a dagger on the ridge over a
  * yard with a knife-scarred straw dummy and a rack of blades. Its paths
  * change the roof, the emblem and what lies in the yard. */
 function paintAssassinDen(p: Pix, look: string) {
-  const steel = { 0: OUTLINE, 1: C.iron[1], 2: C.iron[2], 3: C.iron[3], 4: C.ruby[3], 5: C.gold[1] };
-  const blood = { ...steel, 2: C.ruby[2], 3: C.ruby[3], 4: C.ruby[4] };
   const roof = look === "bloodletters" ? C.wine[1] : look === "shadowcloak" ? C.flag[1] : look === "venom" ? 0x2e4a2a : look === "headhunters" ? C.tar : C.dusk;
-  const y = look === "shadowcloak" ? guild(p, roof, HOOD, { 0: OUTLINE, 1: C.slate[1], 2: C.flag[0], 4: 0xc8f0ff })
-    : look === "venom" ? guild(p, roof, VIAL, { 0: OUTLINE, 1: C.slime[1], 2: C.slime[2], 3: C.bone[1] })
-    : look === "headhunters" ? guild(p, roof, SKULL, { 0: OUTLINE, 2: C.bone[1] })
-    : guild(p, roof, DAGGER, look === "bloodletters" ? blood : steel);
+  const y = look === "shadowcloak" ? guild(p, roof, CREST.hood)
+    : look === "venom" ? guild(p, roof, CREST.vial)
+    : look === "headhunters" ? guild(p, roof, CREST.skull)
+    : guild(p, roof, look === "bloodletters" ? CREST.bloodDagger : CREST.dagger);
   // A straw dummy on a post, scored by knives.
   const dx = y.x0 + 3.5, dy = (y.y0 + y.y1) / 2 + 0.5;
   disc(p, dx, dy, 2.6, (x, yy, d, ox, oy) => (d > 1.8 ? OUTLINE : C.straw[Math.min(2, lit(x, yy, ox, oy, d))]));
@@ -1241,25 +1258,8 @@ function paintStormHall(p: Pix, look: string) {
   paintBranchDen(p, "conduction", [".2.", "020", "010", "000"], { 0: OUTLINE, 1: C.cloud[2], 2: C.bolt }, !!look, paintMageGuild);
 }
 
-/** A spear point up, its shaft below. */
-const SPEAR = ["..0..", ".030.", "03330", ".030.", "..0..", ".010.", ".010.", ".010.", ".010.", ".000."];
-/** A round shield with a boss. */
-const ROUND_SHIELD = ["..0000..", ".033330.", "03322220", "03224220", "03222220", "02222220", ".022220.", "..0000.."];
 /** Two javelins crossed. */
 const CROSSED = ["30...3", "01..10", ".0110.", ".0110.", "01..10", "0....0"];
-/** A horse's head, facing right. */
-const HORSE = [
-  "..0.0....",
-  ".02020...",
-  ".0222200.",
-  "0222422200",
-  "02222222220",
-  ".0220002220",
-  "02220...00.",
-  "0220.......",
-];
-/** A white wing. */
-const WING = ["00.......", "0300.....", "033300...", "0333330..", ".03333330", "..0222220", "...00000."];
 
 /** Spears leaning in a rack across `x0`..`x1`, `n` of them, `tall` pixels
  * long, their iron points up, rising from `y`. */
@@ -1278,7 +1278,7 @@ function spearRack(p: Pix, x0: number, x1: number, y: number, tall: number) {
  * it in iron grey and plant a row of braced stakes along the fence. */
 function paintSpearHall(p: Pix, look: string) {
   const long = look === "longSpears", set = look === "setSpears";
-  const y = guild(p, long ? C.moss : set ? C.iron[2] : 0xb08040, SPEAR, { 0: OUTLINE, 1: C.plank[2], 3: C.iron[3] });
+  const y = guild(p, long ? C.moss : set ? C.iron[2] : 0xb08040, CREST.spear);
   const dx = y.x1 - 4.5, dy = (y.y0 + y.y1) / 2 + 0.5;
   disc(p, dx, dy, 2.4, (x, yy, d, ox, oy) => (d > 1.6 ? OUTLINE : C.straw[Math.min(2, lit(x, yy, ox, oy, d))]));
   p.set(Math.round(dx) - 1, Math.round(dy), C.plank[0]);
@@ -1303,7 +1303,7 @@ function paintSpearHall(p: Pix, look: string) {
  * bristles the fence with spear points. */
 function paintPhalanx(p: Pix, look: string) {
   const testudo = look === "testudo", wall = look === "spearWall";
-  const y = guild(p, testudo ? C.lead : wall ? C.brass[0] : C.red, ROUND_SHIELD, { 0: OUTLINE, 2: C.brass[1], 3: C.gold[1], 4: C.red });
+  const y = guild(p, testudo ? C.lead : wall ? C.brass[0] : C.red, CREST.roundShield);
   const shield = (cx: number, cy: number) => disc(p, cx, cy, 2.1, (x, yy, d, ox, oy) => (d > 1.4 ? OUTLINE : d < 0.6 ? C.red : C.brass[Math.min(2, lit(x, yy, ox, oy, d))]));
   if (testudo) {
     for (let r = 0; r < 2; r++) for (let i = 0; i < 4; i++) shield(y.x0 + 3.5 + i * 3.5, y.y0 + 2.5 + r * 3.5);
@@ -1321,7 +1321,7 @@ function paintPhalanx(p: Pix, look: string) {
  * and pace out a second, further butt. */
 function paintJavelinCamp(p: Pix, look: string) {
   const barbed = look === "barbed", arms = look === "throwingArms";
-  const y = guild(p, barbed ? C.wine[1] : arms ? C.shield[0] : C.moss, CROSSED, { 0: OUTLINE, 1: C.plank[2], 3: C.iron[3] });
+  const y = guild(p, barbed ? C.wine[1] : arms ? C.shield[0] : C.moss, CREST.javelins);
   const butt = (cx: number, cy: number, stuck: number) => {
     disc(p, cx, cy, 2.6, (x, yy, d, ox, oy) => (d > 1.8 ? OUTLINE : d < 0.8 ? C.target[1] : C.straw[Math.min(2, lit(x, yy, ox, oy, d))]));
     for (let i = 0; i < stuck; i++) { p.set(Math.round(cx) - 2 + i * 2, Math.round(cy) - 3, C.plank[1]); p.set(Math.round(cx) - 2 + i * 2, Math.round(cy) - 4, C.plank[2]); }
@@ -1346,8 +1346,8 @@ function paintJavelinCamp(p: Pix, look: string) {
  * on the ridge and scatter white feathers. */
 function paintLancerStable(p: Pix, look: string) {
   const heavy = look === "heavyLance", winged = look === "wingedLancers";
-  const y = winged ? guild(p, C.marble[2], WING, { 0: OUTLINE, 2: C.gold[1], 3: C.marble[4] })
-    : guild(p, heavy ? C.iron[1] : C.plank[1], HORSE, { 0: OUTLINE, 2: 0x9c6a3a, 4: OUTLINE });
+  const y = winged ? guild(p, C.marble[2], CREST.wing)
+    : guild(p, heavy ? C.iron[1] : C.plank[1], CREST.horse);
   // The tilting run: a rail down the yard, the quintain at its end.
   const ry = Math.round((y.y0 + y.y1) / 2);
   for (let x = y.x0 + 1; x < y.x1 - 6; x++) p.set(x, ry, (x & 1) ? C.plank[2] : C.plank[0]);
@@ -1363,10 +1363,6 @@ function paintLancerStable(p: Pix, look: string) {
   if (winged) for (const [dx, dy] of [[2, 1], [7, 2], [11, 1], [14, 3], [9, 4]] as const) { p.set(y.x0 + dx, y.y0 + dy, C.marble[4]); p.set(y.x0 + dx + 1, y.y0 + dy, C.marble[2]); }
 }
 
-/** A longsword point up: its blade (3 lit, 2 shaded), a gold guard and pommel, a leather grip. */
-const LONGSWORD = ["...0...", "..030..", "..032..", "..032..", "..032..", "..032..", "..032..", "0000000", "0555550", "0000000", "..040..", "..050..", "..000.."];
-/** A laurel wreath round a gold star, Legend's emblem. */
-const LAUREL = [".00.00.", "0300030", "03.5.30", "0355530", "03.5.30", "0300030", ".03030.", "..000.."];
 
 /** Three blades whirling about a gold hub, Whirlwind's emblem, `r` pixels round (cx, cy). */
 function pinwheel(p: Pix, cx: number, cy: number, r: number) {
@@ -1390,9 +1386,9 @@ function pinwheel(p: Pix, cx: number, cy: number, r: number) {
 function paintHeroHall(p: Pix, look: string) {
   const whirl = look === "whirlwind", dance = look === "bladeDance", legend = look === "legend";
   const { x0, x1, y1 } = frame(p.w, p.h);
-  const y = whirl ? guild(p, C.cloud[2], ["."], {})
-    : legend ? guild(p, C.marble[2], LAUREL, { 0: OUTLINE, 3: C.moss, 5: C.gold[1] })
-    : guild(p, dance ? 0x4a141c : C.gold[0], LONGSWORD, { 0: OUTLINE, 2: dance ? C.banner[1] : C.iron[2], 3: C.marble[3], 4: C.plank[1], 5: C.gold[1] });
+  const y = whirl ? guild(p, C.cloud[2], null)
+    : legend ? guild(p, C.marble[2], CREST.laurel)
+    : guild(p, dance ? 0x4a141c : C.gold[0], dance ? CREST.crossedSwords : CREST.sword);
   if (whirl) pinwheel(p, (x0 + x1 + 1) / 2, ((yardEnd ?? y.y1) + y1) / 2, 5.2);
   // The arena: sand inside a ring of stone, lit from the upper left.
   const cx = (y.x0 + y.x1 + 1) / 2, cy = (y.y0 + y.y1 + 1) / 2, r = Math.min(y.x1 - y.x0, y.y1 - y.y0) / 2;
@@ -1452,13 +1448,11 @@ function paintHeroHall(p: Pix, look: string) {
   for (const [ox, oy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) dummy(cx + ox * (r + 0.2) * 0.62, cy + oy * (r - 1) * 0.62, whirl);
 }
 
-/** A hooded shade's face: a black cowl round pale eyes. */
-const SHADE_FACE = ["..000..", ".01110.", "0122210", "0244420", "0214120", "0122210", ".01110.", "0.0.0.0"];
 
 /** The Shadow: a black shrine, and in its yard six knives stuck point down
  * in a ring round a pool of darkness, wisps rising off it. */
 function paintShadow(p: Pix) {
-  const y = guild(p, C.flag[1], SHADE_FACE, { 0: OUTLINE, 1: C.flag[2], 2: C.dusk, 4: 0xd8e4ff });
+  const y = guild(p, C.flag[1], CREST.shade);
   regroundYard(p, (x, yy) => C.char[hash(x, yy, 71) % 6 === 0 ? 0 : hash(x, yy, 72) % 5 === 0 ? 2 : 1]);
   const cx = (y.x0 + y.x1 + 1) / 2, cy = (y.y0 + y.y1 + 1) / 2, r = Math.min(y.x1 - y.x0, y.y1 - y.y0) / 2;
   // The pool: black at its heart, a violet sheen at its lit edge.
@@ -1481,6 +1475,7 @@ function paintArcherBarracks(p: Pix, look: string) {
   const { split, seen } = yardSplit(y0, y1, 0.62);
   yardGround(p, x0, y0, x1, split);
   hall(p, x0, split, x1, y1, rangers ? C.moss : skirmishers ? C.tar : C.timber, "timber");
+  crest(p, Math.round((x0 + x1) / 2), Math.round((split + y1) / 2), CREST.bow);
   for (let x = x0 + 2; x < x0 + 7; x++) p.set(x, seen - 2, x % 2 ? C.plank[3] : C.plank[1]);
   const ty = (y0 + seen) / 2 + 0.5;
   if (skirmishers) {
