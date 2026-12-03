@@ -18,7 +18,7 @@ import { drawSprite, sprite, spriteCanvas } from "./damage-art.ts";
 import { ART_NAMES, artOverride } from "./art-overrides.ts";
 import { onPixelArt } from "./pixel-sprites.ts";
 
-import { artLook, structurePixels, structureRubblePixels, structureYard, structureYardParts, type YardParts } from "./tower-art.ts";
+import { CREST_SIZE, artLook, crestPixels, structureCrest, structurePixels, structureRubblePixels, structureYard, structureYardParts, type YardParts } from "./tower-art.ts";
 import { drawFenceSections } from "./fences.ts";
 import type { PlacedKind } from "./layout.ts";
 
@@ -54,6 +54,16 @@ export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKi
   const art = sprite(`${kind}:${cw}x${ch}:${stage}:${seed}${look ? `:${look}` : ""}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, stage, seed, look));
   drawSprite(c, art, x, y, w, h);
   paintYard(c, kind, box, cw, ch, look);
+  paintCrest(c, kind, box, cw, ch, look);
+}
+
+/** A hall's crest (`structureCrest`), its own sprite drawn over its roof. */
+function paintCrest(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, cw: number, ch: number, look: string) {
+  const mark = structureCrest(kind, cw, ch, look);
+  if (!mark) return;
+  const k = box.px / ART, n = CREST_SIZE;
+  const X = Math.round(box.x + mark.x * k), Y = Math.round(box.y + mark.y * k);
+  drawSprite(c, sprite(`crest:${mark.name}`, n, n, () => crestPixels(mark.name)), X, Y, Math.round(box.x + (mark.x + n) * k) - X, Math.round(box.y + (mark.y + n) * k) - Y);
 }
 
 /** A yarded structure's fence and what stands in its yard, drawn over its

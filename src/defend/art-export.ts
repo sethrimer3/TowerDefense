@@ -12,7 +12,7 @@ import { gateRect, SIDES } from "./layout.ts";
 import { ART } from "./park-art.ts";
 import { houseRubblePixels, roofPixels } from "./roof-art.ts";
 import { keepPixels, keepRubblePixels, flagPixels, FLAG_W, FLAG_H, ROOFS } from "./structure-art.ts";
-import { KINDS, PATH_LOOKS, structurePixels, structureRubblePixels } from "./tower-art.ts";
+import { CREST_NAMES, CREST_SIZE, KINDS, PATH_LOOKS, crestPixels, structurePixels, structureRubblePixels } from "./tower-art.ts";
 import {
   BALLISTA_ART,
   BALLISTA_DIRS,
@@ -60,6 +60,8 @@ export function artPieces(): ArtPiece[] {
           () => structurePixels(kind, cw, ch, 0, 0, look),
         );
   }
+  for (const name of CREST_NAMES)
+    add(ART_NAMES.crest(name), CREST_SIZE, CREST_SIZE, `A hall's roof crest: ${name}`, () => crestPixels(name));
   add(ART_NAMES.rubble(ART_NAMES.keep), KEEP, KEEP, "The ruined keep", keepRubblePixels);
   for (const blue of [false, true])
     for (let frame = 0; frame < 12; frame++)

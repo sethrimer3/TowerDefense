@@ -19,7 +19,7 @@ import { Barracks, stepArcher } from "../src/defend/troops.ts";
 import { stepArrows } from "../src/defend/towers.ts";
 import { ENEMIES, GATLING_GUNNER, GUNNER, MACHINE_GUNNER, MUSKETEER, ROCKETEER } from "../src/defend/catalog.ts";
 import { cellIndex } from "../src/defend/grid.ts";
-import { PATH_LOOKS, structurePixels } from "../src/defend/tower-art.ts";
+import { PATH_LOOKS, structureCrest, structurePixels } from "../src/defend/tower-art.ts";
 
 type S = ReturnType<typeof defaults>;
 
@@ -99,7 +99,7 @@ test("each new hall and path has its own art", () => {
   assert.deepEqual(PATH_LOOKS.gatlingNest, ["gunShield", "overdrive", "stoppingPower"]);
   assert.deepEqual(PATH_LOOKS.rocketBattery, ["clusterRockets", "salvoRacks"]);
   assert.ok(PATH_LOOKS.musketHall!.includes("sharpMuskets"));
-  const art = (["gunHall", "gunNest", "gatlingNest", "rocketBattery"] as const).flatMap((k) => ["", ...PATH_LOOKS[k]!].map((look) => structurePixels(k, 4, 4, 0, 1, look).join()));
+  const art = (["gunHall", "gunNest", "gatlingNest", "rocketBattery"] as const).flatMap((k) => ["", ...PATH_LOOKS[k]!].map((look) => structurePixels(k, 4, 4, 0, 1, look).join() + (structureCrest(k, 4, 4, look)?.name ?? "")));
   assert.equal(new Set(art).size, art.length);
 });
 

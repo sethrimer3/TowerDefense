@@ -16,7 +16,7 @@ import { Barracks, stepArcher, stepSwordsman } from "../src/defend/troops.ts";
 import { stepArrows } from "../src/defend/towers.ts";
 import { HOPLITE, JAVELINEER, LANCER, SPEARMAN, type EnemyKind } from "../src/defend/catalog.ts";
 import { spearSpeed } from "../src/defend/spears.ts";
-import { PATH_LOOKS, structurePixels } from "../src/defend/tower-art.ts";
+import { PATH_LOOKS, structureCrest, structurePixels } from "../src/defend/tower-art.ts";
 import { kindStats } from "../src/ui/specialty.ts";
 
 type S = ReturnType<typeof defaults>;
@@ -108,7 +108,7 @@ test("each new hall and path has its own art and stats", () => {
   assert.deepEqual(PATH_LOOKS.javelinCamp, ["barbed", "throwingArms"]);
   assert.deepEqual(PATH_LOOKS.lancerStable, ["heavyLance", "wingedLancers"]);
   const kinds = ["spearHall", "phalanx", "javelinCamp", "lancerStable"] as const;
-  const art = kinds.flatMap((k) => ["", ...PATH_LOOKS[k]!].map((look) => structurePixels(k, 4, 4, 0, 1, look).join()));
+  const art = kinds.flatMap((k) => ["", ...PATH_LOOKS[k]!].map((look) => structurePixels(k, 4, 4, 0, 1, look).join() + (structureCrest(k, 4, 4, look)?.name ?? "")));
   assert.equal(new Set(art).size, art.length);
   for (const k of kinds) assert.match(kindStats(defaults(), k), /^Recruits: /);
   assert.match(kindStats(defaults(), "phalanx", "testudo", 1), /takes 45% of every blow/);
