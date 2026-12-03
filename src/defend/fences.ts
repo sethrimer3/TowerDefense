@@ -24,7 +24,8 @@ const INSET = 0.125;
 const FENCED = 0.6;
 /** Blasts remembered so each breaks fences once; forgotten past this many. */
 const BLAST_MEMORY = 200;
-const OUTLINE = "#1c140c";
+/** Fences are edged in dark brown, not the black of buildings. */
+const OUTLINE = "#3a2312";
 
 const isPark = (map: CityMap, i: number) => map.type[i] === CellType.PARK || map.type[i] === CellType.WATER;
 
@@ -213,7 +214,7 @@ export class Fences {
    * is drawn raised and faint, and the rest as usual. */
   draw(c: CanvasRenderingContext2D, px: number, fall?: FenceFall) {
     c.save();
-    drawFenceSections(c, px, this.sections, true, fall);
+    drawFenceSections(c, px, this.sections, true, fall, angled(), undefined, PARK);
     for (const p of this.splinters) drawSplinter(c, px, p);
     c.restore();
   }
@@ -235,29 +236,38 @@ function dropped(c: CanvasRenderingContext2D, px: number, x: number, y: number, 
 
 /** A park's fence sections drawn whole (what an edit replaced, dissolving). */
 export function drawParkFences(c: CanvasRenderingContext2D, px: number, sections: FenceSection[]) {
-  drawFenceSections(c, px, sections);
+  drawFenceSections(c, px, sections, false, undefined, angled(), undefined, PARK);
 }
 
-/** A wooden fence (an outpost's, a park's) at `ART` art pixels a cell, as stout as a
- * wooden gate: a rail `RAIL` art pixels thick along the ring's middle
- * line, and a post (`POST`, the gate's own) at every corner, at every
- * other cell and wherever the fence stops (a gate, a breach). */
-const STOUT = { rail: 4, post: 5, tones: { rail: ["#6e4a2a", "#8a6038", "#a37446"], post: ["#4a2f19", "#5e3d22", "#76502e"], cap: "#87613a" } };
+/** A wooden fence's build: how many art pixels across its rail and its
+ * posts are, and its wood. */
+export type FenceStyle = { rail: number; post: number; tones: { rail: readonly string[]; post: readonly string[]; cap: string } };
+const TONES = { rail: ["#6e4a2a", "#8a6038", "#a37446"], post: ["#4a2f19", "#5e3d22", "#76502e"], cap: "#87613a" };
+/** A building's fence (a yard's, an outpost's, a scenario's): a rail three
+ * art pixels across (one of wood between its dark edges) and posts four
+ * across. */
+export const STOUT: FenceStyle = { rail: 3, post: 4, tones: TONES };
+/** A park's lighter fence, a pixel thinner still: a rail of two (its lit
+ * top and a dark edge below) and posts three across. */
+export const PARK: FenceStyle = { rail: 2, post: 3, tones: TONES };
+/** The art rows a rail or post `n` across spans about its line. */
+const span = (n: number) => { const lo = -Math.floor(n / 2); return { lo, hi: lo + n }; };
 
 /** Standing fence sections (an Ambush outpost's fence cells, a park's
  * ring), all of them at once so the posts know where the fence stops; with
  * `fall`, pieces going up as `Fences.draw` says; with `at`, posts there
- * only (a yard's corners). */
-export function drawFenceSections(c: CanvasRenderingContext2D, px: number, sections: FenceSection[], shadow = false, fall?: FenceFall, slant = angled(), at?: { x: number; y: number }[]) {
+ * only (a yard's corners); in `style` (`STOUT` or a park's `PARK`). */
+export function drawFenceSections(c: CanvasRenderingContext2D, px: number, sections: FenceSection[], shadow = false, fall?: FenceFall, slant = angled(), at?: { x: number; y: number }[], style: FenceStyle = STOUT) {
   const intact = sections.filter((s) => !s.broken);
   const a = px / 8, snap = (v: number) => Math.round(v * a);
   // Fills art pixels [u0, u1) × [v0, v1), measured from cell point (x, y).
   const fill: Fill = (x, y, u0, v0, u1, v1, colour) => {
+    if (u1 <= u0 || v1 <= v0) return;
     const X0 = snap(x * 8 + u0), Y0 = snap(y * 8 + v0);
     c.fillStyle = colour;
     c.fillRect(X0, Y0, snap(x * 8 + u1) - X0, snap(y * 8 + v1) - Y0);
   };
-  const half = STOUT.rail / 2;
+  const { lo, hi } = span(style.rail);
   c.save();
   // With `shadow`, a shadow cast to the lower right first (where nothing
   // else casts the fence's).
@@ -265,8 +275,8 @@ export function drawFenceSections(c: CanvasRenderingContext2D, px: number, secti
     for (const s of intact) {
       if (fall && fall.rail(s.x1, s.y1, s.x2, s.y2) !== null) continue;
       const flat = s.y1 === s.y2, x = Math.min(s.x1, s.x2), y = Math.min(s.y1, s.y2), len = (flat ? Math.abs(s.x2 - s.x1) : Math.abs(s.y2 - s.y1)) * 8;
-      if (flat) fill(x, y, -half + 2, half, len + half + 2, half + 2, "rgba(6,10,5,0.36)");
-      else fill(x, y, half, -half + 2, half + 2, len + half + 2, "rgba(6,10,5,0.36)");
+      if (flat) fill(x, y, lo + 2, hi, len + hi + 2, hi + 2, "rgba(6,10,5,0.36)");
+      else fill(x, y, hi, lo + 2, hi + 2, len + hi + 2, "rgba(6,10,5,0.36)");
     }
   // Seen at a slant (`slant`, Angle view) they stand up, drawn from the
   // back forward so nearer pieces cover farther ones.
@@ -274,7 +284,7 @@ export function drawFenceSections(c: CanvasRenderingContext2D, px: number, secti
   for (const s of rails) {
     const f = fall ? fall.rail(s.x1, s.y1, s.x2, s.y2) : null;
     if (f === false) continue;
-    const one = () => (slant ? angledRail : flatRail)(s, fill);
+    const one = () => (slant ? angledRail : flatRail)(s, fill, style);
     if (f) dropped(c, px, (s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2, f, one);
     else one();
   }
@@ -283,33 +293,37 @@ export function drawFenceSections(c: CanvasRenderingContext2D, px: number, secti
   for (const { x, y } of posts) {
     const f = fall ? fall.post(x, y) : null;
     if (f === false) continue;
-    const one = () => (slant ? angledPost : flatPost)(x, y, fill);
+    const one = () => (slant ? angledPost : flatPost)(x, y, fill, style);
     if (f) dropped(c, px, x, y, f, one);
     else one();
   }
   c.restore();
 }
 
-/** A rail seen from above: outlined, lit along the top (or the left), shaded below. */
-function flatRail(s: FenceSection, fill: Fill) {
-  const { rail, tones } = STOUT, half = rail / 2;
+/** A rail seen from above: edged in dark brown, its wood lit along the top
+ * (or the left) with a knot every few pixels; a two-pixel rail is its lit
+ * top over a dark edge. */
+function flatRail(s: FenceSection, fill: Fill, { rail, tones }: FenceStyle) {
+  const { lo, hi } = span(rail);
   const flat = s.y1 === s.y2, x = Math.min(s.x1, s.x2), y = Math.min(s.y1, s.y2), len = (flat ? Math.abs(s.x2 - s.x1) : Math.abs(s.y2 - s.y1)) * 8;
   const box = (o0: number, o1: number, l0: number, l1: number, colour: string) =>
     flat ? fill(x, y, l0, o0, l1, o1, colour) : fill(x, y, o0, l0, o1, l1, colour);
-  box(-half, half, -half, len + half, OUTLINE);
-  box(-half + 1, -half + 2, -half + 1, len + half - 1, tones.rail[2]);
-  box(-half + 2, half - 1, -half + 1, len + half - 1, tones.rail[1]);
-  for (let l = 3; l < len; l += 4) box(-half + 2, half - 1, l, l + 1, tones.rail[0]);
+  box(lo, hi, lo, len + hi, OUTLINE);
+  const wood0 = rail > 2 ? lo + 1 : lo, wood1 = hi - 1;
+  box(wood0, wood1, lo + 1, len + hi - 1, rail > 3 ? tones.rail[1] : tones.rail[2]);
+  if (rail > 3) box(wood0, wood0 + 1, lo + 1, len + hi - 1, tones.rail[2]);
+  for (let l = 3; l < len; l += 4) box(rail > 3 ? wood0 + 1 : wood0, wood1, l, l + 1, rail > 2 ? tones.rail[0] : tones.rail[1]);
 }
 
 /** A post seen from above, capped and lit to the upper left. */
-function flatPost(x: number, y: number, fill: Fill) {
-  const { post, tones } = STOUT, p0 = -Math.floor(post / 2), p1 = p0 + post;
+function flatPost(x: number, y: number, fill: Fill, { post, tones }: FenceStyle) {
+  const { lo: p0, hi: p1 } = span(post);
   fill(x, y, p0, p0, p1, p1, OUTLINE);
-  fill(x, y, p0 + 1, p0 + 1, p1 - 1, p1 - 1, tones.post[1]);
-  fill(x, y, p0 + 1, p0 + 1, p1 - 1, p0 + 3, tones.cap);
+  fill(x, y, p0 + 1, p0 + 1, p1 - 1, p1 - 1, post > 3 ? tones.post[1] : tones.cap);
+  if (post < 4) return;
+  fill(x, y, p0 + 1, p0 + 1, p1 - 1, p0 + 2, tones.cap);
   fill(x, y, p0 + 1, p0 + 1, p0 + 2, p1 - 1, tones.post[2]);
-  fill(x, y, p1 - 2, p0 + 3, p1 - 1, p1 - 1, tones.post[0]);
+  fill(x, y, p1 - 2, p0 + 2, p1 - 1, p1 - 1, tones.post[0]);
 }
 
 /** Where a stout fence's posts stand: at every corner, at every other
@@ -328,43 +342,44 @@ function postPoints(intact: FenceSection[]) {
 type Fill = (x: number, y: number, u0: number, v0: number, u1: number, v1: number, colour: string) => void;
 
 /** A rail seen at a slant (Angle view), raised `FENCE_RISE` art pixels: an
- * east–west one showing its boarded south face below its top, a
+ * east–west one showing its lit top above its boarded south face, a
  * north–south one its top run north and its south end. */
-function angledRail(s: FenceSection, fill: Fill) {
-  const { rail, tones } = STOUT, half = rail / 2, H = FENCE_RISE;
+function angledRail(s: FenceSection, fill: Fill, { rail, tones }: FenceStyle) {
+  const { lo, hi } = span(rail), H = FENCE_RISE, top = Math.max(1, rail - 2);
   const flat = s.y1 === s.y2, x = Math.min(s.x1, s.x2), y = Math.min(s.y1, s.y2), len = (flat ? Math.abs(s.x2 - s.x1) : Math.abs(s.y2 - s.y1)) * 8;
   if (flat) {
-    // Top edge `T`: the rail's top (two rows), then its face, boarded.
-    const T = -half - H;
-    fill(x, y, -half, T, len + half, half, OUTLINE);
-    fill(x, y, -half + 1, T + 1, len + half - 1, T + 2, tones.rail[2]);
-    fill(x, y, -half + 1, T + 2, len + half - 1, T + 3, tones.rail[1]);
-    fill(x, y, -half + 1, T + 3, len + half - 1, half - 1, tones.post[1]);
-    fill(x, y, -half + 1, T + 3, len + half - 1, T + 4, tones.post[0]);
-    for (let l = 2; l < len; l += 3) fill(x, y, l, T + 4, l + 1, half - 1, tones.post[0]);
+    // Top edge `T`: the rail's top, then its face, boarded.
+    const T = lo - H;
+    fill(x, y, lo, T, len + hi, hi, OUTLINE);
+    fill(x, y, lo + 1, T + 1, len + hi - 1, T + 1 + top, tones.rail[2]);
+    fill(x, y, lo + 1, T + 1 + top, len + hi - 1, hi - 1, tones.post[1]);
+    fill(x, y, lo + 1, T + 1 + top, len + hi - 1, T + 2 + top, tones.post[0]);
+    for (let l = 2; l < len; l += 3) fill(x, y, l, T + 2 + top, l + 1, hi - 1, tones.post[0]);
     return;
   }
   // Its top runs from `H` north of its north end; its south end's face
   // shows below it.
-  const l0 = -half - H, l1 = len + half, face = l1 - H - 1;
-  fill(x, y, -half, l0, half, l1, OUTLINE);
-  fill(x, y, -half + 1, l0 + 1, -half + 2, face, tones.rail[2]);
-  fill(x, y, -half + 2, l0 + 1, half - 1, face, tones.rail[1]);
-  for (let l = l0 + 4; l < face; l += 4) fill(x, y, -half + 2, l, half - 1, l + 1, tones.rail[0]);
-  fill(x, y, -half + 1, face, half - 1, l1 - 1, tones.post[1]);
-  fill(x, y, -half + 1, face, half - 1, face + 1, tones.post[0]);
+  const l0 = lo - H, l1 = len + hi, face = l1 - H - 1, w1 = rail > 2 ? hi - 1 : hi;
+  fill(x, y, lo, l0, w1 === hi ? hi + 1 : hi, l1, OUTLINE);
+  fill(x, y, lo + (rail > 2 ? 1 : 0), l0 + 1, w1, face, tones.rail[2]);
+  if (rail > 3) fill(x, y, lo + 2, l0 + 1, w1, face, tones.rail[1]);
+  for (let l = l0 + 4; l < face; l += 4) fill(x, y, lo + (rail > 2 ? 1 : 0), l, w1, l + 1, tones.rail[0]);
+  fill(x, y, lo + (rail > 2 ? 1 : 0), face, w1, l1 - 1, tones.post[1]);
+  fill(x, y, lo + (rail > 2 ? 1 : 0), face, w1, face + 1, tones.post[0]);
 }
 
 /** A post seen at a slant, raised `FENCE_POST_RISE`: its cap lit to the
  * upper left, its face below in shade. */
-function angledPost(x: number, y: number, fill: Fill) {
-  const { post, tones } = STOUT, P = FENCE_POST_RISE, p0 = -Math.floor(post / 2), p1 = p0 + post, T = p0 - P;
+function angledPost(x: number, y: number, fill: Fill, { post, tones }: FenceStyle) {
+  const P = FENCE_POST_RISE, { lo: p0, hi: p1 } = span(post), T = p0 - P;
   fill(x, y, p0, T, p1, p1, OUTLINE);
   fill(x, y, p0 + 1, T + 1, p1 - 1, T + post - 1, tones.cap);
   fill(x, y, p0 + 1, T + 1, p1 - 1, T + 2, tones.post[2]);
   fill(x, y, p0 + 1, T + post - 1, p1 - 1, p1 - 1, tones.post[1]);
-  fill(x, y, p0 + 1, T + post - 1, p0 + 2, p1 - 1, tones.post[2]);
-  fill(x, y, p1 - 2, T + post - 1, p1 - 1, p1 - 1, tones.post[0]);
+  if (post > 3) {
+    fill(x, y, p0 + 1, T + post - 1, p0 + 2, p1 - 1, tones.post[2]);
+    fill(x, y, p1 - 2, T + post - 1, p1 - 1, p1 - 1, tones.post[0]);
+  }
   fill(x, y, p0 + 1, T + post - 1, p1 - 1, T + post, OUTLINE);
 }
 

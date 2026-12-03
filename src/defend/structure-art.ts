@@ -84,7 +84,11 @@ function paintYard(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox
   });
   // Posts only at the fence's two corners, at the ends of its north rail.
   const north = parts.fence.find((f) => f.y1 === f.y2);
-  const corners = north ? [{ x: ox + north.x1, y: oy + north.y1 }, { x: ox + north.x2, y: oy + north.y2 }] : [];
+  // Each `STOUT` post reaches two pixels west and north of its point and
+  // one east and south; set in a pixel on the west and north, both sit
+  // flush with the rails' outer edges.
+  const inset = 1 / ART;
+  const corners = north ? [{ x: ox + north.x1 + inset, y: oy + north.y1 + inset }, { x: ox + north.x2, y: oy + north.y2 + inset }] : [];
   drawFenceSections(c, box.px, parts.fence.map((f) => ({ x1: ox + f.x1, y1: oy + f.y1, x2: ox + f.x2, y2: oy + f.y2, broken: false })), false, undefined, false, corners);
   c.restore();
 }
