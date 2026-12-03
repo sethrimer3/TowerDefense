@@ -32,12 +32,14 @@ import { enemySize } from "./catalog.ts";
  * rain in screen space. */
 import { onPixelArt, pixelArtOn, pixelKey } from "./pixel-sprites.ts";
 import { cornersKey } from "./outline-corners.ts";
-import { CELL_COUNT, CELLS_H, CELLS_W, boardSize, cellInBounds, cellIndex, hash01, type TilePos } from "./grid.ts";
+import { CELL_COUNT, CELLS_H, CELLS_W, boardSize, cellInBounds, cellIndex, defendRandom, hash01, type TilePos } from "./grid.ts";
 import { changeBoxes, changedCells, mergeBoxes, noteEdit } from "./map-change.ts";
 import type { CityMap } from "./citygen.ts";
 import type { DefendSim } from "./sim.ts";
 import { DefendLighting, MASK, type CellBox, type LightFrame } from "./lighting.ts";
 import { Fences } from "./fences.ts";
+import { Livestock } from "./livestock.ts";
+import { drawLivestock } from "./livestock-art.ts";
 import { Rain, Snow, ambientFor, type Weather } from "./weather.ts";
 import { areaFade, areaForWave, type AreaId } from "./areas.ts";
 import { gateArtRect } from "./wood-gate-art.ts";
@@ -201,6 +203,9 @@ export class DefendRenderer {
   lightingOn = true;
   readonly lighting = new DefendLighting();
   readonly fences = new Fences();
+  /** Cows, sheep and goats in the fenced parks. */
+  readonly livestock = new Livestock(defendRandom("effects"));
+  private stockSim: DefendSim | null | undefined = undefined;
   readonly grass = new ParkGrass();
   readonly water = new PondWater();
   /** An Ambush river's current, glints, rain rings and fish. */
@@ -595,6 +600,7 @@ export class DefendRenderer {
     const lifeDt = sim ? (sim === this.lifeSim ? Math.max(0, sim.time - this.lifeTime) : 0) : dt;
     this.lifeSim = sim; this.lifeTime = sim?.time ?? 0;
     this.cityLife.update(lifeDt, sky?.time ?? 0, sky ? torchLevel(sky.time,0) > .5 : opts.night > .5, opts.reduceMotion, sim?.enemies ?? []);
+    this.updateLivestock(map, sim, opts, lifeDt);
     const cityStart = opts.timings ? performance.now() : 0;
     this.drawCity(map, sim, opts, dt);
     if (opts.timings) this.timings.terrainMs += performance.now() - cityStart;
@@ -913,6 +919,8 @@ export class DefendRenderer {
     this.fences.sync(map);
     if (sim) this.fences.update(sim);
     this.fences.draw(ctx, this.px, this.arrival?.fences(opts.now));
+    // The parks' cows, sheep and goats, inside their fences.
+    if (opts.effects ?? true) drawLivestock(ctx, this.px, this.livestock.animals, opts.now);
     // Angle view: what rises over a park's fence from the lots south of it stands in front of it.
     if (angled() && this.fences.sections.length) paintOpenLifts(ctx, this.px, map, sim, this.area, opts.looks, this.arrival?.omit, this.fences.sections.filter((s) => !s.broken));
     // A new park's bare earth, where its grass hasn't grown yet.
@@ -970,6 +978,24 @@ export class DefendRenderer {
       if (art && slant) drawSprite(this.ctx, art, x, y, Math.round((r.x + r.w) * px) - x, Math.round((r.y + r.h) * px) - y);
       else if (art) this.ctx.drawImage(art, x, y, Math.round((r.x + r.w) * px) - x, Math.round((r.y + r.h) * px) - liftPx(b, px) - y);
     }
+  }
+
+  /** The parks' herds graze, flee and fall in step with the battle; a new
+   * battle, or the end of one, restocks them. */
+  private updateLivestock(map: CityMap, sim: DefendSim | null, opts: DrawOptions, dt: number) {
+    this.fences.sync(map);
+    this.livestock.sync(map, this.fences.sections);
+    if (sim !== this.stockSim) {
+      if (this.stockSim !== undefined) this.livestock.restock();
+      this.stockSim = sim;
+    }
+    if (!this.livestock.animals.length) return;
+    this.livestock.update(dt, {
+      night: opts.night, still: opts.reduceMotion,
+      enemies: sim?.enemies ?? [],
+      threat: (e) => (e.raidProxy ? null : { x: e.x, y: e.y, size: enemySize(e), flying: enemyFlying(e) }),
+      blasts: sim ? sim.effects.filter((f) => f.kind === "boom") : [],
+    });
   }
 
   /** Pond drips, rings and reflections, then the grass swaying and parting

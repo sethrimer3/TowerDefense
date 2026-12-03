@@ -398,7 +398,8 @@ function drawSplinter(c: CanvasRenderingContext2D, px: number, p: Splinter) {
   c.restore();
 }
 
-function segDist(s: FenceSection, x: number, y: number) {
+/** How far (x, y) lies from section `s` (cells). */
+export function segDist(s: FenceSection, x: number, y: number) {
   const dx = s.x2 - s.x1,
     dy = s.y2 - s.y1;
   const t = Math.max(0, Math.min(1, ((x - s.x1) * dx + (y - s.y1) * dy) / (dx * dx + dy * dy || 1)));

@@ -26,6 +26,7 @@ export const ART_NAMES = {
   banner: (blue: boolean, frame: number) => `banners/${blue ? "rally" : "war"}-${frame}`,
   structure: (kind: string, cw: number, ch: number, look = "") => `structures/${kind}-${cw}x${ch}${look ? `-${look}` : ""}`,
   crest: (name: string) => `crests/${name}`,
+  livestock: (beast: string, coat: number, pose: string) => `livestock/${beast}-${coat}-${pose}`,
   keep: "keep/keep",
   roof: (variant: number, cw: number, ch: number) => `houses/roof-${variant}-${cw}x${ch}`,
   gate: (side: string, frame: number) => `gates/gate-${side}-${frame}`,
