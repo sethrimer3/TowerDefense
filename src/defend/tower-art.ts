@@ -444,6 +444,15 @@ function planks(p: Pix, { x0, y0, x1, y1 }: { x0: number; y0: number; x1: number
     }
 }
 
+/** A roof pixel of colour `c` on a course `d` pixels down from the ridge,
+ * `k` (0 to 2) across its shingle: each course two rows deep, its upper
+ * row in the shadow of the lip above it, its lower row the shingle's own
+ * lit lip, parted from the next by a dark gap and rounded at its corner. */
+function shingle(c: number, d: number, k: number) {
+  if (!(d & 1)) return shade(c, k === 2 ? 0.78 : 0.86);
+  return shade(c, k === 2 ? 0.66 : k === 1 ? 1.02 : 1.1);
+}
+
 /** Lichen and moss for weathered roofs. */
 const LICHEN = 0x9aa05c, MOSS = 0x4a6a2e;
 /** Roofs too fine for lichen: gold, marble, glass, metal and canvas. */
@@ -483,8 +492,7 @@ function gable(p: Pix, x0: number, y0: number, x1: number, y1: number, base: num
         let c = shade(base, west ? (along ? 1.2 : 1.13) : along ? 0.72 : 0.8);
         const t = hash(course, west ? 2 : 3, Math.floor((v + off) / 3), 41) % 9;
         c = shade(c, t < 2 ? 0.9 : t > 7 ? 1.08 : 1);
-        if (de & 1) c = shade(c, 0.8);
-        else if ((v + off) % 3 === 2) c = shade(c, 0.86);
+        c = shingle(c, de, (v + off) % 3);
         if (de === 0) c = shade(c, west ? 0.9 : 0.78);
         p.set(x, y, c);
         continue;
@@ -499,8 +507,7 @@ function gable(p: Pix, x0: number, y0: number, x1: number, y1: number, base: num
       let c = shade(base, side ? 0.86 : 1.13);
       const t = hash(course, side, col, 41) % 9;
       c = shade(c, t < 2 ? 0.9 : t > 7 ? 1.08 : 1);
-      if (d & 1) c = shade(c, 0.8);
-      else if ((u + off) % 3 === 2) c = shade(c, 0.86);
+      c = shingle(c, d, (u + off) % 3);
       // The course just under the ridge: sunlit on the sunny slope, in the
       // ridge's shadow on the other.
       if (d === 0 && V >= 5) c = shade(c, side ? 0.82 : 1.14);
@@ -510,7 +517,7 @@ function gable(p: Pix, x0: number, y0: number, x1: number, y1: number, base: num
       else if (worn) {
         const roll = hash(course, side, col, 42) % 23;
         if (roll === 0 && !(d & 1)) c = mix(c, LICHEN, 0.45);
-        else if (side && d >= V - ridge - 3 && hash(col, course, 43) % 4 === 0) c = mix(c, MOSS, d & 1 ? 0.3 : 0.45);
+        else if (side && d >= V - ridge - 3 && hash(col, course, 43) % 4 === 0) c = mix(c, MOSS, d & 1 ? 0.38 : 0.26);
       }
       p.set(x, y, c);
     }
@@ -807,11 +814,13 @@ export function structureYardParts(kind: PlacedKind, cw: number, ch: number, loo
 
 /** The fence round a yard's earth `box` (art pixels) on a lot `w` wide:
  * one rail along the lot's north edge and one down each side to the hall,
- * so its posts stand only at its corners. Its posts' outer edges sit flush
+ * so its posts stand only at its corners. Its rails' outer edges sit flush
  * with the hall's outline (`frame`: columns 1 to w − 3, from row 1), a
- * post reaching two pixels west or north of its line and three east. */
+ * `STOUT` rail reaching one pixel west or north of its line and two east
+ * or south (`structure-art.ts`' `paintYard` sets the corner posts in to
+ * match). */
 function yardFenceSections(box: YardBox, w: number): YardParts["fence"] {
-  const W = 3 / ART, E = (w - 5) / ART, N = 3 / ART, S = (box.y1 + 1) / ART;
+  const W = 2 / ART, E = (w - 4) / ART, N = 2 / ART, S = (box.y1 + 1) / ART;
   return [
     { x1: W, y1: N, x2: W, y2: S },
     { x1: W, y1: N, x2: E, y2: N },

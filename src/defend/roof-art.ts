@@ -76,7 +76,7 @@ export function roofPixels(cw: number, ch: number, variant: number, seed: number
     const course = d >> 1;
     const side = v < ridge ? 0 : 1;
     const off = (course * 2 + side) % SW;
-    return { side, course, row: d & 1, col: Math.floor((u + off) / SW), seam: (u + off) % SW === SW - 1, d };
+    return { side, course, row: d & 1, col: Math.floor((u + off) / SW), seam: (u + off) % SW === SW - 1, k: (u + off) % SW, d };
   };
   const roll = (s: { side: number; course: number; col: number }, k: number) => hash01(seed, s.side, s.course, s.col, k);
 
@@ -109,11 +109,18 @@ export function roofPixels(cw: number, ch: number, variant: number, seed: number
       const t = roll(s, 0);
       c = shade(c, t < 0.22 ? 0.9 : t > 0.8 ? 1.08 : 1);
       if (roll(s, 1) < wear * 0.05) c = fresh; // Patched with newer shingles.
-      // A shingle's lower row sits in the shadow of the course above.
-      if (s.row === 1) c = shade(c, 0.8);
-      else if (s.seam) c = shade(c, 0.84);
+      // A course's upper row sits in the shadow of the lip above it; its
+      // lower row is the shingles' own lit lips, parted by dark gaps.
+      if (s.row === 0) c = shade(c, s.seam ? 0.78 : 0.86);
+      else c = shade(c, s.seam ? 0.66 : s.k === 1 ? 1.02 : 1.1);
+      // The course under the ridge: sunlit on the sunny slope, in the
+      // ridge's shadow on the other.
+      if (s.d === 0 && V >= 5) c = shade(c, s.side ? 0.84 : 1.12);
       // The eave course, darkest where the slope meets the outline.
       if (v === 0 || v === V - 1) c = shade(c, 0.9);
+      // Verge tiles down the gable ends of a longer roof, the west (or
+      // north) one in the sun.
+      if (U >= 6 && (u === 0 || u === U - 1)) c = shade(slopes[s.side], u === 0 ? 1.04 : 0.66);
       // Missing shingles show the dark battens beneath, with rain streaks
       // washed down the slope below them.
       const gone = roll(s, 2) < wear * 0.07 && s.d > 0;
@@ -124,7 +131,7 @@ export function roofPixels(cw: number, ch: number, variant: number, seed: number
         if (v2 !== ridge && v2 >= 0 && v2 < V && above.side === s.side && roll(above, 2) < wear * 0.07 && above.d > 0 && !s.seam) c = shade(c, 0.82);
       }
       const m = mossAt(u, v);
-      if (m && !gone) c = mix(c, MOSS[s.row === 1 ? 0 : m], m === 2 ? 0.85 : 0.55);
+      if (m && !gone) c = mix(c, MOSS[s.row === 0 ? 0 : m], m === 2 ? 0.85 : 0.55);
       put(u, v, c);
     }
 
