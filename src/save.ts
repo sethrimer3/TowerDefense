@@ -6,7 +6,7 @@ import { decodeCampaigns, emptyCampaigns, type CampaignSave } from "./campaign/s
 /** The one save, kept in localStorage under its own key (another game served
  * from the same site never shares it). Loading is defensive: `defaults()`
  * defines every field, and `decode()` keeps only what is well formed. */
-import { decodeDefendSave, defaultDefendSave, type DefendSave } from "./defend/progress.ts";
+import { decodeDefendSave, defaultDefendSave, placeStartingGate, type DefendSave } from "./defend/progress.ts";
 import { RETIRED_REPAIR_KNOWLEDGE } from "./repair-upgrades.ts";
 import { STARTING_METAL, TRAINING, TRAINING_IDS, type TrainingId } from "./progression.ts";
 import { SKILLS, SKILL_IDS, type SkillId } from "./skill-trees.ts";
@@ -34,14 +34,14 @@ export const SAVE_KEY = "towerdefense.v1";
  * line one shape, its ultimate merged from three buildings (`migrateTrees`).
  * 8: Realm economy buildings, individual Smithy equipment and shared combat refunds.
  * 9: the keep's City watch is raised by its own first rank, so a branch
- * bought before keeps its upgrades one rank up. */
-export const SAVE_VERSION = 9;
+ * bought before keeps its upgrades one rank up. 10: population replaces
+ * upgrade points (capacity is read from the best wave, so nothing earned is
+ * lost; a city over its room stays standing), and a city with no gate in
+ * the keep's settlement gets one set in its wall (`placeStartingGate`). */
+export const SAVE_VERSION = 10;
 
 export type Save = {
   version: number;
-  /** One for each new best wave held; banked for what is to come. Saves
-   * from before them start with one for each wave of the best. */
-  upgradePoints: number;
   /** Blight Essence ("Essence"): a resource of the Dark Ones, shown on the
    * currency sign. Nothing earns or spends it yet. */
   essence: number;
@@ -99,7 +99,6 @@ export type Save = {
 export function defaults(): Save {
   const save: Save = {
     version: SAVE_VERSION,
-    upgradePoints: 0,
     essence: 0,
     smithy: { ...STARTING_METAL },
     knowledge: 0,
@@ -186,7 +185,6 @@ export function decode(raw: string | null): Save {
   if (legacy) migrateTopicPaths(d.paths, d);
   else if (s.version < 4) migrateCards(s.defend?.cards, d);
   d.paths = {};
-  d.upgradePoints = int(s.upgradePoints, d.defend.bestWave);
   d.essence = int(s.essence, 0);
   d.mine = decodeMineSave(s.mine);
   d.library = decodeLibrarySave(s.library);
@@ -200,6 +198,9 @@ export function decode(raw: string | null): Save {
   if (s.version < 6) migrateGunLine(d);
   if (s.version < 7) migrateTrees(s, d);
   if (s.version < 9 && d.defend.keepRanks?.watch) d.defend.keepRanks.watch += 1;
+  // Upgrade points (one a best wave, never spent) became population, which
+  // the best wave itself measures; a defense now needs a gate.
+  if (s.version < 10) placeStartingGate(d.defend);
   d.researchJob = decodeResearchJob(s.researchJob, d);
   d.researchClock = num(s.researchClock, 0);
   d.forgeJob = decodeForgeJob(s.forgeJob, d);

@@ -80,6 +80,10 @@ import { NIGHT_FADE_SECONDS, isBossWave, rollWeather, type Weather } from "./wea
 import { play } from "../sound.ts";
 import { replay, sparksOver } from "../ui/flourish.ts";
 import { available, keptGroups, plainAvailable, recordWaveReached, setLayout, startingWave, type DefendSave } from "./progress.ts";
+import { POPULATION_FULL, cityDensity, gateReady, isPlacedKind, keepMovable, population, populationAllows, populationCost } from "./population.ts";
+import type { WavePay } from "../progression.ts";
+import { VictoryCard } from "./victory.ts";
+import { iconCanvas, installCurrencyArt } from "../ui/currency-icons.ts";
 import { ageWater } from "./boats.ts";
 import { defeatHTML } from "./defeat.ts";
 import { ZONE_STORIES, zoneStory, type ZoneStory } from "./zone-stories.ts";
@@ -91,6 +95,9 @@ import type { OutlinePart } from "./outline-corners.ts";
 /** The board's orthogonal outline checkboxes, above Angle view. */
 const ORTHO_BOXES: readonly [OutlinePart, string][] = [["buildings", "Ortho buildings"], ["troops", "Ortho infantry"], ["enemies", "Ortho enemies"], ["blight", "Ortho Blight"]];
 
+/** Why the start is held back without a city gate. */
+const GATE_NEEDED = "A city gate must stand in the city's wall.";
+
 export type DefendHost = {
   save(): DefendSave;
   /** The Smithy's and the skill trees' multipliers for the next defense,
@@ -101,7 +108,9 @@ export type DefendHost = {
   /** Knowledge was spent on an upgrade: store it and show the new count. */
   spentKnowledge?(): void;
   /** Awards an upgrade point for a new highest wave, recording it with payment. */
-  earnWave(wave: number): { upgrade: number; unlocked?: number[] };
+  /** Pays a cleared wave (settlers and the reward catalog's package for a
+   * new best) and saves it before returning what it paid. */
+  earnWave(wave: number): WavePay;
   /** Blight Essence from Dark One kills: add it, store and show it. */
   earnEssence?(amount: number): void;
   persist(): void;
@@ -288,6 +297,8 @@ export class DefendPage {
   private abandonArmed = 0;
   /** Whether a zone's story scroll is open over the page, waiting to start the run. */
   private storyOpen = false;
+  /** The victory card while it shows (the battle holds). */
+  private victory: VictoryCard | null = null;
   private settingsOpen = false;
   /** The build palette's category, and whether its list of categories is
    * open. */
@@ -346,7 +357,7 @@ export class DefendPage {
     const start = performance.now();
     if (this.sim && this.phase === "sim") {
       this.repeatSummon(time);
-      if (!this.journal?.open && !this.storyOpen && !this.host.tutorial?.open) this.sim.update(dt);
+      if (!this.journal?.open && !this.storyOpen && !this.victory?.open && !this.host.tutorial?.open) this.sim.update(dt);
     } else if (this.sim && this.phase === "over" && (this.sim.floods.length || this.sim.sinkings.length)) ageWater(this.sim, Math.min(dt, 0.25));
     const updated = performance.now();
     if (this.sim && this.phase === 'sim') {
@@ -448,6 +459,9 @@ export class DefendPage {
 
   /** The save the page works on: at the Ember Forge outpost (`outpost.ts`)
    * its view of it, with the outpost's city and palette. */
+  /** The filler houses' density the current map was generated at. */
+  private mapDensity = 1;
+
   private get save(): DefendSave {
     const home = this.host.save();
     return this.atOutpost ? outpostView(home) : home;
@@ -592,13 +606,22 @@ export class DefendPage {
     this.root.querySelector(".defend-head")!.classList.toggle("defend-building", this.phase === "build");
     if (this.phase === "build") {
       el.innerHTML = `${this.sideToggle(t("control.build"))}<button id="defend-upgrades" title="Your tiles: buy more buildings and bombs"><canvas class="ui-sprite" width="48" height="48" aria-hidden="true"></canvas>${t("nav.tiles")}</button>
-        <button class="defend-go" id="defend-start">${this.testerSelected ? t("control.startTester") : t("control.start")}</button>
+        <button class="defend-go${this.gateMissing() ? " needs-gate" : ""}" id="defend-start"${this.gateMissing() ? ` aria-disabled="true" title="${GATE_NEEDED}"` : ""}>${this.gateMissing() ? `<canvas class="defend-start-gate" width="48" height="48" aria-hidden="true"></canvas>` : ""}${this.testerSelected ? t("control.startTester") : t("control.start")}</button>
         <button class="defend-wave" id="defend-wave" style="${areaStyle(areaForWave(startingWave(this.save)))}" title="Choose the starting wave · ${this.testerSelected ? "Unit tester" : areaForWave(startingWave(this.save)).name}" aria-haspopup="dialog">${uiSprite("stage-select")}<small>${t("control.wave")} </small><b>${this.testerSelected ? t("control.tester") : startingWave(this.save)}</b></button>`;
       el.querySelector<HTMLButtonElement>("#defend-upgrades")!.onclick = () => this.host.openTiles?.();
       paintIcon(el.querySelector<HTMLCanvasElement>("#defend-upgrades canvas")!, "cityTile");
       this.bindSideToggle(el);
       el.querySelector<HTMLButtonElement>("#defend-wave")!.onclick = () => this.pickWave();
+      const gateCanvas = el.querySelector<HTMLCanvasElement>(".defend-start-gate");
+      if (gateCanvas) paintIcon(gateCanvas, "cityGate");
       el.querySelector<HTMLButtonElement>("#defend-start")!.onclick = () => {
+        // No defense without a city gate in the keep's settlement.
+        if (this.gateMissing()) {
+          this.setMessage(GATE_NEEDED, 3);
+          replay(this.root.querySelector("#defend-start"), "refused");
+          replay(this.root.querySelector('[data-item="cityGate"]'), "refused");
+          return;
+        }
         // A zone's first wave opens with its story on a scroll, the first
         // time; the run starts once the scroll is put away.
         const story = this.testerSelected && this.host.devMode() ? null : this.unreadStory(startingWave(this.save));
@@ -614,6 +637,8 @@ export class DefendPage {
         });
       };
       center.prepend(el.querySelector("#defend-start")!);
+      center.querySelector(".defend-pop")?.remove();
+      if (!this.atOutpost) center.append(this.populationPill());
       extra.append(el.querySelector("#defend-wave")!);
     } else if (this.phase === "sim") {
       const armed = performance.now() < this.abandonArmed;
@@ -674,6 +699,36 @@ export class DefendPage {
       toggle.setAttribute("aria-pressed", String(this.sideOpen[this.phase]));
       this.renderSide();
     };
+  }
+
+  /** Whether the next defense is held back for want of a city gate in the
+   * keep's settlement (the home city's only; the Unit tester needs none). */
+  private gateMissing(): boolean {
+    return !this.atOutpost && !(this.testerSelected && this.host.devMode()) && !gateReady(this.host.save().layout);
+  }
+
+  /** The population pill beside the start: people housed over room. */
+  private populationPill(): HTMLElement {
+    const pop = population(this.host.save());
+    const pill = document.createElement("span");
+    pill.className = `defend-pop${pop.free < 0 ? " over" : pop.free === 0 ? " full" : ""}`;
+    pill.title = `Population ${pop.used} / ${pop.capacity}`;
+    pill.setAttribute("aria-label", pill.title);
+    pill.innerHTML = `${iconCanvas("population")}<b>${pop.used}/${pop.capacity}</b>`;
+    installCurrencyArt(pill);
+    return pill;
+  }
+  /** Refreshes the pill after the city changed. */
+  private refreshPopulation() {
+    const old = this.root.querySelector(".defend-pop");
+    if (!old || this.phase !== "build") return;
+    old.replaceWith(this.populationPill());
+  }
+  /** A placement turned away for want of room: the pill shakes. */
+  private refusePopulation() {
+    this.setMessage(POPULATION_FULL, 2);
+    play("hiss");
+    replay(this.root.querySelector(".defend-pop"), "refused");
   }
 
   /** Opens or closes the side panel; the board's view narrows or widens
@@ -737,6 +792,11 @@ export class DefendPage {
     const s = this.save;
     // One entry a kind for its plain copies, and one for each path and
     // rank its upgraded copies waiting here keep.
+    const room = this.phase === "build" && !this.atOutpost ? population(this.host.save()).free : Infinity;
+    const crowded = (id: string) => {
+      const item = id.split("~")[0] as PaletteItem;
+      return isPlacedKind(item) && populationCost(item) > room;
+    };
     const all: { id: string; name: string; count: number; icon: IconItem; look?: string; badge?: string }[] =
       this.phase === "build"
         ? PALETTE_ITEMS.filter((item) => inCategory(item, this.category) && !(this.atOutpost && (item === "mine" || item === "library"))).flatMap((item) => [
@@ -757,7 +817,7 @@ export class DefendPage {
       entries
         .map(
           (e) =>
-            `<button class="defend-item ${e.count ? "" : "empty"}" data-item="${e.id}" title="${e.name}" aria-label="${e.name}, ${e.count === Infinity ? "unlimited" : `${e.count} left`}">
+            `<button class="defend-item ${e.count ? "" : "empty"}${crowded(e.id) ? " crowded" : ""}" data-item="${e.id}" title="${e.name}" aria-label="${e.name}, ${e.count === Infinity ? "unlimited" : `${e.count} left`}">
               <span class="defend-item-face"><canvas width="48" height="48" data-icon="${e.icon}"${e.look ?? ""}></canvas>${e.badge ?? ""}</span><span>${e.name}</span><b>×${e.count === Infinity ? "∞" : e.count}</b></button>`,
         )
         .join("") +
@@ -862,6 +922,7 @@ export class DefendPage {
     if (id === "reinforcements") return this.phase === "sim" && !this.sim?.reinforceRemaining ? this.beginDrag({ from: "reinforcements" }, e) : undefined;
     // A kept copy's entry is "kind~path~rank".
     const [item, path, rank] = id.split("~") as [PaletteItem, PathId | undefined, string | undefined];
+    if (this.phase === "build" && !this.atOutpost && isPlacedKind(item) && populationCost(item) > population(this.host.save()).free) return this.refusePopulation();
     if (path) {
       if (!keptGroups(this.save, item).some((g) => g.path === path && g.rank === Number(rank))) return;
       return this.beginDrag({ from: "palette", item, wear: { path, rank: Number(rank) } }, e);
@@ -999,10 +1060,14 @@ export class DefendPage {
   // ── Map & phases ──────────────────────────────────────────────────────
   private currentMap(): CityMap {
     const layout = this.save.layout;
-    if (!this.map || this.mapLayout !== layout) {
+    // The home city's filler houses grow in as the realm does (between
+    // battles only: a battle's city never changes under it).
+    const density = layout.outpost ? 1 : cityDensity(this.host.save());
+    if (!this.map || this.mapLayout !== layout || (this.phase === "build" && this.mapDensity !== density)) {
       const fit = fitLayout(layout);
       if (!fit.ok) throw new Error(fit.reason);
-      this.map = generateCity(fit, this.save.seed);
+      this.map = generateCity(fit, this.save.seed, density);
+      this.mapDensity = density;
       this.map.trails = { seed: this.save.seed };
       if (layout.outpost) this.map.outpost = true;
       this.mapLayout = layout;
@@ -1146,6 +1211,19 @@ export class DefendPage {
     }, this.host.reduceMotion());
   }
 
+  /** The victory card for a new best wave, holding the battle until it is
+   * put away; then the settlers' carriage sets out and the city celebrates
+   * (presentation only: everything was granted and saved already). */
+  private showVictory(pay: WavePay) {
+    this.victory?.close();
+    const stage = this.root.querySelector<HTMLElement>("#defend-stage")!;
+    this.victory = new VictoryCard(stage, pay, () => {
+      this.victory = null;
+      this.lastTime = 0;
+      this.renderer?.festivities.welcome(pay.population, performance.now(), this.host.reduceMotion());
+    }, this.host.reduceMotion());
+  }
+
   /** "Wave N unlocked!" in gold beside the wave button's place. */
   private announceUnlock(waves: number[]) {
     const host = this.root.querySelector<HTMLElement>(".defend-right");
@@ -1227,6 +1305,7 @@ export class DefendPage {
 
   private endRun() {
     if (!this.sim) return;
+    this.victory?.close();
     this.stopSummoning();
     this.performanceEnd = this.sim.lost ? 'lost' : 'abandoned';
     this.phase = "over";
@@ -1282,14 +1361,16 @@ export class DefendPage {
       if (ev.type === "waveCleared") {
         this.performanceEnd = 'cleared';
         const record = ev.wave > this.save.bestWave;
+        // Settlers and rewards are granted and saved first, then shown.
         const r = this.host.earnWave(ev.wave);
-        const pay = r.upgrade ? " +1 upgrade point" : "";
+        const pay = "";
         if (r.unlocked?.length) this.announceUnlock(r.unlocked);
         if (record) {
           this.newRecord = ev.wave;
           this.host.persist();
           this.proclaim(`New record — wave ${ev.wave} survived!${pay}`, 3, "win");
           play("record");
+          if (!sim.unitTester && r.population > 0) this.showVictory(r);
         } else {
           this.proclaim(`Wave ${ev.wave} cleared.${pay}`, 2, "win");
           play("wave");
@@ -1424,7 +1505,7 @@ export class DefendPage {
     if (this.phase !== "build") return false;
     const { cx, cy, inside } = eventCell(this.renderer!, e);
     if(this.menu.placing)return false;
-    const edit = inside ? EditSession.lift(this.currentMap(), this.save.layout, cx, cy) : null;
+    const edit = inside ? EditSession.lift(this.currentMap(), this.save.layout, cx, cy, !keepMovable(this.host.save())) : null;
     if (!edit) return false;
     // A city tile lifts only once held; until then the press moves the view.
     if (edit.byTile) {
@@ -1554,6 +1635,8 @@ export class DefendPage {
     if (drop.tap) return this.pickLifted();
     this.closeSpecialty();
     const s = this.save;
+    // Never more people than the city has room for (a move or a take-up always goes).
+    if (!this.atOutpost && drop.layout !== s.layout && !populationAllows(s, drop.layout)) return this.refusePopulation();
     if (drop.layout !== s.layout) {
       play("place");
       this.picked = null;this.menu.dismiss(false);
@@ -1566,6 +1649,7 @@ export class DefendPage {
     if (drop.message) this.setMessage(drop.message);
     if (changed) this.host.persist();
     this.renderPalette();
+    if (changed) this.renderControls();
   }
 
   /** A tap on the board: after a lost run it starts the rebuilding;
@@ -1756,7 +1840,7 @@ export class DefendPage {
     const l=this.save.layout;
     const next=this.pickedSpike?removeSpikes(l,this.pickedSpike):b.structureUid!==undefined?removeStructure(l,b.structureUid):b.corner?removeBallista(l,b.corner):b.gate?removeGate(l,b.gate):b.piece?removeWall(l,wallAtCell(l,b.rect.x,b.rect.y)!):l;
     if(next!==l)this.renderer?.arrive();
-    setLayout(this.save,next);this.pick(null);this.host.persist();this.renderPalette();
+    setLayout(this.save,next);this.pick(null);this.host.persist();this.renderPalette();this.renderControls();
   }
 
   // ── Each building's upgrades ──────────────────────────────────────────

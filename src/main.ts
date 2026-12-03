@@ -10,6 +10,7 @@ import { DRIFT_MS, fetchTrustedTime, GameClock, MAX_RETRY_MS, RETRY_MS, startTim
 import { DefendPage } from "./defend/ui.ts";
 import { spendMetals } from "./metals.ts";
 import { bonuses, busySmiths, payWave, settleTraining, skillRank, skillTotal, whole } from "./progression.ts";
+import { population } from "./defend/population.ts";
 import { settleResearch } from "./research-jobs.ts";
 import { settleForge } from "./forge-jobs.ts";
 import type { AppContext } from "./ui/app.ts";
@@ -216,13 +217,11 @@ const defendPage = new DefendPage(el("defend"), {
   researchers: () => ctx.researchers(),
   openChamber,
   earnWave: (wave) => {
+    // Rewards are granted and saved before anything is shown.
     const r = payWave(save, wave);
     store();
     refreshCurrencies();
-    if (r.upgrade > 0) {
-      play("levelUp");
-      sparksOver(el("upgrade-points"), "arcane");
-    }
+    if (r.population > 0) play("levelUp");
     return r;
   },
   earnEssence: (amount) => { save.essence += amount; store(); refreshCurrencies(); },
@@ -483,7 +482,13 @@ function refreshCurrencies() {
   show("silver", save.smithy.silver);
   show("gold", save.smithy.gold);
   show("knowledge", save.knowledge);
-  show("upgrade-points", save.upgradePoints);
+  const pop = population(save.defend), popEl = el("population"), sign = popEl.closest(".currency");
+  popEl.textContent = `${pop.used}/${pop.capacity}`;
+  popEl.title = `${pop.used} / ${pop.capacity}`;
+  sign?.classList.toggle("over", pop.free < 0);
+  const roomBefore = shown.get("population");
+  shown.set("population", pop.capacity);
+  if (roomBefore !== undefined && pop.capacity > roomBefore) replay(sign, "gain");
   show("essence", save.essence);
 }
 /** Placement persists directly from Defend, so update access on every save. */

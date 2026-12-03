@@ -57,7 +57,7 @@ const pixelsOf = (p: () => Pixels) => {
 /** The interface's pixel icons: currencies, tabs, games, menus, skills, Study paths, ranks and the seal. */
 export function interfaceSprites(): CodexSprite[] {
   const out: CodexSprite[] = [];
-  const currencies: CurrencyIcon[] = ["copper", "silver", "gold", "knowledge", "upgrade", "essence"];
+  const currencies: CurrencyIcon[] = ["copper", "silver", "gold", "knowledge", "population", "essence"];
   for (const c of currencies) out.push({ name: `interface/currency-${c}`, about: `${c} currency icon`, ...pixelsOf(() => iconPixels(c)) });
   out.push({ name: "interface/rope", about: "Currency sign's rope", ...pixelsOf(ropePixels) });
   out.push({ name: "interface/rope-knot", about: "Currency sign's rope knot", ...pixelsOf(knotPixels) });

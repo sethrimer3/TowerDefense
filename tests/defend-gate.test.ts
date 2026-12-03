@@ -122,7 +122,10 @@ test("saves keep their gates, and older saves have none", () => {
   delete old.layout.gates;
   assert.ok(decodeDefendSave(old).layout.cityTiles.length, "a save from before gates still loads");
   assert.deepEqual(decodeDefendSave(old).layout.gates, []);
-  const unowned = JSON.parse(JSON.stringify({ ...save, owned: { ...save.owned, cityGate: 0 } }));
+  // Every save owns its starting gate; a second gate nobody bought drops the layout.
+  assert.equal(decodeDefendSave(JSON.parse(JSON.stringify({ ...save, owned: { ...save.owned, cityGate: 0 } }))).owned.cityGate, 1);
+  const unowned = JSON.parse(JSON.stringify(save));
+  unowned.layout.gates.push({ tx: KX, ty: KY, side: "s" });
   assert.deepEqual(decodeDefendSave(unowned).layout.cityTiles, [], "a gate nobody bought drops the layout");
   const bad = JSON.parse(JSON.stringify(save));
   bad.layout.gates = [{ tx: KX, ty: KY - 1, side: "s" }];

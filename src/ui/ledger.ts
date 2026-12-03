@@ -17,7 +17,7 @@ import { paintPathIcons } from "./path-badge.ts";
 import { skillIcon } from "./skill-icons.ts";
 import { TrainingParticles } from "../training-particles.ts";
 import { trainingSeconds } from "../training-jobs.ts";
-import { ITEM_NAMES, SPEED3_PRICE, UPGRADES, upgradePrice, type Price, type UpgradeId } from "../defend/catalog.ts";
+import { ITEM_NAMES, KEEP_QUARTERS, SPEED3_PRICE, UPGRADES, upgradePrice, type Price, type UpgradeId } from "../defend/catalog.ts";
 import { canAfford, type Wallet } from "../defend/progress.ts";
 import { paintIcon, type IconItem } from "../defend/structure-art.ts";
 import type { PlacedKind } from "../defend/layout.ts";
@@ -52,7 +52,7 @@ export type LedgerKind = "smithy" | "study";
 export function topicHas(t: Topic, kind: LedgerKind) {
   if (t.item && ["towers","units"].includes(TILE_TYPE[t.item])) return true;
   if (kind === "study" && t.item && hasTree(t.item)) return true;
-  if (kind === "smithy") return !!(t.upgrades?.length || t.training?.length || t.extras?.includes("speed3"));
+  if (kind === "smithy") return !!(t.upgrades?.length || t.training?.length || t.extras?.includes("speed3") || t.extras?.includes("keepQuarters"));
   // Buildings are upgraded one at a time in Defend; the Study researches
   // the spells' paths and the shared skills.
   return !!(t.skills?.length || (isSpell(t.id) && pathsOf(t.id).length));
@@ -285,7 +285,7 @@ export class Ledger {
   private walletHtml() {
     const s = this.save, w = this.wallet(), smiths = this.ctx.smiths(), free = this.freeSmiths();
     const job = s.forgeJob;
-    const name = job ? job.kind === "speed" ? "War drums" : job.kind === "equipment" ? `Individual ${job.id === "hp" ? "armour" : "power"}` : UPGRADES.find(u => u.id === job.id)!.name : "";
+    const name = job ? job.kind === "speed" ? "War drums" : job.kind === "equipment" ? `Individual ${job.id === "hp" ? "armour" : "power"}` : job.kind === "quarters" ? KEEP_QUARTERS.name : UPGRADES.find(u => u.id === job.id)!.name : "";
     return `<p class="ledger-note chamber-wallet">${METALS.map((k) => `<span class="cost-metal">${metalIcon(k)}<b class="metal-${k}">${bal(s, w[k])}</b> ${k}</span>`).join(" · ")}
       <span>· smiths <b id="training-slots">${smiths.length - free.length} / ${smiths.length}</b> busy</span><small> · a point of a metal from every ${BARS_PER_POINT} bars</small></p>
       ${job ? `<div class="research-project"><div><b>${name}</b><small data-forge-timer>${this.forgeTimeLeft()}</small></div><div class="smith-count"><button data-less-forge aria-label="One smith fewer on Forge project" ${job.smiths.length <= 1 ? "disabled" : ""}>−</button><b>${job.smiths.length} smiths</b><button data-more-forge aria-label="One more smith on Forge project" ${free.length ? "" : "disabled"}>+</button></div><button data-cancel-forge>Cancel<small>Refund ${costHtml(job.paid) || "0 metal"}</small></button></div>` : ""}`;
@@ -304,6 +304,11 @@ export class Ledger {
       ? [`<article class="card defend-card ledger-card"><div><small>${d.speed3 ? "UNLOCKED" : "ONE-TIME UNLOCK"}</small><h3>War drums</h3><p>Adds 3× to the battle speed button.</p></div>
       <button data-buy-speed3 ${d.speed3 || busy || !staffed || !canAfford(w, SPEED3_PRICE) ? "disabled" : ""}>${d.speed3 ? "Owned" : `Forge<small>${costHtml(SPEED3_PRICE)}</small><small>One smith: ${formatDuration(forgeSeconds(0, SPEED3_PRICE) * 1000)}</small>`}</button></article>`]
       : [];
+    if (t.extras?.includes("keepQuarters")) {
+      const lvl = d.keepQuarters ?? 0, maxed = lvl >= KEEP_QUARTERS.ranks, p = KEEP_QUARTERS.price(lvl);
+      extras.push(`<article class="card defend-card ledger-card ledger-level"><div><small>LEVEL ${lvl} / ${KEEP_QUARTERS.ranks}</small><h3>${KEEP_QUARTERS.name}</h3><p>${KEEP_QUARTERS.describe(lvl)}${maxed ? "" : `<b class="ledger-next">Next: ${KEEP_QUARTERS.describe(lvl + 1)}</b>`}</p></div>
+        <button data-buy-quarters ${maxed || busy || !staffed || !canAfford(w, p) ? "disabled" : ""}>${maxed ? "Maxed" : `Forge<small>${costHtml(p)}</small><small>One smith: ${formatDuration(forgeSeconds(lvl, p) * 1000)}</small>`}</button></article>`);
+    }
     const levels = (t.upgrades ?? []).map((id) => {
       const u = UPGRADES.find((u) => u.id === id)!, lvl = d.levels[id], maxed = lvl >= u.maxLevel;
       const p = u.price ? u.price(lvl) : upgradePrice(lvl);
@@ -347,6 +352,7 @@ export class Ledger {
     });
     root.querySelectorAll<HTMLButtonElement>("[data-upgrade]").forEach((b) => (b.onclick = () => commit({ kind: "upgrade", id: b.dataset.upgrade as UpgradeId }, `[data-upgrade="${b.dataset.upgrade}"]`)));
     root.querySelector<HTMLButtonElement>("[data-buy-speed3]")?.addEventListener("click", () => commit({ kind: "speed", id: "speed3" }, "[data-buy-speed3]"));
+    root.querySelector<HTMLButtonElement>("[data-buy-quarters]")?.addEventListener("click", () => commit({ kind: "quarters", id: "keepQuarters" }, "[data-buy-quarters]"));
     root.querySelector<HTMLButtonElement>("[data-more-forge]")?.addEventListener("click", () => {
       const smith = this.freeSmiths()[0];
       if (smith && addForgeSmith(s, smith)) this.ctx.update();

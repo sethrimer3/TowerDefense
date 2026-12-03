@@ -26,6 +26,7 @@ import { WOOD_GATE, woodGatePixels, woodGateRubblePixels } from "./wood-gate-art
 import { extraArtPieces } from "./art-export-extra.ts";
 import { COATS, POSES, beastName, beastPixels, beastSize } from "./livestock-art.ts";
 import { SPECIES } from "./livestock.ts";
+import { festivityPieces } from "./festivity-art.ts";
 import type { ArtPiece } from "./sprite-source.ts";
 export type { ArtPiece } from "./sprite-source.ts";
 
@@ -71,6 +72,7 @@ export function artPieces(): ArtPiece[] {
           const name = beastName(species, baby), { w, h } = beastSize(species, baby);
           add(ART_NAMES.livestock(name, coat, pose), w, h, `A ${name} in a park, coat ${coat}, ${pose}, facing east`, () => beastPixels(species, baby, coat, pose));
         }
+  festivityPieces(add);
   add(ART_NAMES.rubble(ART_NAMES.keep), KEEP, KEEP, "The ruined keep", keepRubblePixels);
   for (const blue of [false, true])
     for (let frame = 0; frame < 12; frame++)

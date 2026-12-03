@@ -12,7 +12,9 @@
  *     assorted sizes, each of which must touch a street. Scraps no house can
  *     use become gardens.
  * Decisions use position-keyed hashes rather than a random stream, so
- * editing one corner of the city leaves the rest looking the same. */
+ * editing one corner of the city leaves the rest looking the same.
+ * `density` (0 to 1, 1 by default) is the share of house lots built: a young
+ * city leaves the rest as gardens and fills in as it grows. */
 import {
   CELL_COUNT,
   ORTHO,
@@ -114,6 +116,7 @@ const HOUSE_SHAPES: [number, number, number][] = [
 export function generateCity(
   fit: { structures: FittedStructure[]; city: Uint8Array; wall: Uint8Array; gates?: FittedGate[]; spikes?: FittedSpikes[]; ballistas?: FittedBallista[]; pieces?: Uint8Array },
   seed: number,
+  density = 1,
 ): CityMap {
   const { city, wall, structures } = fit;
   const gates = fit.gates ?? [];
@@ -133,7 +136,7 @@ export function generateCity(
   // Buildings are numbered structures first, then houses, then wall stones.
   const lots = new Lots(seed);
   for (const s of structures) lots.add(s.kind, s.rect, { structureUid: s.uid });
-  buildHouses(t, lots, seed);
+  buildHouses(t, lots, seed, density);
   digPonds(t, seed);
   // Every wall cell is its own stone that can be knocked out, but for the
   // gates and ballistas' bastions, which come last.
@@ -474,19 +477,25 @@ function plantParks(t: Uint8Array, seed: number) {
 const becomesPark = (size: number, roll: number) => (size <= 16 ? roll < 0.16 : size <= 42 && roll < 0.14);
 
 /** Pack the remaining free cells with houses, each touching a street. */
-function buildHouses(t: Uint8Array, lots: Lots, seed: number) {
-  for (let i = 0; i < CELL_COUNT; i++) if (t[i] === FREE) buildHouse(t, lots, i, seed);
+function buildHouses(t: Uint8Array, lots: Lots, seed: number, density = 1) {
+  for (let i = 0; i < CELL_COUNT; i++) if (t[i] === FREE) buildHouse(t, lots, i, seed, density);
 }
 
 /** The first house shape (in a hashed, weighted order) that fits with its
  * corner at cell `i`; a one-cell cottage if only that fits beside a
  * street; otherwise a garden. */
-function buildHouse(t: Uint8Array, lots: Lots, i: number, seed: number) {
+function buildHouse(t: Uint8Array, lots: Lots, i: number, seed: number, density = 1) {
   const x = cellX(i),
     y = cellY(i);
   const rect = houseOrder(seed, i)
     .map(([w, h]) => ({ x, y, w, h }))
     .find((r) => rectAll(t, r, FREE) && sideCells(r).some((n) => isRoad(t[n])));
+  // A lot the young city hasn't built on yet is a garden (always the same
+  // lots, by position, so houses only ever fill in as it grows).
+  if (density < 1 && hash01(seed, i, 83) >= density) {
+    for (const c of rect ? rectCells(rect) : [i]) t[c] = CellType.PARK;
+    return;
+  }
   if (rect) {
     fillRect(t, rect, CellType.HOUSE);
     lots.add("house", rect);

@@ -6,6 +6,7 @@
 - Price: `upgradePrice(level)` in the mine's metal points (Copper 2 + 20 × owned², quadratic Silver from level 3 and Gold from level 5) unless `price` overrides it (one-offs).
 - Effect: a stat curve beside the others (`archerRange(l)`, `wallHp(l)`…) read by the sim from `sim.levels.<id>`.
 - Shown in the Smithy below the Mine (`src/ui/ledger.ts`): list the id in its topic's `upgrades` in `src/upgrade-subjects.ts` (`tests/upgrade-subjects.test.ts` fails until every upgrade is listed once).
+- Extras outside `UPGRADES` (topic `extras`): War drums (`speed3`) and Keep quarters (`keepQuarters`, `KEEP_QUARTERS` in `src/defend/catalog.ts`) are forge jobs of their own kinds (`speed`, `quarters` in `src/forge-jobs.ts`). Use this route for a Defend-only Smithy item, since a new `UpgradeId` changes the Siege calibration and castle goldens.
 - Work: `src/forge-jobs.ts`, 120 × next-level² seconds per smith, sharing named workers with Training; reserve mixed metals and apply the level only after completion.
 - Saved in `save.defend.levels` (`decodeDefendSave` clamps to `maxLevel`).
 - The replay test (`tests/defend-replay.test.ts`) builds levels from `UPGRADES`; a new id at its max level changes the `fortress` scenario's golden.

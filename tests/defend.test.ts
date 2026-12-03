@@ -32,8 +32,8 @@ import { charge, stepValkyrie } from '../src/defend/valkyries.ts';
 import { chainBolt, stepDarkWizard } from '../src/defend/dark-wizards.ts';
 import { BoltBuffer } from '../src/defend/dark-art.ts';
 import { EditSession } from '../src/defend/edit-session.ts';
-import { UPGRADES, purchasePrice, STARTING_OWNED, STRUCTURES, footprint, stabLength, chainJump, wizardChain, turretChain, turretSpots, DARK_WIZARD } from '../src/defend/catalog.ts';
-import { available, buyItem, buyUpgrade, decodeDefendSave, defaultDefendSave, startingWave, unlockWaves, waveReach } from '../src/defend/progress.ts';
+import { UPGRADES, purchasePrice, NEW_GAME_OWNED, STRUCTURES, footprint, stabLength, chainJump, wizardChain, turretChain, turretSpots, DARK_WIZARD } from '../src/defend/catalog.ts';
+import { available, buyItem, buyUpgrade, decodeDefendSave, defaultDefendSave, startingLayout, startingWave, unlockWaves, waveReach } from '../src/defend/progress.ts';
 import { difficultyLabel, wavePickerHTML } from '../src/defend/wave-picker.ts';
 
 const zeroLevels = () => Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as any;
@@ -357,11 +357,11 @@ test('bombs and watch-tower marks hurt enemies', () => {
 
 test('shop: palette counts, purchases and upgrades use the wallet of mine metal', () => {
   const save = defaultDefendSave();
-  assert.equal(available(save, 'cityTile'), STARTING_OWNED.cityTile);
+  assert.equal(available(save, 'cityTile'), NEW_GAME_OWNED.cityTile);
   const wallet = { copper: 100, silver: 100, gold: 100 };
   const price = purchasePrice('watchTower', save.owned.watchTower);
   assert.ok(buyItem(save, wallet, 'watchTower'));
-  assert.equal(available(save, 'watchTower'), STARTING_OWNED.watchTower + 1);
+  assert.equal(available(save, 'watchTower'), NEW_GAME_OWNED.watchTower + 1);
   assert.equal(wallet.copper, 100 - price.copper!);
   assert.ok(purchasePrice('watchTower', save.owned.watchTower).copper! > price.copper!, 'each extra costs more');
   assert.ok(buyUpgrade(save, wallet, 'barracksCapacity'));
@@ -373,6 +373,7 @@ test('shop: palette counts, purchases and upgrades use the wallet of mine metal'
 test('saves round-trip and reject tampered layouts', () => {
   const save = defaultDefendSave();
   save.layout = squareCity();
+  save.owned.cityTile = 8;
   save.bestWave = 7;
   const back = decodeDefendSave(JSON.parse(JSON.stringify(save)));
   assert.deepEqual(back.layout, save.layout);
@@ -382,7 +383,7 @@ test('saves round-trip and reject tampered layouts', () => {
   cheat.layout.nextUid = 100;
   assert.equal(decodeDefendSave(cheat).layout.structures.length, 0, 'unowned / illegal structures reset the layout');
   // Saves from the old tile-grid DEFEND fall back to a fresh city.
-  assert.deepEqual(decodeDefendSave({ tiles: [], keep: { x: 4, y: 6 } }).layout, defaultLayout());
+  assert.deepEqual(decodeDefendSave({ tiles: [], keep: { x: 4, y: 6 } }).layout, startingLayout());
 });
 
 test('city lights: tower fires with corner pillars, lanterns hung on houses', async () => {

@@ -1,6 +1,6 @@
 /**
  * The currency sign's pixel art: Copper, Silver and Gold ingots, Knowledge's
- * open book, the Upgrade point's arrow, Blight Essence's living black glob,
+ * open book, Population's three townsfolk, Blight Essence's living black glob,
  * and the hemp ropes the sign hangs from. Every piece is drawn without an
  * outline; `outlined` rings it with one art pixel afterwards, as the game
  * outlines its sprites. Presentation only: Essence's wobble is wall-clock
@@ -13,7 +13,7 @@ export const ICON_BODY = 12;
 export const ICON_SIZE = ICON_BODY + 2;
 export const OUTLINE_INK = 0x0c0a0a;
 
-export type CurrencyIcon = "copper" | "silver" | "gold" | "knowledge" | "upgrade" | "essence";
+export type CurrencyIcon = "copper" | "silver" | "gold" | "knowledge" | "population" | "essence";
 
 /** Pixels in rows of `w`: an RGB colour, or -1 for clear. */
 export type Pixels = { w: number; h: number; px: number[] };
@@ -87,28 +87,28 @@ const BOOK = [
   "............",
 ];
 const BOOK_KEY = { g: 0xb07aff, R: 0xf2e2ff, P: 0xf4e8c8, p: 0xd6c49a, l: 0x9a8a6a, C: 0x6a3aa8, c: 0x8a5ac8 };
-/** Upgrade: a brass arrow climbing out of a blue gem's glow. */
-const ARROW = [
-  ".....HH.....",
-  "....HAAa....",
-  "...HAAAAa...",
-  "..HAAAAAAa..",
-  ".HAAAAAAAAa.",
-  "....HAAa....",
-  "....HAAa....",
-  "....HAAa....",
-  "...bBBBBd...",
-  "..bBGGBBBd..",
-  "...dBBBBd...",
-  ".....dd.....",
+/** Population: three townsfolk side by side, the tallest in the middle. */
+const FOLK = [
+  "....HHHH....",
+  "....SSSs....",
+  ".HH.SSSs.HH.",
+  ".SSs.Ss.SSs.",
+  ".SSsRRRrSSs.",
+  "GGGgRRRrBBBb",
+  "GGGgRRRrBBBb",
+  "GGGgRRRrBBBb",
+  ".GGgRRRrBBb.",
+  ".LL.RRRr.LL.",
+  ".LL.LL.L.LL.",
+  "....LL.L....",
 ];
-const ARROW_KEY = { H: 0xfff0c0, A: 0xe0b450, a: 0x9a6c20, b: 0x7ab8ff, B: 0x3a78d8, G: 0xd8ecff, d: 0x1e3c80 };
+const FOLK_KEY = { H: 0x6a4024, S: 0xf0c49a, s: 0xc9946a, R: 0xc8553c, r: 0x8e3424, G: 0x7aa050, g: 0x4e6e30, B: 0x5f84b4, b: 0x3a5680, L: 0x6a4a30 };
 
 /** A still icon, outlined. Essence takes its frame at `seconds`. */
 export function iconPixels(name: CurrencyIcon, seconds = 0): Pixels {
   if (name === "essence") return essencePixels(seconds);
   if (name === "knowledge") return outlined(rows(BOOK, BOOK_KEY));
-  if (name === "upgrade") return outlined(rows(ARROW, ARROW_KEY));
+  if (name === "population") return outlined(rows(FOLK, FOLK_KEY));
   return outlined(rows(INGOTS[name], METALS[name]));
 }
 

@@ -20,7 +20,8 @@ import {
   STRUCTURES,
   SPEED3_PRICE,
   PALETTE_ITEMS,
-  STARTING_OWNED,
+  NEW_GAME_OWNED,
+  KEEP_QUARTERS,
   UPGRADES,
   purchasePrice,
   upgradePrice,
@@ -43,6 +44,7 @@ import {
   gateOk,
   placedCount,
   placeCityTile,
+  placeGate,
   sameCorner,
   sameGate,
   sameWall,
@@ -57,6 +59,7 @@ import {
 } from "./layout.ts";
 import type { PathId } from "../knowledge-paths.ts";
 import { settleKept, wearFits } from "../specializations.ts";
+import { gateReady, settlement } from "./population.ts";
 
 /** A building on a path waiting in the palette: taken up from the city
  * after it was upgraded, it keeps its path and rank for when it is placed
@@ -99,6 +102,9 @@ export type DefendSave = {
   seed: number;
   /** The keep's own upgrades (`keep-upgrades.ts`); absent while it has none. */
   keepRanks?: KeepRanks;
+  /** Ranks of the Smithy's Keep quarters (`KEEP_QUARTERS`), each housing one
+   * fewer of the keep's people; absent while none. */
+  keepQuarters?: number;
   /** The placed walls' upgrades (`wall-upgrades.ts`); absent while they have none. */
   wallRanks?: WallRanks;
   /** The city gates' upgrades (`gate-upgrades.ts`); absent while they have none. */
@@ -153,11 +159,34 @@ export function squareField(raw: any): any {
   return { ...raw, keep, cityTiles: tiles, structures, gates, spikes, ballistas, ...(walls ? { walls } : {}) };
 }
 
+/** Where every new city is founded: the keep alone on open land, in the
+ * same place for every player, with its gate already in its wall. */
+export function startingLayout(): Layout {
+  const l = defaultLayout();
+  return placeGate(l, { tx: l.keep.tx, ty: l.keep.ty, side: "s" }) ?? l;
+}
+
+/** A save with no gate in the keep's settlement gets one set in its wall
+ * (once, when it is first loaded after defenses needed a gate), on the
+ * keep's own tile if it can, else on a tile joined to it; the player owns
+ * at least one (`NEW_GAME_OWNED`). Nothing else is moved. */
+export function placeStartingGate(save: DefendSave): boolean {
+  const l = save.layout;
+  if (gateReady(l) || l.gates.length >= save.owned.cityGate) return false;
+  const joined = [...settlement(l)].map(parseTileKey).sort((a, b) =>
+    Math.abs(a.tx - l.keep.tx) + Math.abs(a.ty - l.keep.ty) - Math.abs(b.tx - l.keep.tx) - Math.abs(b.ty - l.keep.ty));
+  for (const t of joined) for (const side of ["s", "e", "w", "n"] as const) {
+    const next = placeGate(l, { tx: t.tx, ty: t.ty, side });
+    if (next) { save.layout = next; return true; }
+  }
+  return false;
+}
+
 export function defaultDefendSave(seed?: number): DefendSave {
   return {
     field: FIELD,
-    layout: defaultLayout(),
-    owned: { ...STARTING_OWNED },
+    layout: startingLayout(),
+    owned: { ...NEW_GAME_OWNED },
     kept: [],
     levels: Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as Record<UpgradeId, number>,
     bombs: 0,
@@ -392,7 +421,7 @@ export function decodeDefendSave(raw: any): DefendSave {
   const d = defaultDefendSave();
   if (!isObject(raw)) return d;
   const s = splitBranches(raw);
-  for (const item of PALETTE_ITEMS) d.owned[item] = intOr(s.owned?.[item], STARTING_OWNED[item], 999, d.owned[item]);
+  for (const item of PALETTE_ITEMS) d.owned[item] = intOr(s.owned?.[item], NEW_GAME_OWNED[item], 999, d.owned[item]);
   for (const u of UPGRADES) d.levels[u.id] = intOr(s.levels?.[u.id], 0, u.maxLevel, d.levels[u.id]);
   d.bombs = intOr(s.bombs, 0, 9999, d.bombs);
   d.bestWave = intOr(s.bestWave, 0, 1e6, d.bestWave);
@@ -430,6 +459,7 @@ export function decodeDefendSave(raw: any): DefendSave {
   }
   const keepRanks = decodeKeepRanks(s.keepRanks);
   if (keepRanks) d.keepRanks = keepRanks;
+  if (int(s.keepQuarters, 1, KEEP_QUARTERS.ranks)) d.keepQuarters = s.keepQuarters;
   const gateRanks = decodeGateRanks(s.gateRanks);
   if (gateRanks) d.gateRanks = gateRanks;
   const ballistaRanks = decodeBallistaRanks(s.ballistaRanks);
