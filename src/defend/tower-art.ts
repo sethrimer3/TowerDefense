@@ -692,17 +692,64 @@ const CREST = {
   bow: ["..kB...", ".kB.k..", "kB...k.", "B.kkkkw", "kB...k.", ".kB.k..", "..kB..."],
 } as const;
 
-/** A crest centred at (cx, cy): a round parchment plaque eleven pixels
- * across in an ink rim, lit to the upper left, its `symbol` painted on it. */
-function crest(p: Pix, cx: number, cy: number, symbol: readonly string[]) {
-  const x0 = cx - 5, y0 = cy - 5;
-  for (let y = 0; y < 11; y++)
-    for (let x = 0; x < 11; x++) {
-      const dx = x - 5, dy = y - 5, d = Math.hypot(dx, dy);
-      if (d > 5.5) continue;
-      const key = d <= 4.5 ? symbol[y - 2]?.[x - 2] : undefined;
-      p.set(x0 + x, y0 + y, d > 4.5 ? OUTLINE : key && key !== "." ? CREST_PAL[key] : PARCHMENT[dx + dy < -3.5 ? 2 : dx + dy > 3.5 ? 0 : 1]);
+/** A crest's name: a key of `CREST`. */
+export type CrestName = keyof typeof CREST;
+export const CREST_NAMES = Object.keys(CREST) as CrestName[];
+/** A crest's size in art pixels, before the outline the loader rings it with. */
+export const CREST_SIZE = 9;
+
+/** A crest as a sprite of its own, `CREST_SIZE` square: a round parchment
+ * plaque lit to the upper left with its symbol painted on it, no outline
+ * (the loader rings it in ink); an artist's (`art-overrides.ts`) if there
+ * is one. */
+export function crestPixels(name: CrestName): Uint32Array {
+  const n = CREST_SIZE, own = artOverride(ART_NAMES.crest(name), n, n);
+  if (own) return own;
+  const out = new Uint32Array(n * n), symbol = CREST[name];
+  const on = (x: number, y: number) => Math.hypot(x - 4, y - 4) <= 4.5;
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      if (!on(x, y)) continue;
+      const dx = x - 4, dy = y - 4, key = symbol[y - 1]?.[x - 1];
+      // Ink that would touch the rim is left to the ring the loader draws.
+      const rim = key === "k" && !(on(x - 1, y) && on(x + 1, y) && on(x, y - 1) && on(x, y + 1));
+      out[y * n + x] = rgba(key && key !== "." && !rim ? CREST_PAL[key] : PARCHMENT[dx + dy < -3.5 ? 2 : dx + dy > 3.5 ? 0 : 1]);
     }
+  return out;
+}
+
+/** Where the structure being painted wears its crest, or null. */
+let crestMark: StructureCrest | null = null;
+/** A structure's crest: which, and its sprite's top left in art pixels from
+ * the lot's top left. */
+export type StructureCrest = { name: CrestName; x: number; y: number };
+
+/** Marks the crest of `symbol` (a `CREST` entry) centred at (cx, cy); it is
+ * no part of the building's art but a sprite drawn over it
+ * (`structureCrest`, `crestPixels`). */
+function crest(_p: Pix, cx: number, cy: number, symbol: readonly string[]) {
+  const name = CREST_NAMES.find((k) => CREST[k] === symbol);
+  if (name) crestMark = { name, x: cx - 4, y: cy - 4 };
+}
+
+const crests = new Map<string, StructureCrest | null>();
+/** The crest a `kind` structure of `cw × ch` cells wears in `look`, drawn
+ * over its art, or null for one without. */
+export function structureCrest(kind: string, cw: number, ch: number, look = ""): StructureCrest | null {
+  if (!(kind in PAINT)) return null;
+  const k = kind as PlacedKind, key = `${k}:${cw}x${ch}:${artLook(k, look)}`;
+  let mark = crests.get(key);
+  if (mark === undefined) {
+    const w = cw * ART, h = ch * ART, end = yardEnd, box = yardBox;
+    crestMark = null;
+    PAINT[k](buildingPen(new Uint32Array(w * h), w, h), artLook(k, look));
+    mark = crestMark;
+    crestMark = null;
+    yardEnd = end;
+    yardBox = box;
+    crests.set(key, mark);
+  }
+  return mark;
 }
 
 /** A guild's hall on the south of its lot, under a roof of `roof`, its
