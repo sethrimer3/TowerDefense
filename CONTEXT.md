@@ -378,6 +378,9 @@ How an edit made while building lands: what it replaced dissolves away, and what
 **Park life**:
 The city's live dressing, never part of the battle: grass swaying and parting around walkers, and on the ponds rain rings, reflections and ducks.
 
+**Livestock**:
+Cows, sheep and goats, mothers with their young, grazing in the fenced parks: part of park life, never part of the battle. They run from enemies, held in by their park's fence until it is broken, and any hit kills them.
+
 **Wizard tower**:
 A structure alternating a flamethrower (a cone of fire) and an ice wave (a fan of shards that chills what it crosses).
 
