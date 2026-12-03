@@ -31,6 +31,9 @@ export type Drop =
   | { kind: "spell"; spell: "necromancy" | "meteor" | "frostNova" | "reinforcements"; at: { x: number; y: number } | null }
   | { kind: "build"; layout: Layout; message: string | null; tap?: true };
 
+/** Why the keep stayed put while it can't move yet. */
+export const KEEP_LOCKED = "The keep stays where the city was founded until World 2.";
+
 /** How far (in cells) a press on the planted banner, or anything lifted
  * off the board, may wander and still count as a tap. */
 const TAP = 0.75;
@@ -58,8 +61,9 @@ export class EditSession {
    * keep's tile pressed away from the keep), which lifts only once held. */
   byTile?: TilePos;
 
-  constructor(readonly drag: Drag, private layout: Layout, private bannerRadius = RALLY_REACH) {
-    this.legal = drag.from === "bomb" || drag.from === "banner" || drag.from === "necromancy" || drag.from === "meteor" || drag.from === "frostNova" || drag.from === "reinforcements" ? new Map() : legalLayouts(drag, layout);
+  /** `keepLocked`: the keep can't move yet (`keepMovable`), so it takes no tile. */
+  constructor(readonly drag: Drag, private layout: Layout, private bannerRadius = RALLY_REACH, private keepLocked = false) {
+    this.legal = (keepLocked && drag.from === "keep") || drag.from === "bomb" || drag.from === "banner" || drag.from === "necromancy" || drag.from === "meteor" || drag.from === "frostNova" || drag.from === "reinforcements" ? new Map() : legalLayouts(drag, layout);
     this.span = dragSpan(drag, layout);
   }
 
@@ -73,10 +77,10 @@ export class EditSession {
   /** The session for whatever a press on cell (cx, cy) of `map`, built from
    * `layout`, lifts: the keep, a structure, or a city tile (pressed away from
    * its buildings, which go with it; the keep's tile lifts the keep). Null when the press should move the view. */
-  static lift(map: CityMap, layout: Layout, cx: number, cy: number): EditSession | null {
+  static lift(map: CityMap, layout: Layout, cx: number, cy: number, keepLocked = false): EditSession | null {
     const owner = map.owner[cy * CELLS_W + cx];
     const b = owner >= 0 ? map.buildings[owner] : null;
-    if (b?.kind === "keep") return new EditSession({ from: "keep" }, layout);
+    if (b?.kind === "keep") return new EditSession({ from: "keep" }, layout, RALLY_REACH, keepLocked);
     if (b?.kind === "gate" && b.gate) return new EditSession({ from: "gate", gate: b.gate }, layout);
     if (b?.kind === "wallBallista" && b.corner) return new EditSession({ from: "ballista", corner: { vx: b.corner.vx, vy: b.corner.vy } }, layout);
     const cell = cy * CELLS_W + cx;
@@ -91,7 +95,7 @@ export class EditSession {
     const drag: Drag | null = tile.tx === layout.keep.tx && tile.ty === layout.keep.ty ? { from: "keep" }
       : liftsCityTile(layout, tile) ? { from: "cityTile", tile } : null;
     if (!drag) return null;
-    const session = new EditSession(drag, layout);
+    const session = new EditSession(drag, layout, RALLY_REACH, keepLocked);
     session.byTile = tile;
     return session;
   }
@@ -237,6 +241,6 @@ export class EditSession {
       if (d.from === "wallBlock") return { kind: "build", layout: removeWall(layout, d.wall), message: null };
       return { kind: "build", layout, message: d.from === "keep" ? "The keep can be moved, but never removed." : null };
     }
-    return { kind: "build", layout, message: refusal(d, layout, hover!) };
+    return { kind: "build", layout, message: this.keepLocked && d.from === "keep" ? KEEP_LOCKED : refusal(d, layout, hover!) };
   }
 }

@@ -1,11 +1,13 @@
 import { placedBattleOrders } from "./defend/building-orders.ts";
 import { recordWaveCleared } from "./defend/progress.ts";
+import { populationCapacity } from "./defend/population.ts";
+import { LAST_REWARD_WAVE, WAVE_REWARDS, mergeLines, rewardLines, type RewardLine, type WaveReward } from "./defend/wave-rewards.ts";
 import { equipmentBonuses } from "./equipment.ts";
 /** Everything the player keeps between defenses beyond the city itself:
  * the Smithy's upgrades (timed ranks bought with the Smithy points the
  * mine's smithy makes, and worked by its smiths; `training` in the save), the
- * skill trees (bought with Knowledge), upgrade points (one for each new best
- * wave), and what a defense pays out. All of it folds into one `Bonuses` the
+ * skill trees (bought with Knowledge), and what a defense pays out (settlers
+ * and the reward catalog's packages for new best waves). All of it folds into one `Bonuses` the
  * battle reads. Pure functions over the save, so tests drive them without a
  * page. */
 import { NO_BONUSES, type Bonuses } from "./defend/catalog.ts";
@@ -232,17 +234,36 @@ export function bonuses(save: Save): Bonuses {
 }
 
 // ── Rewards ────────────────────────────────────────────────────────────
-/** DEFEND pays only one upgrade point for clearing a new highest wave.
- * Record it with the payment so retries cannot award the same wave twice. */
-export function payWave(save: Save, wave: number) {
-  const upgrade = Number.isInteger(wave) && wave > save.defend.bestWave ? 1 : 0;
+/** What clearing a wave brought: settlers (population capacity, one for
+ * each new best wave), each new best wave's package from the reward catalog
+ * (`wave-rewards.ts`, waves 1 to 20), and the starts it unlocked. */
+export type WavePay = { wave: number; population: number; rewards: RewardLine[]; unlocked: number[] };
+
+/** A wave cleared. Only a new best wave pays, recorded with the payment
+ * (the best wave is the ledger), so a replayed wave, a reload or the same
+ * event twice never pays again; a jump past several waves (a dev start)
+ * pays each package it passed. The caller saves at once. */
+export function payWave(save: Save, wave: number): WavePay {
+  const before = save.defend.bestWave;
   // Defeating a wave unlocks it as a start (and a new zone's first wave).
   const unlocked = recordWaveCleared(save.defend, wave);
-  if (upgrade) {
-    save.defend.bestWave = Math.max(save.defend.bestWave, wave);
-    save.upgradePoints++;
+  const best = save.defend.bestWave;
+  if (!(best > before)) return { wave, population: 0, rewards: [], unlocked };
+  const lines: RewardLine[] = [];
+  for (let w = before + 1; w <= Math.min(best, LAST_REWARD_WAVE); w++) lines.push(...grantReward(save, WAVE_REWARDS[w]));
+  return { wave, population: populationCapacity({ bestWave: best }) - populationCapacity({ bestWave: before }), rewards: mergeLines(lines), unlocked };
+}
+
+/** Adds one package to the save; returns its lines. */
+function grantReward(save: Save, r: WaveReward | undefined): RewardLine[] {
+  const lines = rewardLines(r);
+  for (const l of lines) {
+    if (l.kind === "item") save.defend.owned[l.item] = Math.min(999, save.defend.owned[l.item] + l.count);
+    else if (l.kind === "metal") save.smithy[l.metal] += l.count;
+    else if (l.kind === "knowledge") save.knowledge += l.count;
+    else save.defend.bombs = Math.min(9999, save.defend.bombs + l.count);
   }
-  return { upgrade, unlocked };
+  return lines;
 }
 
 /** Shown as a whole number, rounded down. */

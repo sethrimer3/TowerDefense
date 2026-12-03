@@ -292,8 +292,26 @@ A book ruined by heat, kept as debris until a shelver carries it outside. Intact
 **Shelf repair** (Library):
 Shelvers filling the burned holes in a purchased bookshelf with new planks, keeping its surviving wood and books.
 
-**Upgrade point**:
-One for every new best wave held in Defend, shown in the currency bar; banked for what the meta game brings later. (It replaced the Commander level and its experience.)
+**Population**:
+How many people the Defend city houses against how many it has room for, shown as `used/capacity` with a pixel population icon. Room starts at 20 and grows by one for every new best wave held; the keep houses 5 and each placed building 1, while tiles, walls, gates and inventory house none. A placement limit, not a currency: nothing is spent, and taking a building up frees its share at once. (It replaced the Upgrade point, which replaced the Commander level.)
+
+**Keep quarters**:
+The Smithy's five-rank Keep upgrade that houses one fewer person in the keep each rank, from 5 down to none.
+
+**Lonely keep**:
+A new game's city: the keep alone on empty land with one gate in its wall, in the same spot for every player. The keep cannot be moved until World 2 is reached, and from then on never again locked, even back in World 1.
+
+**Wave rewards**:
+The fixed package each of waves 1 to 20 gives the first time it is held as a new best: tiles, basic buildings, gates and repair shops early, metals and Knowledge later. None past wave 20.
+
+**Victory card**:
+The parchment over the board after a new best wave, naming the wave, the population it brought and every reward; the battle holds until it is put away.
+
+**Settlers' carriage**:
+The horse-drawn covered wagon that brings a new best wave's settlers in through a city gate, after the victory card. If enemies come near, the settlers scatter and the horse bolts. Cosmetic only.
+
+**Pennant**:
+A celebration flag raised on a roof after a victory. Pennants stay up across waves until combat near them, or their building's fall, brings them down, and are cleared when the city falls.
 
 **Subject** and **topic**:
 How every upgrade is filed: by subject (Realm, City, Towers, Infantry, Mine, Library) and within it by topic (one tower, one unit building…). The Smithy and the Study each show the topics they have something for. (They were once the Upgrades tab's, each topic with a Forge and a Study.)

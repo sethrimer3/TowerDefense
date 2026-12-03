@@ -13,7 +13,7 @@ import type { IconItem } from "./defend/structure-art.ts";
 
 export type SubjectId = "all" | "realm" | "city" | "towers" | "units" | "spells" | "mine" | "library";
 /** One-off buys that aren't palette items or levels. */
-export type Extra = "bomb" | "speed3";
+export type Extra = "bomb" | "speed3" | "keepQuarters";
 export type Topic = {
   id: string;
   name: string;
@@ -112,7 +112,7 @@ export const topicItems = (t: Topic): PaletteItem[] => [...(t.item ? [t.item] : 
 
 export const SUBJECTS: Subject[] = [
   { id: "realm", name: "Realm", sprite: "defense", blurb: "The city and its people.", topics: [
-    { id: "keep", name: "Keep", icon: "keep", upgrades: ["keepStrength"], training: ["keepHp"], skills: ["bastions"], extras: ["speed3"] },
+    { id: "keep", name: "Keep", icon: "keep", upgrades: ["keepStrength"], training: ["keepHp"], skills: ["bastions"], extras: ["speed3", "keepQuarters"] },
     { id: "mine", name: "Mine", item: "mine", skills: ["coffee", "waterproofing", "mineCarts", "oreSense", "scholars", "tactician"], training: ["minerEfficiency", "minerPower"] },
     { id: "library", name: "Library", item: "library", skills: ["fireproofWood", "fireTraining", "nightWatch", "enchantedInk"], training: ["librarianEfficiency", "librarianPower"] },
     ...LEGACY_SUBJECTS.find(s=>s.id==='city')!.topics.map(t=>t.id==='walls'?{...t, name:'City tiles & walls', upgrades:['wallStrength'] as UpgradeId[], training:['wallHp'] as TrainingId[], skills:['masonry'] as SkillId[]}:t),

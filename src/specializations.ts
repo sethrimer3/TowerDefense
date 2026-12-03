@@ -1,3 +1,4 @@
+import { POPULATION_FULL, populationCost, populationFits } from "./defend/population.ts";
 import { retagEquipment } from "./equipment.ts";
 /** Each building's own upgrades. The shop sells only the basic buildings
  * (`BASIC_BUILDINGS`: the Watch tower, the Melee Guild and the Ranged Guild,
@@ -302,6 +303,12 @@ export function upgradeBuilding(save: Save, target: SpecialtyTarget, asked: Upgr
   const uid = "uid" in target ? target.uid : undefined;
   const partners = step.type === "merge" ? mergePartners(d, kind, wearOf(placed), uid) : [];
   if (partners.some((p) => !p.found)) return { ok: false, reason: missing(partners) };
+  // A building that becomes one housing more people needs the room for them
+  // (merged partners standing in the city free theirs).
+  if (step.type !== "path" && "uid" in target) {
+    const freed = partners.reduce((n, p) => n + (p.found && "uid" in p.found ? populationCost(p.kind) : 0), 0);
+    if (!populationFits(d, populationCost(step.to) - populationCost(kind as PlacedKind) - freed)) return { ok: false, reason: POPULATION_FULL };
+  }
   const next = cloneLayout(d.layout), p = placementOf(next, target)!;
   if (step.type === "path") {
     p.path = step.path;

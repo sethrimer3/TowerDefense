@@ -45,12 +45,15 @@ test("losing a wave sends no one back past an unlocked choice", () => {
 
 test("rewards follow cleared waves and report what unlocked", () => {
   const save = defaults();
-  assert.deepEqual(payWave(save, 1), { upgrade: 1, unlocked: [] });
-  assert.deepEqual(payWave(save, 1), { upgrade: 0, unlocked: [] });
+  const first = payWave(save, 1);
+  assert.equal(first.population, 1);
+  assert.deepEqual(first.unlocked, []);
+  assert.deepEqual(payWave(save, 1), { wave: 1, population: 0, rewards: [], unlocked: [] });
   assert.equal(save.defend.bestWave, 1);
   for (let w = 2; w < 20; w++) payWave(save, w);
-  assert.deepEqual(payWave(save, 20), { upgrade: 1, unlocked: [20, 21] });
-  assert.equal(save.upgradePoints, 20);
+  const twenty = payWave(save, 20);
+  assert.equal(twenty.population, 1);
+  assert.deepEqual(twenty.unlocked, [20, 21]);
 });
 
 test("old saves keep their cleared waves unlocked and their selections where unlocked", () => {

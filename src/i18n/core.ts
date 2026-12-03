@@ -25,7 +25,7 @@ export const CORE = [
  ["currency.gold","GOLD","ORO","OR","GOLD","OURO","ORO","金","금","金"],
  ["currency.knowledge","KNOWLEDGE","SABER","SAVOIR","WISSEN","CONHECIMENTO","SAPERE","知識","지식","知识"],
  ["currency.essence","ESSENCE","ESENCIA","ESSENCE","ESSENZ","ESSÊNCIA","ESSENZA","精髄","정수","精华"],
- ["currency.upgrade","UPGRADE","MEJORAS","AMÉLIORATION","AUFWERTUNG","MELHORIA","MIGLIORIA","強化","강화","升级"],
+ ["currency.population","PEOPLE","POBLACIÓN","POPULATION","EINWOHNER","POVO","POPOLAZIONE","人口","인구","人口"],
  ["common.close","Close","Cerrar","Fermer","Schließen","Fechar","Chiudi","閉じる","닫기","关闭"],
  ["common.cancel","Cancel","Cancelar","Annuler","Abbrechen","Cancelar","Annulla","キャンセル","취소","取消"],
  ["common.free","Free","Gratis","Gratuit","Kostenlos","Grátis","Gratis","無料","무료","免费"],

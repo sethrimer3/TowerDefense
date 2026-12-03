@@ -624,7 +624,26 @@ export function footprint(kind: StructureKind, compact: boolean): { w: number; h
 /** A footprint in words, in quarter tiles across by down. */
 export const footprintName = (f: { w: number; h: number }) => `${f.w / 2} × ${f.h / 2} quarter tiles`;
 
-/** Palette items the player owns at the very start. */
+/** Keep quarters, the Smithy's keep upgrade (forged like War drums, its
+ * ranks saved as `DefendSave.keepQuarters`): each rank houses one fewer of
+ * the keep's people (`population.ts`), down to none. DEFEND's alone, so it
+ * is no Armory level (Siege's castles never see it). Provisional prices. */
+export const KEEP_QUARTERS = {
+  name: "Keep quarters", base: 5, ranks: 5,
+  price: (l: number): Price => ({ copper: 4 + 6 * l * l, silver: l >= 2 ? l : 0, gold: l >= 4 ? 1 : 0 }),
+  describe: (l: number) => `The keep houses ${Math.max(0, 5 - l)} people`,
+};
+
+/** What a new DEFEND game starts with: a lonely keep, its gate (placed),
+ * and a few buildings and tiles to found the city with; the waves bring the
+ * rest (`wave-rewards.ts`). A save never holds fewer than these. */
+export const NEW_GAME_OWNED: Record<PaletteItem, number> = (() => {
+  const o = Object.fromEntries(PALETTE_ITEMS.map((i) => [i, 0])) as Record<PaletteItem, number>;
+  return Object.assign(o, { cityTile: 4, cityGate: 1, wallBlock: 8, meleeGuild: 1, rangedGuild: 1, watchTower: 1, mine: 1, library: 1 });
+})();
+
+/** Palette items the player owned at the start before the lonely keep: the
+ * baseline the Forge's prices grow from (`purchasePrice`). */
 export const STARTING_OWNED: Record<PaletteItem, number> = {
   cityTile: 8,
   cityGate: 0,

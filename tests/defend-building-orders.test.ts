@@ -146,10 +146,10 @@ test("gate and wall ballista spots keep optional orders without changing default
  const s=defaults(),k=s.defend.layout.keep;
  let l=placeCityTile(s.defend.layout,k.tx,k.ty-1)!;
  l=placeGate(l,{tx:k.tx,ty:k.ty-1,side:'n'})!;l=placeBallista(l,{vx:k.tx+1,vy:k.ty-1})!;
- s.defend.owned.cityTile=2;s.defend.owned.cityGate=1;s.defend.owned.wallBallista=1;
- Object.assign(l.gates[0],{targetMode:'first',rangePercent:75});Object.assign(l.ballistas[0],{targetMode:'weakest',rangePercent:40,crosshair:{x:2,y:0}});
+ s.defend.owned.cityTile=2;s.defend.owned.cityGate=2;s.defend.owned.wallBallista=1;
+ Object.assign(l.gates.at(-1)!,{targetMode:'first',rangePercent:75});Object.assign(l.ballistas[0],{targetMode:'weakest',rangePercent:40,crosshair:{x:2,y:0}});
  setLayout(s.defend,l);const d=decodeDefendSave(JSON.parse(JSON.stringify(s.defend)));
- assert.deepEqual(decodeOrders(d.layout.gates[0]),{targetMode:'first',rangePercent:75});
+ assert.deepEqual(decodeOrders(d.layout.gates.at(-1)!),{targetMode:'first',rangePercent:75});
  assert.deepEqual(decodeOrders(d.layout.ballistas[0]),{targetMode:'weakest',rangePercent:40,crosshair:{x:2,y:0}});
  const snapshot=placedBattleOrders(d.layout);assert.equal(Object.keys(snapshot.buildingOrders!).length,2);
 });

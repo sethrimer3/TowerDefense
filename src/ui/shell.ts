@@ -5,7 +5,7 @@ import {t} from "../i18n/index.ts";
 import { paintTabIcon, tabIconHtml, type TabIconName } from "./tab-icons.ts";
 
 /** The Mine's Copper, Silver and Gold, the Library's Knowledge, DEFEND's
- * upgrade points and Blight Essence, on a signboard hung from two ropes.
+ * population and Blight Essence, on a signboard hung from two ropes.
  * The icons are pixel art drawn in code (`currency-icons.ts`). It shows
  * only on the Mine, Library and Tiles tabs (`.show-currencies` on the shell). */
 const currencies = () => `<div class="currency-hold"><div id="currencies" class="currencies td-currencies">
@@ -13,7 +13,7 @@ const currencies = () => `<div class="currency-hold"><div id="currencies" class=
   <div class="currency silver-currency" title="Silver: worked by the mine's smiths, spent in the Smithy and the Tiles shop">${iconCanvas("silver")} <b id="silver">0</b><small data-i18n="currency.silver">${t("currency.silver")}</small></div>
   <div class="currency gold-currency" title="Gold: worked by the mine's smiths, spent on advanced purchases and upgrades">${iconCanvas("gold")} <b id="gold">0</b><small data-i18n="currency.gold">${t("currency.gold")}</small></div>
   <div class="currency knowledge-currency" title="Knowledge: earned every hour by the Library (shelves × librarians), spent in the Study below the Library">${iconCanvas("knowledge")} <b id="knowledge">0</b><small data-i18n="currency.knowledge">${t("currency.knowledge")}</small></div>
-  <div class="currency upgrade-currency" title="Upgrade points: one for every new best wave you hold in Defend">${iconCanvas("upgrade")} <b id="upgrade-points">0</b><small data-i18n="currency.upgrade">${t("currency.upgrade")}</small></div>
+  <div class="currency population-currency" title="Population">${iconCanvas("population")} <b id="population">0/20</b><small data-i18n="currency.population">${t("currency.population")}</small></div>
   <div class="currency essence-currency" title="Blight Essence: the stuff of the Dark Ones">${iconCanvas("essence")} <b id="essence">0</b><small data-i18n="currency.essence">${t("currency.essence")}</small></div>
 </div></div>`;
 const nav = (legacy: boolean) => `<nav aria-label="${t("nav.label")}" data-i18n-aria-label="nav.label">${(Object.keys(TAB_ICONS) as Tab[])

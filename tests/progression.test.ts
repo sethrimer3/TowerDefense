@@ -1,3 +1,5 @@
+import { WAVE_REWARDS } from "../src/defend/wave-rewards.ts";
+import { populationCapacity } from "../src/defend/population.ts";
 // The Smithy's upgrades (Training in code), the skill trees and a defense's
 // rewards (src/progression.ts),
 // and how they reach the battle (DefendSim's bonuses).
@@ -136,21 +138,24 @@ test("every tree node is a skill, each listed once, its requirements in the same
   for (const t of TREES) for (const n of t.nodes) for (const r of n.requires) assert.ok(t.nodes.some((m) => m.id === r), `${n.id} needs ${r}`);
 });
 
-test("DEFEND pays exactly one upgrade point per new highest wave and no resources", () => {
+test("DEFEND pays settlers for every new highest wave, and only the reward catalog pays resources", () => {
   const s = defaults();
   s.defend.bestWave = 4;
-  const pay = (wave: number) => payWave(s, wave).upgrade;
+  const pay = (wave: number) => payWave(s, wave).population;
   assert.equal(pay(4), 0);
   assert.equal(pay(5), 1);
   assert.equal(pay(5), 0, "duplicate event cannot pay twice");
   assert.equal(pay(3), 0);
-  assert.equal(pay(10), 1, "a direct start pays one point, not skipped waves");
+  assert.equal(pay(10), 5, "a direct start brings the settlers of every wave it passed");
   assert.equal(pay(NaN), 0);
   assert.equal(pay(10.5), 0);
   assert.equal(s.defend.bestWave, 10);
-  assert.equal(s.upgradePoints, 2);
-  assert.deepEqual(s.smithy, STARTING_METAL, "no metals from battle");
-  assert.equal(s.knowledge, 0, "no Knowledge from battle, including boss waves");
+  assert.equal("upgradePoints" in s, false, "upgrade points became population");
+  // Only the reward catalog's packages pay metal and Knowledge (waves 5-10 here).
+  const catalog = { copper: 0, silver: 0, gold: 0 }; let knowledge = 0;
+  for (let w = 5; w <= 10; w++) { for (const m of ["copper", "silver", "gold"] as const) catalog[m] += WAVE_REWARDS[w].metal?.[m] ?? 0; knowledge += WAVE_REWARDS[w].knowledge ?? 0; }
+  assert.deepEqual(s.smithy, { copper: STARTING_METAL.copper + catalog.copper, silver: catalog.silver, gold: catalog.gold });
+  assert.equal(s.knowledge, knowledge);
   assert.equal("gold" in s, false, "no battle currency in the save");
 });
 
@@ -175,7 +180,6 @@ test("saves keep what is well formed and default the rest", () => {
   s.skills.masonry = 2;
   s.training.keepHp = 4;
   s.smithy = { copper: 3, silver: 1, gold: 0 };
-  s.upgradePoints = 7;
   s.trainingJobs = [{ id: "keepHp", left: 5000, smiths: ["Ada Stone", "Bram Hale"] }];
   s.trainingClock = 123;
   const back = decode(JSON.stringify(s));
@@ -192,13 +196,13 @@ test("saves keep what is well formed and default the rest", () => {
   assert.deepEqual(old.smithy, { copper: 9, silver: 2, gold: 0 });
   assert.equal(old.training.keepHp, 3, "a rank in training is counted done");
   assert.equal(old.trainingJobs.length, 0);
-  assert.equal(old.upgradePoints, old.defend.bestWave, "an upgrade point for each wave of the best");
+  assert.equal(populationCapacity(old.defend), 20 + old.defend.bestWave, "room for one more for each wave of the best");
   // A save from when a point was a hundred bars: each is worth ten now, and
   // copper and silver coins join them.
   const v1 = decode(JSON.stringify({ version: 1, copper: 5, silver: 1, smithy: { copper: 2, silver: 1, gold: 1 } }));
   assert.deepEqual(v1.smithy, { copper: 25, silver: 11, gold: 10 });
   const fresh = decode("not json");
   assert.deepEqual({ ...fresh, defend: null }, { ...defaults(), defend: null }, "unreadable JSON starts afresh");
-  assert.equal(decode(JSON.stringify({ version: 99 })).upgradePoints, 0, "a newer save starts afresh");
+  assert.equal(decode(JSON.stringify({ version: 99, defend: { bestWave: 9 } })).defend.bestWave, 0, "a newer save starts afresh");
   assert.ok(TRAINING.every((t) => back.training[t.id] !== undefined));
 });

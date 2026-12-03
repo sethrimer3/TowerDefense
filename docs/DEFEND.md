@@ -34,7 +34,7 @@ Recent rows are available as `window.defendPerformance`; they are not saved.
 
 The game records the highest wave **entered**, separately from the highest wave **cleared**. Entering a new furthest wave selects `max(1, furthest reached - 1)` for the next defense. For example, reaching wave 10 selects wave 9, even if wave 10 defeats the keep. This selection is saved immediately.
 
-The starting-wave selection screen still offers every earlier wave through that limit. A manual earlier selection persists across retries and reloads, until a new reached record selects its preceding wave. Developer-unlocked starts remain available, while unlocking waves or using Unit tester does not count as reaching them. Upgrade points still require clearing a new highest wave; entering one grants no reward.
+The starting-wave selection screen still offers every earlier wave through that limit. A manual earlier selection persists across retries and reloads, until a new reached record selects its preceding wave. Developer-unlocked starts remain available, while unlocking waves or using Unit tester does not count as reaching them. Population and wave rewards still require clearing a new highest wave; entering one grants no reward.
 
 Old saves infer entered progress from the cleared record plus one, preserving their existing selectable range. The old wave-1 default moves to the previous reached wave on migration. Other saved choices remain intact, including a deliberate wave-1 selection in current saves; missing/invalid choices use the previous reached wave. The next battle spawns its first enemies at the selected wave, skipping earlier waves. New games start on wave 1.
 
@@ -1005,10 +1005,10 @@ from its seed; `tests/defend-replay.test.ts` pins it.
 - City elements get more expensive with each one owned. Upgrades are
   universal (they apply to every building of that type) and take effect from
   the next run.
-- Clearing a **new highest wave** awards exactly one upgrade point.
+- Clearing a **new highest wave** raises **population** room by one and, for
+  waves 1 to 20, grants that wave's reward package (`defend/wave-rewards.ts`).
   `payWave` records `bestWave` with the payment; duplicate events and replayed
-  waves award nothing, and a direct start never awards points for skipped waves.
-  DEFEND pays no metals or Knowledge. Knowledge comes from the Library.
+  waves award nothing, and a direct start pays every package it skipped once.
 - **Smithy** (rows in the Upgrades tab's Forge; Training in code): a Smithy point (copper,
   silver or gold, from the mine's smithy) buys one rank of a row (a few
   percent on troop HP or damage, drill speed, tower damage or reload, bomb

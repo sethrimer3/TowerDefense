@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ICON_SIZE, OUTLINE_INK, essencePixels, iconPixels, knotPixels, outlined, perlin, ropePixels } from "../src/ui/currency-icons.ts";
 
-const NAMES = ["copper", "silver", "gold", "knowledge", "upgrade"] as const;
+const NAMES = ["copper", "silver", "gold", "knowledge", "population"] as const;
 
 test("every currency icon is the same size and ringed in ink drawn after its art", () => {
   for (const name of NAMES) {

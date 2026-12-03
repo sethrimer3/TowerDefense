@@ -39,6 +39,8 @@ import type { DefendSim } from "./sim.ts";
 import { DefendLighting, MASK, type CellBox, type LightFrame } from "./lighting.ts";
 import { Fences } from "./fences.ts";
 import { Livestock } from "./livestock.ts";
+import { Festivities } from "./festivities.ts";
+import { drawFestivities } from "./festivity-art.ts";
 import { drawLivestock } from "./livestock-art.ts";
 import { Rain, Snow, ambientFor, type Weather } from "./weather.ts";
 import { areaFade, areaForWave, type AreaId } from "./areas.ts";
@@ -222,6 +224,9 @@ export class DefendRenderer {
   readonly atmosphere = new AtmosphereArt();
   private readonly darkDrain = new DarkDrain();
   readonly cityLife = new CityLife();
+  /** The welcome after a new best wave: settlers, cheering, pennants (`festivities.ts`). */
+  readonly festivities = new Festivities();
+  private festSim: DefendSim | null = null;
   private lifeSim: DefendSim | null = null;
   private lifeTime = 0;
   private readonly sunlight = new SunShadows();
@@ -601,6 +606,11 @@ export class DefendRenderer {
     this.lifeSim = sim; this.lifeTime = sim?.time ?? 0;
     this.cityLife.update(lifeDt, sky?.time ?? 0, sky ? torchLevel(sky.time,0) > .5 : opts.night > .5, opts.reduceMotion, sim?.enemies ?? []);
     this.updateLivestock(map, sim, opts, lifeDt);
+    // A new battle starts the welcome afresh (its pennants with it).
+    if (sim && sim !== this.festSim) this.festivities.reset();
+    this.festSim = sim;
+    this.festivities.sync(map, sim, this.cityLife.solid);
+    this.festivities.update(dt);
     const cityStart = opts.timings ? performance.now() : 0;
     this.drawCity(map, sim, opts, dt);
     if (opts.timings) this.timings.terrainMs += performance.now() - cityStart;
@@ -628,6 +638,7 @@ export class DefendRenderer {
     if (sim) this.drawBattleUnits(sim, opts.weather && !(opts.sun && opts.night === 0) ? this.burning ?? (() => 1) : null, opts);
     if (this.lit) this.lighting.drawUnitShadows(this.ctx, this.px, this.cityLife.visible, .65);
     drawCityLife(this.ctx, this.px, this.cityLife, sky?.time ?? 0, opts.now, opts.reduceMotion);
+    drawFestivities(this.ctx, this.px, this.festivities, opts.now, opts.reduceMotion);
     drawMineFolk(this.ctx, this.px, map.buildings, (b) => !sim || sim.intact(b), opts.now, opts.reduceMotion);
     this.coverOverhangs(map);
     opts.scenery?.(this.ctx, this.px);
