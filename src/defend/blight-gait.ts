@@ -8,6 +8,7 @@ import { ART } from "./art-scale.ts";
 import { isBlightWorm } from "./blight-worm-tuning.ts";
 import { blightDrawnPixels } from "./blight-size.ts";
 import { isBlightSlime, slimeHop } from "./blight-slime.ts";
+import { blobCrawl, blobDarklingsOn } from "./blob-darklings.ts";
 import type { Enemy } from "./sim.ts";
 
 export const BLIGHT_GAIT = {
@@ -46,6 +47,7 @@ const snap = (v: number, n: number) => (Math.round(v * ART - n / 2) + n / 2) / A
 export function gaitPosition(e: Enemy, time: number | undefined): { x: number; y: number } {
   if (time !== undefined && isBlightSlime(e.kind)) return slimeHop(e, time);
   if (time === undefined || !lurches(e)) return e;
+  if (blobDarklingsOn()) return blobCrawl(e, time);
   const n = blightDrawnPixels(e.kind)!;
   const period = gaitPeriod(e);
   const t = time / period + phase(e.id);

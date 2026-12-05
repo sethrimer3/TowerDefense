@@ -29,6 +29,7 @@ import { damageModifier } from "./enemy-abilities.ts";
 import { stepBlackHoles, stepPoison } from "./hostile-attacks.ts";
 import { stepTears, type Tear } from "./dark-blade.ts";
 import { isBlightSlime } from "./blight-slime.ts";
+import { BLIGHT_SPIDER, isBlightSpider } from "./blight-spider.ts";
 import { stepSiegeShots, type SiegeAim, type SiegeShot } from "./siege.ts";
 /** Real-time DEFEND simulation. Units move freely in continuous cell
  * coordinates (1 unit = 1 cell); the procedural city supplies the solid
@@ -376,6 +377,11 @@ const HATCH_SPOTS = [
   { x: -0.866, y: 0.5 },
   { x: 0.866, y: 0.5 },
 ];
+/** Where a Blight Spider's six Darklings land: a hexagon round it. */
+const SPIDER_BURST = [
+  { x: 0, y: -1 }, { x: 0.866, y: -0.5 }, { x: 0.866, y: 0.5 },
+  { x: 0, y: 1 }, { x: -0.866, y: 0.5 }, { x: -0.866, y: -0.5 },
+];
 
 /** Optional mode rules. Absent in ordinary Defend, including all replay fixtures. */
 export type ScenarioSpell = "meteor" | "frostNova" | "necromancy" | "reinforcements";
@@ -432,7 +438,7 @@ export class DefendSim {
   /** Each boss worm segment's head at spawn, so all its pieces share one
    * luck (`bossLuck`). Not part of the replayed state. */
   private readonly wormRoot = new Map<number, number>();
-  readonly slain: Record<EnemyKind, number> = { darkBlade: 0, lesserDarkBlade: 0, blightSlime: 0, smallBlightWorm: 0, mediumBlightWorm: 0, blightPlasmaFortress: 0, blightDinghy: 0, blightSailboat: 0, blightCutter: 0, blightCog: 0, blightSkiff: 0, blightSloop: 0, blightGalleon: 0, blightArk: 0, blightCannon: 0, blightLance: 0, blightFortress: 0, blightDart: 0, blightPrism: 0, greaterBlightPrism: 0, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 0, significantDarkling: 0, blightWorm: 0, roach: 0, orc: 0, ogre: 0, bat: 0, warlord: 0, mother: 0, broodling: 0, snake: 0, dragon: 0, shieldBearer: 0, aegis: 0, darkKnight: 0, bombOrc: 0, bombBird: 0, voidSparrow: 0, shieldLesser: 0, shieldGreater: 0, poisonLesser: 0, poisonBearer: 0, poisonGreater: 0, poisonSovereign: 0, siegeBeetle: 0, burrowingMole: 0, necromancer: 0, skeleton: 0, bannerCaptain: 0, mirrorKnight: 0, leechSwarm: 0, ashPhoenix: 0, phoenixEgg: 0, blinkImp: 0, fortressHut: 0, fortressOutpost: 0, fortressTower: 0, fortressKeep: 0, fortressLesser: 0, fortress: 0, fortressGreater: 0, fortressSovereign: 0, rollingCannon: 0, ballista: 0, fireworkLauncher: 0, trebuchet: 0, bombard: 0, rocketBattery: 0, boatDinghy: 0, boatSailboat: 0, boatCutter: 0, boatCog: 0, boatLesser: 0, boat: 0, boatGreater: 0, boatSovereign: 0, iceGolem: 0, iceCube: 0, briarling: 0, mossBoar: 0, rootTreant: 0, duneScorpion: 0, sunScarab: 0, sandVulture: 0, sporeling: 0, fungalBrute: 0, sporeMoth: 0, shardling: 0, crystalSentinel: 0, prismRay: 0, starWisp: 0, cometHound: 0, astralWarden: 0, brineCrab: 0, lanternJelly: 0, coralGuardian: 0, fernMantis: 0, mossTroll: 0, lanternHornet: 0, glassJackal: 0, duneTortoise: 0, dustDjinn: 0, cinderImp: 0, slagGolem: 0, emberMoth: 0, kelpStalker: 0, capCrawler: 0, myceliumHulk: 0, rotMite: 0, geodeCrab: 0, prismMoth: 0, shardBrood: 0, cryptHound: 0, graveWisp: 0, novaMoth: 0 };
+  readonly slain: Record<EnemyKind, number> = { darkBlade: 0, lesserDarkBlade: 0, blightSlime: 0, blightSpider: 0, smallBlightWorm: 0, mediumBlightWorm: 0, blightPlasmaFortress: 0, blightDinghy: 0, blightSailboat: 0, blightCutter: 0, blightCog: 0, blightSkiff: 0, blightSloop: 0, blightGalleon: 0, blightArk: 0, blightCannon: 0, blightLance: 0, blightFortress: 0, blightDart: 0, blightPrism: 0, greaterBlightPrism: 0, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 0, significantDarkling: 0, blightWorm: 0, roach: 0, orc: 0, ogre: 0, bat: 0, warlord: 0, mother: 0, broodling: 0, snake: 0, dragon: 0, shieldBearer: 0, aegis: 0, darkKnight: 0, bombOrc: 0, bombBird: 0, voidSparrow: 0, shieldLesser: 0, shieldGreater: 0, poisonLesser: 0, poisonBearer: 0, poisonGreater: 0, poisonSovereign: 0, siegeBeetle: 0, burrowingMole: 0, necromancer: 0, skeleton: 0, bannerCaptain: 0, mirrorKnight: 0, leechSwarm: 0, ashPhoenix: 0, phoenixEgg: 0, blinkImp: 0, fortressHut: 0, fortressOutpost: 0, fortressTower: 0, fortressKeep: 0, fortressLesser: 0, fortress: 0, fortressGreater: 0, fortressSovereign: 0, rollingCannon: 0, ballista: 0, fireworkLauncher: 0, trebuchet: 0, bombard: 0, rocketBattery: 0, boatDinghy: 0, boatSailboat: 0, boatCutter: 0, boatCog: 0, boatLesser: 0, boat: 0, boatGreater: 0, boatSovereign: 0, iceGolem: 0, iceCube: 0, briarling: 0, mossBoar: 0, rootTreant: 0, duneScorpion: 0, sunScarab: 0, sandVulture: 0, sporeling: 0, fungalBrute: 0, sporeMoth: 0, shardling: 0, crystalSentinel: 0, prismRay: 0, starWisp: 0, cometHound: 0, astralWarden: 0, brineCrab: 0, lanternJelly: 0, coralGuardian: 0, fernMantis: 0, mossTroll: 0, lanternHornet: 0, glassJackal: 0, duneTortoise: 0, dustDjinn: 0, cinderImp: 0, slagGolem: 0, emberMoth: 0, kelpStalker: 0, capCrawler: 0, myceliumHulk: 0, rotMite: 0, geodeCrab: 0, prismMoth: 0, shardBrood: 0, cryptHound: 0, graveWisp: 0, novaMoth: 0 };
   /** 1 while a cell is part of a standing (built) building. */
   readonly solid: Uint8Array;
   /** What blocks the city's own people: `solid`, but for the standing city
@@ -1101,8 +1107,10 @@ export class DefendSim {
       young.cd = BLIGHT_FLIERS.scatterSeconds;
       return young;
     }
-    const k = HATCH_SPOTS[n % HATCH_SPOTS.length];
-    const r = enemySize(mother) * 0.5;
+    const spider = isBlightSpider(mother.kind);
+    // A spider's brood bursts out in a ring; other broods land in a triangle.
+    const k = spider ? SPIDER_BURST[n % SPIDER_BURST.length] : HATCH_SPOTS[n % HATCH_SPOTS.length];
+    const r = enemySize(mother) * 0.5 * (spider ? BLIGHT_SPIDER.burst : 1);
     const x = mother.x + k.x * r,
       y = mother.y + k.y * r;
     const free = x > 0 && y > 0 && x < CELLS_W && y < CELLS_H && !blocked(this.solid, x, y);
@@ -1414,7 +1422,8 @@ export class DefendSim {
     if (flash) e.flash = 0.12;
     if (e.fortressPart) { const core = this.livingEnemy(e.fortressPart.core); if (core) refreshFortress(this, core); }
     if (e.hp <= 0) {
-      this.effects.push({ kind: isBlightSlime(e.kind) ? "splat" : "spark", x: e.x, y: e.y, t: 0, r: enemySize(e) });
+      const spider = isBlightSpider(e.kind);
+      this.effects.push({ kind: isBlightSlime(e.kind) || spider ? "splat" : "spark", x: e.x, y: e.y, t: 0, r: enemySize(e) * (spider ? 1.6 : 1) });
       if (e.venom) spreadVenom(this, e);
     }
     return true;

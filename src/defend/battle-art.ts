@@ -7,6 +7,9 @@ import { drawBlightFlier } from "./blight-flier-art.ts";
 import { drawDarkBlade, drawTears } from "./dark-blade-art.ts";
 import { isDarkBlade } from "./dark-blade.ts";
 import { isBlightSlime } from "./blight-slime.ts";
+import { isBlightSpider } from "./blight-spider.ts";
+import { blobDarklingsOn } from "./blob-darklings.ts";
+import { drawBlightSpider } from "./blight-spider-art.ts";
 import { drawBlightSlime, drawSlimeSplat } from "./blight-slime-art.ts";
 import { drawWormShadow, wormBodyVisible } from "./blight-worm-art.ts";
 import { basicUnitSprite } from "./basic-unit-art.ts";
@@ -50,7 +53,7 @@ import { drawExplosion, drawScorches as drawScorchArt } from "./blast-art.ts";
 import { BUILDING_FLASH, type DefendSim, type Effect, type Enemy, type Soldier } from "./sim.ts";
 import { hallPaths } from "./muskets.ts";
 import { sniperAim } from "./snipers.ts";
-import { gaitPosition } from "./blight-gait.ts";
+import { gaitPosition, lurches } from "./blight-gait.ts";
 import { drawDarklingBodies, drawSimpleEnemies, drawSimpleTroops } from "./simple-units.ts";
 import { drawPixel, enemySprite } from "./pixel-sprites.ts";
 import { isMelee, meleeFacing } from "./melee-facing.ts";
@@ -191,7 +194,7 @@ export function drawUnits(b: Brush, sim: DefendSim, torches: Burning | null, hea
         const pixels = group.filter(e => ENEMIES[e.kind].darkPixels);
         if (pixels.length) {
           outline!.mergePixelGaps();
-          drawDarklingBodies(u, pixels, !simple.enemies, sim.time);
+          drawDarklingBodies(u, pixels, !simple.enemies, sim.time, n => outline!.bodyPixels(n), simple.reduceMotion);
           outline!.mergePixelGaps(false);
         }
         const others = group.filter(e => !ENEMIES[e.kind].darkPixels);
@@ -690,7 +693,9 @@ export function drawEnemyArt(b: Brush, e: Enemy, sim: DefendSim, under = b, redu
   if (isBlightFlier(e.kind)) return drawBlightFlier(b, e, sim.time, reduceMotion, under);
   if (isDarkBlade(e.kind)) return drawDarkBlade(b, e, sim.time, reduceMotion);
   if (isBlightSlime(e.kind)) return drawBlightSlime(b, e, sim.time, reduceMotion, under);
-  if (def.darkPixels) {
+  if (isBlightSpider(e.kind)) return drawBlightSpider(b, e, sim.time, reduceMotion);
+  if (def.darkPixels && blobDarklingsOn() && lurches(e)) drawDarklingBodies(b, [e], true, sim.time, undefined, reduceMotion);
+  else if (def.darkPixels) {
     // No sprite lookup, rims, shading, torch, or animated decoration.
     const d = b.px / ART * blightDrawnPixels(e.kind)!;
     const { x, y } = gaitPosition(e, sim.time);

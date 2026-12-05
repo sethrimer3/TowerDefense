@@ -291,6 +291,8 @@ export class UnitOutline {
   }
 
   mergePixelGaps(active = true) { if (this.thin) this.contours.mergePixelGaps(active); }
+  /** Art pixels across the pixel body whose rectangles come next (0: each its own). */
+  bodyPixels(n: number) { this.contours.bodyPixels = n; }
 
   /** Visibility colors stay above the world color drain, using cached geometry. */
   drawContours(c: Ctx, seconds?: number, pixelPortals = false) {

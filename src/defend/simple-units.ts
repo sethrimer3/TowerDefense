@@ -6,6 +6,8 @@ import { drawBlightFlier } from "./blight-flier-art.ts";
 import { drawDarkBlade } from "./dark-blade-art.ts";
 import { isDarkBlade } from "./dark-blade.ts";
 import { isBlightSlime } from "./blight-slime.ts";
+import { isBlightSpider } from "./blight-spider.ts";
+import { drawBlightSpider } from "./blight-spider-art.ts";
 import { drawBlightSlime } from "./blight-slime-art.ts";
 import { wormBodyVisible } from "./blight-worm-art.ts";
 import { ART } from "./art-scale.ts";
@@ -19,7 +21,8 @@ import { drawSprite } from "./damage-art.ts";
  * handful of fills. Presentation only. */
 import { ENEMIES, enemySize } from "./catalog.ts";
 import { blightDrawnPixels } from "./blight-size.ts";
-import { gaitPosition } from "./blight-gait.ts";
+import { gaitPosition, lurches } from "./blight-gait.ts";
+import { blobDarklingsOn, drawBlobSheen, queueBlob } from "./blob-darklings.ts";
 import type { Enemy, Soldier } from "./sim.ts";
 import type { UnitInks } from "./unit-outline.ts";
 
@@ -95,6 +98,7 @@ export function drawSimpleEnemies({ c, px }: Brush, enemies: readonly Enemy[], r
     if (isBlightFlier(e.kind)) { drawBlightFlier({ c, px }, e, 0, true, undefined, true); continue; }
     if (isDarkBlade(e.kind)) { drawDarkBlade({ c, px }, e, 0, true, true); continue; }
     if (isBlightSlime(e.kind)) { drawBlightSlime({ c, px }, e, undefined, true, undefined, true); continue; }
+    if (isBlightSpider(e.kind)) { drawBlightSpider({ c, px }, e, time, true, true); continue; }
     queue(px, k, e.x, e.y, enemySize(e), e.flash > 0 ? "#ffffff" : def.color, inks?.ink(e.id) ?? (e.marked ? "#f2c94c" : def.boss ? "#7a1616" : "#000000"));
   }
   flush(c, k, rims, rimFor);
@@ -112,13 +116,22 @@ export function drawSimpleTroops({ c, px }: Brush, soldiers: readonly Soldier[],
 
 /** Fill pixel bodies as one union. Separate antialiased fillRect calls can
  * leave faint seams where two flush bodies meet under a fractional camera.
- * With a battle `time`, Darklings lurch (`blight-gait.ts`). */
-export function drawDarklingBodies({ c, px }: Brush, enemies: readonly Enemy[], sourceArt = true, time?: number) {
+ * With a battle `time`, Darklings lurch (`blight-gait.ts`). With Blob
+ * Darklings on (and not Simple), they are slime blobs (`blob-darklings.ts`);
+ * `bodyPixels` (the contour's) sizes each blob's rim. `still` holds blobs
+ * at rest (Reduce Motion). */
+export function drawDarklingBodies({ c, px }: Brush, enemies: readonly Enemy[], sourceArt = true, time?: number, bodyPixels?: (n: number) => void, still = false) {
   c.fillStyle = "#000000"; c.beginPath();
   const replacements = sourceArt && DARKLING_SOURCES.some(hasArtOverride);
-  let any = false;
+  const blobs = sourceArt && blobDarklingsOn();
+  let any = false, sheen = false;
   for (const e of enemies) {
     if (!ENEMIES[e.kind].darkPixels || e.raidProxy || !wormBodyVisible(e)) continue;
+    if (blobs && lurches(e) && !(replacements && hasArtOverride(basicName(e.kind, true)))) {
+      queueBlob(c, px, e, time, still, bodyPixels); any = sheen = true;
+      continue;
+    }
+    bodyPixels?.(0);
     const d = px / ART * blightDrawnPixels(e.kind)!;
     const { x, y } = gaitPosition(e, time);
     if (replacements && hasArtOverride(basicName(e.kind, true))) {
@@ -128,4 +141,6 @@ export function drawDarklingBodies({ c, px }: Brush, enemies: readonly Enemy[], 
     c.rect(x * px - d / 2, y * px - d / 2, d, d); any = true;
   }
   if (any) c.fill();
+  if (sheen) drawBlobSheen(c, px);
+  bodyPixels?.(0);
 }
