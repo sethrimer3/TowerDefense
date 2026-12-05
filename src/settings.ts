@@ -45,6 +45,9 @@ export const SETTINGS = {
    * instead of one sand colour shaped only by light and shadow. */
   /** Portal contours (the Major Darkling's burning outline) drawn as pixel
    * art, half an art pixel a pixel, rather than smooth. */
+  /** Darklings drawn as creeping blobs of dark slime instead of squares
+   * (`blob-darklings.ts`). Presentation only. */
+  blobDarklings: { kind: "toggle", default: false, page: { id: "blob-darklings", label: "Blob darklings" } },
   pixelPortals: { kind: "toggle", default: false, page: { id: "pixel-portals", label: "Pixel art perlin noise outlines" } },
   hdSand: { kind: "toggle", default: false, page: { id: "hd-sand", label: "HD Sand" } },
   /** The most device pixels a CSS pixel the battle board draws at (0: the

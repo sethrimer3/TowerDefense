@@ -112,21 +112,21 @@ test('explicit Dark One types contribute, other enemies, dead bodies, multipart 
 
 test('authored waves 2–10 have exact requested counts and fresh independent queues', () => {
   const expected = [
-    { wave: 2, miniDarkling: 45, darkling: 15, largeDarkling: 0, majorDarkling: 0, budget: 75 },
-    { wave: 3, miniDarkling: 0, darkling: 50, largeDarkling: 0, majorDarkling: 0, budget: 100 },
-    { wave: 4, miniDarkling: 0, darkling: 80, largeDarkling: 5, majorDarkling: 0, budget: 180 },
-    { wave: 5, miniDarkling: 0, darkling: 0, largeDarkling: 30, majorDarkling: 0, budget: 120 },
-    { wave: 6, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 5, budget: 40 },
-    { wave: 7, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 10, budget: 80 },
-    { wave: 8, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 20, budget: 160 },
-    { wave: 9, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 30, budget: 240 },
-    { wave: 10, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 50, budget: 400 },
+    { wave: 2, miniDarkling: 45, darkling: 15, largeDarkling: 0, majorDarkling: 0, blightSpider: 0, budget: 75 },
+    { wave: 3, miniDarkling: 0, darkling: 50, largeDarkling: 0, majorDarkling: 0, blightSpider: 1, budget: 116 },
+    { wave: 4, miniDarkling: 0, darkling: 80, largeDarkling: 5, majorDarkling: 0, blightSpider: 0, budget: 180 },
+    { wave: 5, miniDarkling: 0, darkling: 0, largeDarkling: 30, majorDarkling: 0, blightSpider: 1, budget: 136 },
+    { wave: 6, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 5, blightSpider: 0, budget: 40 },
+    { wave: 7, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 10, blightSpider: 2, budget: 112 },
+    { wave: 8, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 20, blightSpider: 0, budget: 160 },
+    { wave: 9, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 30, blightSpider: 2, budget: 272 },
+    { wave: 10, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 50, blightSpider: 0, budget: 400 },
   ];
   for (const row of expected) {
     const queue = buildWave(row.wave, () => { throw Error('authored waves must not roll'); });
-    for (const kind of ['miniDarkling', 'darkling', 'largeDarkling', 'majorDarkling'] as const)
+    for (const kind of ['miniDarkling', 'darkling', 'largeDarkling', 'majorDarkling', 'blightSpider'] as const)
       assert.equal(queue.filter(k => k === kind).length, row[kind], `wave ${row.wave}: ${kind}`);
-    assert.equal(queue.length, row.miniDarkling + row.darkling + row.largeDarkling + row.majorDarkling);
+    assert.equal(queue.length, row.miniDarkling + row.darkling + row.largeDarkling + row.majorDarkling + row.blightSpider);
     assert.equal(waveDifficulty(row.wave), row.budget);
     queue.pop();
     assert.equal(buildWave(row.wave, () => 0).length, queue.length + 1, 'caller cannot mutate authored roster');
@@ -139,7 +139,8 @@ test('authored waves 2–10 have exact requested counts and fresh independent qu
 
 test('complete waves include every generation of offspring without ending early or splitting twice', () => {
   const expected = [
-    [2, 0, 0, 15, 75], [3, 0, 0, 50, 100], [4, 0, 5, 90, 180], [5, 0, 30, 60, 120], [6, 5, 15, 30, 60],
+    // A wave-3 or wave-5 Blight Spider adds six Darklings and their twelve Minis.
+    [2, 0, 0, 15, 75], [3, 0, 0, 56, 112], [4, 0, 5, 90, 180], [5, 0, 30, 66, 132], [6, 5, 15, 30, 60],
   ];
   for (const [wave, major, large, dark, mini] of expected) {
     const sim = fixture(), queue = buildWave(wave, () => 0);
@@ -156,7 +157,9 @@ test('complete waves include every generation of offspring without ending early 
     assert.equal(sim.slain.largeDarkling, large);
     assert.equal(sim.slain.darkling, dark);
     assert.equal(sim.slain.miniDarkling, mini);
-    assert.equal((sim as any).waveSpawned, major + large + dark + mini);
+    const spiders = queue.filter(k => k === 'blightSpider').length;
+    assert.equal(sim.slain.blightSpider, spiders);
+    assert.equal((sim as any).waveSpawned, major + large + dark + mini + spiders);
     sim.step(1 / 30);
     assert.equal(sim.enemies.length, 0, 'no repeated split after cleanup');
   }

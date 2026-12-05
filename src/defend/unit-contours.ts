@@ -26,7 +26,12 @@ export class UnitContours {
   private penBounds: Bounds | null = null;
   private penUnbounded = false;
   private rectOnly = true;
+  /** Rectangles of a rect-only pen, as x, y, w, h and the `bodyPixels` each was queued with. */
   private penRects: number[] = [];
+  /** Art pixels across the body the next pixel rectangles belong to, or 0
+   * to size each rectangle's rim by its own sides. A Blob Darkling is drawn
+   * as rows of rectangles, each rimmed as the whole blob (`blob-darklings.ts`). */
+  bodyPixels = 0;
   private radius = 0;
   private pixelMode = false;
   private inner: HTMLCanvasElement | null = null;
@@ -50,7 +55,7 @@ export class UnitContours {
   begin(c: Ctx, width: number) {
     this.screenWidth = c.canvas.width; this.screenHeight = c.canvas.height;
     this.matrix = c.getTransform(); this.scale = Math.hypot(this.matrix.a, this.matrix.b);
-    this.innerChannel = null; this.pixelMode = false; this.radius = width * this.scale; this.ink = undefined; this.pen = new Path2D(); this.penBounds = null; this.penUnbounded = false; this.penRects.length = 0; this.rectOnly = true;
+    this.innerChannel = null; this.pixelMode = false; this.radius = width * this.scale; this.ink = undefined; this.pen = new Path2D(); this.penBounds = null; this.penUnbounded = false; this.penRects.length = 0; this.rectOnly = true; this.bodyPixels = 0;
     for (const [ink, channel] of this.channels) {
       channel.pixels = [new Path2D(), new Path2D(), new Path2D()]; channel.pixelRows.clear(); channel.pixelBounds = null; channel.radius = this.radiusOf(ink); channel.ortho = orthogonal(inkPart(ink)); channel.unbounded = false; channel.path = new Path2D(); channel.rectangles = new Path2D(); channel.expanded = new Path2D(); channel.strokes.clear(); channel.faded = false; channel.mergePixels = false; channel.bounds = null;
       if (channel.cells?.any) { channel.cells.on.fill(0); channel.cells.any = false; }
@@ -78,7 +83,7 @@ export class UnitContours {
     const artPixel = this.radius / UNIT_CONTOUR_ART_PIXELS;
     // 1/2/3+ art-pixel bodies get 0.5/0.75/1 art-pixel rims. Keep one
     // faction union, with fractional coverage at every camera scale.
-    return Math.min(channel.radius, (Math.min(w, h) + artPixel) / 4);
+    return Math.min(channel.radius, ((this.bodyPixels ? this.bodyPixels * artPixel : Math.min(w, h)) + artPixel) / 4);
   }
   faded() { const channel = this.channel(); if (channel) channel.faded = true; }
   /** Conservative screen bounds, including rotations/reflections and stroke
@@ -168,7 +173,7 @@ export class UnitContours {
     if (name === 'beginPath') { this.pen = new Path2D(); this.penRects.length = 0; this.rectOnly = true; this.penBounds = null; this.penUnbounded = false; }
     else {
       (this.pen as unknown as Record<string, (...args: unknown[]) => void>)[name](...args);
-      if (name === 'rect' && this.rectOnly) this.penRects.push(...args as number[]);
+      if (name === 'rect' && this.rectOnly) { const a = args as number[]; this.penRects.push(a[0], a[1], a[2], a[3], this.bodyPixels); }
       else this.rectOnly = false;
       const a = args as number[];
       const point = (x: number, y: number) => {
@@ -187,7 +192,9 @@ export class UnitContours {
   }
   fill(path?: Path2D) {
     if (!path && this.rectOnly && this.penRects.length) {
-      for (let i = 0; i < this.penRects.length; i += 4) this.rect(this.penRects[i], this.penRects[i + 1], this.penRects[i + 2], this.penRects[i + 3]);
+      const body = this.bodyPixels;
+      for (let i = 0; i < this.penRects.length; i += 5) { this.bodyPixels = this.penRects[i + 4]; this.rect(this.penRects[i], this.penRects[i + 1], this.penRects[i + 2], this.penRects[i + 3]); }
+      this.bodyPixels = body;
     } else { const channel = this.channel(); if (channel) {
       channel.path.addPath(path ?? this.pen, this.matrix);
       if (path || this.penUnbounded) channel.unbounded = true;

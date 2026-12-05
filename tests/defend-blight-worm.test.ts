@@ -14,7 +14,7 @@ import { nearest } from "../src/defend/pathing.ts";
 import { damageModifier } from "../src/defend/enemy-abilities.ts";
 import { healthbarEnemies } from "../src/defend/healthbars.ts";
 import { buildingContactPoint } from "../src/defend/contact.ts";
-import { buildWave, slots, waveCap, waveDifficulty, DARKLING_WAVES } from "../src/defend/waves.ts";
+import { buildWave, slots, waveCap, waveDifficulty, DARKLING_WAVES, SPIDER_WAVES } from "../src/defend/waves.ts";
 import { basicName, basicUnitPieces } from "../src/defend/basic-unit-art.ts";
 import { chillByMage } from "../src/defend/mage-attunements.ts";
 import { wormBodyVisible, drawWormShadow, WORM_BURROW_ART } from "../src/defend/blight-worm-art.ts";
@@ -148,11 +148,11 @@ test("waves 11–19 interleave Darkling hordes and late flying escorts with incr
       const bands = Math.min(4, count);
       for (let i = 0; i < bands; i++) assert.ok(q.slice(Math.floor(q.length * i / bands), Math.floor(q.length * (i + 1) / bands)).includes(kind));
     }
-    assert.ok(q.every(k => ENEMIES[k].faction === "darkOne" && (k.endsWith("Darkling") || k === "darkling" || k === "blightDart" || k === "blightPrism")));
+    assert.ok(q.every(k => ENEMIES[k].faction === "darkOne" && (k.endsWith("Darkling") || k === "darkling" || k === "blightDart" || k === "blightPrism" || k === "blightSpider")));
     assert.equal(q.filter(k => k === "blightDart").length, n >= 15 ? n - 12 : 0);
     assert.equal(q.filter(k => k === "blightPrism").length, n === 19 ? 1 : 0);
     const reserved = q.reduce((s, k) => s + slots(ENEMIES[k]), 0), nextHP = q.reduce((s, k) => s + treeHP(k), 0);
-    assert.equal(reserved, bodies[n - 11]); assert.ok(reserved <= waveCap(n)); assert.ok(nextHP > hp); hp = nextHP;
+    assert.equal(reserved, bodies[n - 11] + (SPIDER_WAVES[n] ?? 0) * slots(ENEMIES.blightSpider)); assert.ok(reserved <= waveCap(n)); assert.ok(nextHP > hp); hp = nextHP;
     assert.equal(waveDifficulty(n), q.reduce((s, k) => s + ENEMIES[k].cost, 0));
   }
   assert.equal(all.size, 7);

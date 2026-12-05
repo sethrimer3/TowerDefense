@@ -57,21 +57,27 @@ export const WORM_WAVES: Readonly<Record<number, readonly (readonly [EnemyKind, 
 /** Crystal Caves' Blight Slimes: few at first, since only blasts hurt them much. */
 export const SLIME_WAVES: Readonly<Record<number, number>> = { 41: 4, 43: 6, 45: 8, 47: 10, 49: 12 };
 
+/** Blight Spiders now and then among the opening hordes: a few on the odd
+ * waves from 3 to 19, released evenly through the wave. */
+export const SPIDER_WAVES: Readonly<Record<number, number>> = { 3: 1, 5: 1, 7: 2, 9: 2, 11: 3, 13: 3, 15: 4, 17: 4, 19: 2 };
+const spiders = (wave: number, roster: readonly (readonly [EnemyKind, number])[]): EnemyKind[] =>
+  mix(SPIDER_WAVES[wave] ? [...roster, ["blightSpider", SPIDER_WAVES[wave]]] : roster);
+
 const PLACEHOLDER_WAVE: readonly EnemyKind[] = ["significantDarkling"];
 
 /** Absolute waves only; later area cycles and Ambush keep their legacy rosters. */
 const AUTHORED_WAVES: Readonly<Partial<Record<number, readonly EnemyKind[]>>> = {
   1: groups(5, "darkling", "miniDarkling", 6),
   2: groups(15, "darkling", "miniDarkling", 3),
-  3: Array<EnemyKind>(50).fill("darkling"),
+  3: spiders(3, [["darkling", 50]]),
   4: groups(5, "largeDarkling", "darkling", 16),
-  5: Array<EnemyKind>(30).fill("largeDarkling"),
+  5: spiders(5, [["largeDarkling", 30]]),
   6: Array<EnemyKind>(5).fill("majorDarkling"),
-  7: Array<EnemyKind>(10).fill("majorDarkling"),
+  7: spiders(7, [["majorDarkling", 10]]),
   8: Array<EnemyKind>(20).fill("majorDarkling"),
-  9: Array<EnemyKind>(30).fill("majorDarkling"),
+  9: spiders(9, [["majorDarkling", 30]]),
   10: Array<EnemyKind>(50).fill("majorDarkling"),
-  ...Object.fromEntries(Object.entries(DARKLING_WAVES).map(([wave, roster]) => [wave, mix(roster)])),
+  ...Object.fromEntries(Object.entries(DARKLING_WAVES).map(([wave, roster]) => [wave, spiders(+wave, roster)])),
   20: ["blightWorm"],
   ...Object.fromEntries(Object.entries(WORM_WAVES).map(([wave, roster]) => [wave, mix(roster)])),
   40: ["blightWorm", "blightWorm", "blightWorm"],
