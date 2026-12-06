@@ -6,6 +6,8 @@
 type Ctx = CanvasRenderingContext2D;
 
 const TILE = 96;
+/** The noise tile's side in pixels. */
+export const PORTAL_TILE = TILE;
 
 function hash2(ix: number, iy: number): number {
   let h = (ix * 374761393 + iy * 668265263) | 0;

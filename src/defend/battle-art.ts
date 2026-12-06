@@ -197,7 +197,7 @@ export function drawUnits(b: Brush, sim: DefendSim, torches: Burning | null, hea
         const m = b.c.getTransform();
         field.begin(b.c.canvas.width, b.c.canvas.height, m.a * b.px / ART, m.e, m.f, orthogonal("blight"));
         splatLiquid(field, { a: m.a, e: m.e, d: m.d, f: m.f, px: b.px }, sim, sim.enemies.filter(e => !e.raidProxy && wormBodyVisible(e)), sim.time, !!simple.reduceMotion);
-        field.draw(b.c);
+        field.draw(b.c, simple.reduceMotion ? 0 : performance.now() / 1000, globalThis.devicePixelRatio || 1);
       }
       const groups = new Map<string | undefined, Enemy[]>();
       for (const enemy of sim.enemies) if (!enemy.raidProxy && wormBodyVisible(enemy)) { const ink = sides!.ink(enemy.id); const group = groups.get(ink); if (group) group.push(enemy); else groups.set(ink, [enemy]); }
