@@ -1141,11 +1141,16 @@ export type EnemyDef = {
   /** Rendered edge length, in cells. */
   size: number;
   color: string;
-  /** 0–1: how easily nearby houses lure it off the road to smash them. */
+  /** 0–1: how easily nearby houses lure it off the road to smash them,
+   * while it walks for the keep (`smartEnemy`; the rest already go for the
+   * nearest building). */
   distraction: number;
   flying: boolean;
   /** Boss appearance; spawning is determined solely by difficulty cost. */
   boss?: boolean;
+  /** A cunning leader that marches straight for the keep instead of
+   * wrecking the nearest buildings like the rest (`smartEnemy`). */
+  smart?: boolean;
   /** Only ever hatched from another enemy's death, never in a wave's mix. */
   hatched?: boolean;
   /** On death it splits into `count` of `into`, spread around where it fell. */
@@ -1169,6 +1174,14 @@ export type EnemyDef = {
    * the keep in a pool of its own water. Small boats' water is decorative. */
   boat?: BoatDef;
 };
+
+/** Enemies that go straight for the keep rather than the nearest building:
+ * bosses, leaders marked `smart`, and the walking fortresses. (Fliers,
+ * boats, siege engines, Blight worms and Dark Blades steer by their own
+ * rules.) */
+export function smartEnemy(def: EnemyDef) {
+  return !!(def.smart || def.boss || def.fortress || def.blightFortress);
+}
 
 /** A magic boat's water: its radius in cells around the hull, and what it
  * sinks besides houses and structures: wall stones (`walls`) and the keep
@@ -1238,13 +1251,13 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   prismRay: { kind: "prismRay", name: "Prism Ray", hp: 140, speed: 1.8, damage: 12, cooldown: 1.1, size: .8, color: "#bda4ed", distraction: 0, flying: true, shield: { radius: 1, hp: 100 }, cost: 200, description: "A hovering crystal ray with a small ranged shield. Focus anti-air fire until its prism shatters." },
   starWisp: { kind: "starWisp", name: "Star Wisp", hp: 100, speed: 2.8, damage: 10, cooldown: .8, size: .5, color: "#eddb97", distraction: 0, flying: true, cost: 150, description: "A fast flying star spirit. Defend the keep with anti-air coverage as well as walls." },
   cometHound: { kind: "cometHound", name: "Comet Hound", hp: 350, speed: 3.3, damage: 22, cooldown: 1, size: .85, color: "#87b6dd", distraction: 0, flying: false, cost: 500, description: "A swift celestial hunter with a heavy bite. Layer troops and slowing attacks to stop its rush." },
-  astralWarden: { kind: "astralWarden", name: "Astral Warden", hp: 1800, speed: .65, damage: 50, cooldown: 1.6, size: 1.1, color: "#758cbf", distraction: 0, flying: false, shield: { radius: 3, hp: 3000 }, cost: 5000, description: "A slow star-armored guardian protecting its escort. Send melee troops through the shield or concentrate ranged fire on it." },
+  astralWarden: { kind: "astralWarden", smart: true, name: "Astral Warden", hp: 1800, speed: .65, damage: 50, cooldown: 1.6, size: 1.1, color: "#758cbf", distraction: 0, flying: false, shield: { radius: 3, hp: 3000 }, cost: 5000, description: "A slow star-armored guardian protecting its escort. Send melee troops through the shield or concentrate ranged fire on it." },
   iceGolem: { kind: "iceGolem", name: "Ice Golem", hp: 240, speed: .65, damage: 16, cooldown: 1.5, size: .9, color: "#a4def1", distraction: 0, flying: false, cost: 80 },
   iceCube: { kind: "iceCube", name: "Sliding Ice Cube", hp: 45, speed: 3.6, damage: 8, cooldown: .9, size: .65, color: "#7fcae5", distraction: 0, flying: false, cost: 10 },
   roach: { kind: "roach", name: "Roach", hp: 10, speed: 2.6, damage: 2, cooldown: 0.6, size: 0.34, color: "#b0643a", distraction: 0.15, flying: false, cost: 1 },
   orc: { kind: "orc", name: "Orc", hp: 34, speed: 1.6, damage: 6, cooldown: 0.9, size: 0.46, color: "#6fa04a", distraction: 0.6, flying: false, cost: 4 },
   ogre: { kind: "ogre", name: "Ogre", hp: 120, speed: 1.0, damage: 18, cooldown: 1.4, size: 0.62, color: "#a08a6a", distraction: 0.35, flying: false, cost: 8 },
-  warlord: { kind: "warlord", name: "Warlord", hp: 700, speed: 0.85, damage: 40, cooldown: 1.6, size: 1.05, color: "#b3372f", distraction: 0.1, flying: false, boss: true, cost: 100 },
+  warlord: { kind: "warlord", smart: true, name: "Warlord", hp: 700, speed: 0.85, damage: 40, cooldown: 1.6, size: 1.05, color: "#b3372f", distraction: 0.1, flying: false, boss: true, cost: 100 },
   mother: { kind: "mother", faction: "darkOne", name: "Mother", hp: 70, speed: 1.15, damage: 8, cooldown: 1.1, size: 0.58, color: "#141218", distraction: 0.3, flying: false, splits: { into: "broodling", count: 3 }, cost: 10 },
   broodling: { kind: "broodling", faction: "darkOne", name: "Broodling", hp: 12, speed: 2.3, damage: 3, cooldown: 0.7, size: 0.3, color: "#1d1a22", distraction: 0.2, flying: false, hatched: true, cost: 1 },
   bat: { kind: "bat", name: "Bat", hp: 14, speed: 3.2, damage: 3, cooldown: 0.7, size: 0.3, color: "#8a5bb8", distraction: 0, flying: true, cost: 2 },
@@ -1253,7 +1266,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   shieldBearer: { kind: "shieldBearer", name: "Shield Generator", hp: 800, speed: 0.7, damage: 16, cooldown: 1.5, size: 5 / 8, bodyPixels: 5, color: "#438dcc", distraction: 0, flying: false, shield: { radius: 4, hp: 3000 }, cost: 10000 },
   aegis: { kind: "aegis", name: "Invincible Shield Generator", hp: 6000, speed: 0.55, damage: 40, cooldown: 1.8, size: 9 / 8, bodyPixels: 9, color: "#a383ef", distraction: 0, flying: false, shield: { radius: 8, hp: Infinity }, cost: 1000000 },
 
-  darkKnight: { kind: "darkKnight", faction: "darkOne", name: "Dark Knight", hp: 450, speed: 1, damage: 35, cooldown: 1.5, size: 0.55, color: "#29243b", distraction: 0, flying: false, unyielding: true, cost: 500 },
+  darkKnight: { kind: "darkKnight", smart: true, faction: "darkOne", name: "Dark Knight", hp: 450, speed: 1, damage: 35, cooldown: 1.5, size: 0.55, color: "#29243b", distraction: 0, flying: false, unyielding: true, cost: 500 },
   bombOrc: { kind: "bombOrc", name: "Kamikaze Orc", hp: 45, speed: 2, damage: 100, cooldown: 1, size: 0.46, color: "#74a04c", distraction: 0, flying: false, cost: 120 },
   bombBird: { kind: "bombBird", name: "Kamikaze Bird", hp: 25, speed: 3.5, damage: 150, cooldown: 1, size: 0.3, color: "#c47a3e", distraction: 0, flying: true, cost: 350 },
   voidSparrow: { kind: "voidSparrow", faction: "darkOne", name: "Void Sparrow", hp: 12000, speed: 1.2, damage: 300, cooldown: 15, size: 0.45, color: "#33214f", distraction: 0, flying: true, cost: 5000000 },
@@ -1267,9 +1280,9 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
 
   siegeBeetle: { kind: "siegeBeetle", name: "Siege Beetle", hp: 600, speed: 0.8, damage: 25, cooldown: 1, size: 0.7, color: "#827c48", distraction: 0, flying: false,  cost: 400 },
   burrowingMole: { kind: "burrowingMole", name: "Burrowing Mole", hp: 100, speed: 1.5, damage: 10, cooldown: 1, size: 0.4, color: "#9c7653", distraction: 0, flying: false,  cost: 200 },
-  necromancer: { kind: "necromancer", faction: "darkOne", name: "Necromancer", hp: 160, speed: 1, damage: 8, cooldown: 1, size: 0.45, color: "#5b447f", distraction: 0, flying: false, summonSlots: 5, cost: 800 },
+  necromancer: { kind: "necromancer", smart: true, faction: "darkOne", name: "Necromancer", hp: 160, speed: 1, damage: 8, cooldown: 1, size: 0.45, color: "#5b447f", distraction: 0, flying: false, summonSlots: 5, cost: 800 },
   skeleton: { kind: "skeleton", faction: "darkOne", name: "Raised Skeleton", hp: 20, speed: 1.5, damage: 4, cooldown: 1, size: 0.3, color: "#d7ccb2", distraction: 0, flying: false, hatched: true, cost: 1 },
-  bannerCaptain: { kind: "bannerCaptain", name: "Banner Captain", hp: 250, speed: 1.2, damage: 15, cooldown: 1, size: 0.5, color: "#984047", distraction: 0, flying: false,  cost: 700 },
+  bannerCaptain: { kind: "bannerCaptain", smart: true, name: "Banner Captain", hp: 250, speed: 1.2, damage: 15, cooldown: 1, size: 0.5, color: "#984047", distraction: 0, flying: false,  cost: 700 },
   mirrorKnight: { kind: "mirrorKnight", name: "Mirror Knight", hp: 350, speed: 1.1, damage: 20, cooldown: 1, size: 0.55, color: "#9ba8bf", distraction: 0, flying: false,  cost: 600 },
   leechSwarm: { kind: "leechSwarm", name: "Leech Swarm", hp: 90, speed: 2.2, damage: 12, cooldown: 1, size: 0.4, color: "#80456b", distraction: 0, flying: false,  cost: 150 },
   ashPhoenix: { kind: "ashPhoenix", name: "Ash Phoenix", hp: 300, speed: 2, damage: 22, cooldown: 1, size: 0.5, color: "#d97532", distraction: 0, flying: true, summonSlots: 3, cost: 1200 },

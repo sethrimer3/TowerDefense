@@ -11,13 +11,15 @@ import { stepSiege } from "./siege.ts";
 import { stepBoat, meltIceCone } from "./boats.ts";
 import { baitBitten, baitStanding, lureOf } from "./bait.ts";
 /** How a DEFEND enemy spends one step. In order: fight any defender in
- * reach; bats fly straight at the keep; a house that caught its eye is
- * wrecked; otherwise it walks the flow field downhill toward the keep,
- * smashing any building that lies across the cheapest way, and now and then
- * a house beside the street lures it off the road. While monster bait
- * stands, the nearest stack takes the keep's place and no house lures. */
+ * reach; bats fly straight at the keep; otherwise it walks a flow field
+ * downhill, smashing any building that lies across the cheapest way. An
+ * ordinary enemy's field leads to the nearest standing building, so a wave
+ * wrecks the city from the outside in; a smart one (`smartEnemy`) walks
+ * straight for the keep, and now and then a house beside the street lures
+ * it off the road. While monster bait stands, the nearest stack takes
+ * every enemy's goal and no house lures. */
 import { dist } from "../exact.ts";
-import { ENEMIES, type EnemyDef } from "./catalog.ts";
+import { ENEMIES, smartEnemy, type EnemyDef } from "./catalog.ts";
 import { CELLS_H, CELLS_W, cellIndex, sideCells } from "./grid.ts";
 import { cellCenter, center, clampCell, downhill, nearestPoint, openSteps, rectDist } from "./pathing.ts";
 import { forkPick } from "./trails.ts";
@@ -151,7 +153,9 @@ function march(t: Turn) {
   if (insideFence(t)) return;
   const cx = clampCell(e.x, CELLS_W),
     cy = clampCell(e.y, CELLS_H);
-  let field: Float64Array = sim.field;
+  // Ordinary enemies go for the nearest building; Ambush and Siege
+  // (scenarios) leave the near field empty and keep the keep's.
+  let field: Float64Array = sim.scenario || smartEnemy(def) ? sim.field : sim.nearField;
   if (sim.baits.length && baitStanding(sim)) {
     const bait = lureOf(sim, e.x, e.y);
     if (rectDist(bait.rect, e.x, e.y) <= reach) return contactBuilding(t, bait.id);
@@ -165,7 +169,7 @@ function march(t: Turn) {
       if (sim.moveToward(e, { x: p.x + e.jx * 3, y: p.y + e.jy * 3 }, { speed: enemySpeed(sim, e) * chilled(e), dt })) return;
     }
   }
-  if (field === sim.field && rectDist(sim.keep.rect, e.x, e.y) <= reach) return contactBuilding(t, sim.keepId);
+  if (field !== sim.baitField && rectDist(sim.keep.rect, e.x, e.y) <= reach) return contactBuilding(t, sim.keepId);
   let best = downhill(field, sim.foeSolid, cx, cy);
   if (best < 0) return;
   // At a fork in a worn trail, either near-equal branch, by the enemy's own coin.
@@ -173,7 +177,18 @@ function march(t: Turn) {
   const c = cellCenter(best);
   if (sim.foeSolid[best]) return smashThrough(t, best);
   if (field === sim.field) rollForDistraction(t, cx, cy);
-  sim.moveToward(e, { x: c.x + laneX(sim, e), y: c.y + laneY(sim, e) }, { speed: enemySpeed(sim, e) * chilled(e), dt });
+  if (!sim.moveToward(e, { x: c.x + laneX(sim, e), y: c.y + laneY(sim, e) }, { speed: enemySpeed(sim, e) * chilled(e), dt }) && field === sim.nearField) breakFree(t);
+}
+
+/** An enemy left pressed into a wall it was battering, when the field turns
+ * away from it toward another building, can't step clear of the stone it
+ * overlaps: it smashes that stone instead of standing there for good. */
+function breakFree(t: Turn) {
+  const { sim, e } = t, r = .18;
+  for (const [x, y] of [[e.x - r, e.y - r], [e.x + r, e.y - r], [e.x - r, e.y + r], [e.x + r, e.y + r]]) {
+    const cell = cellIndex(clampCell(x, CELLS_W), clampCell(y, CELLS_H));
+    if (sim.foeSolid[cell] && sim.map.owner[cell] >= 0) return contactBuilding(t, sim.map.owner[cell]);
+  }
 }
 
 /** The cell a walker on a worn trail heads for next. Each cell's fork coin
