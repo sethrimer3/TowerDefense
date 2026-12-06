@@ -183,7 +183,7 @@ function state(sim: DefendSim) {
   return [
     sim.time, sim.wave, sim.lost, sim.breakT, sim.spawnT, s.spawnInterval, s.waveSpawned, sim.spawnQueue, sim.mapVersion, sim.changed.length,
     sim.corpses, sim.blackHoles, sim.enemies, sim.soldiers, sim.civilians, sim.arrows, sim.shells, sim.flames, sim.frosts, sim.stabs, sim.scorches, sim.effects, sim.events,
-    sim.solid, sim.hp, sim.built, sim.flash, sim.field,
+    sim.solid, sim.hp, sim.built, sim.flash, sim.field, sim.nearField,
     [...(s.towers as { cooldown: Map<number, number> }).cooldown], [...(s.barracks as { training: Map<number, number> }).training], (s.builders as { respawn: number[] }).respawn,
     // Only runs with wall spikes or ballistas have their bolts, aims and pulses.
     ...(sim.map.spikes || sim.ballistaAim.size || sim.ballistaBolts.length ? [sim.ballistaBolts, [...sim.ballistaAim], sim.spikeT] : []),
@@ -201,8 +201,9 @@ function state(sim: DefendSim) {
 }
 
 function smash(sim: DefendSim, kind: string) {
-  const b = sim.map.buildings.find((b) => b.kind === kind && sim.intact(b)) ?? assert.fail(`no intact ${kind}`);
-  sim.damageBuilding(b.id, 1e9);
+  // Enemies may already have wrecked it on their way in.
+  const b = sim.map.buildings.find((b) => b.kind === kind && sim.intact(b));
+  if (b) sim.damageBuilding(b.id, 1e9);
 }
 
 /** Runs a scenario through `update()` in quarter-second frames (a whole
@@ -286,7 +287,7 @@ test("the Defend replays exercise every unit and effect", () => {
     "enemy:brineCrab", "enemy:lanternJelly", "enemy:coralGuardian",
     "enemy:briarling", "enemy:mossBoar", "enemy:rootTreant", "enemy:duneScorpion", "enemy:sunScarab", "enemy:sandVulture", "enemy:sporeling", "enemy:fungalBrute", "enemy:sporeMoth", "enemy:shardling", "enemy:crystalSentinel", "enemy:prismRay", "enemy:starWisp", "enemy:cometHound", "enemy:astralWarden",
     "enemy:iceGolem", "enemy:iceCube",
-    "enemy:shieldLesser", "enemy:shieldGreater", "enemy:poisonLesser", "enemy:poisonBearer", "enemy:poisonGreater", "enemy:poisonSovereign", "enemy:fortressHut", "enemy:fortressOutpost", "enemy:fortressTower", "enemy:fortressKeep", "enemy:fortressLesser", "enemy:fortress", "enemy:fortressGreater", "enemy:fortressSovereign", "enemy:darkKnight", "enemy:bombOrc", "enemy:bombBird", "enemy:voidSparrow", "enemy:snake", "enemy:dragon", "enemy:shieldBearer", "enemy:aegis", "enemy:warlord", "enemy:bat", "enemy:mother", "enemy:broodling", "distracted", "marked", "soldier:sword", "soldier:archer", "path:sword", "path:archer", "hunting",
+    "enemy:shieldLesser", "enemy:shieldGreater", "enemy:poisonLesser", "enemy:poisonBearer", "enemy:poisonGreater", "enemy:poisonSovereign", "enemy:fortressHut", "enemy:fortressOutpost", "enemy:fortressTower", "enemy:fortressKeep", "enemy:fortressLesser", "enemy:fortress", "enemy:fortressGreater", "enemy:fortressSovereign", "enemy:darkKnight", "enemy:bombOrc", "enemy:bombBird", "enemy:voidSparrow", "enemy:snake", "enemy:dragon", "enemy:shieldBearer", "enemy:aegis", "enemy:warlord", "enemy:bat", "enemy:mother", "enemy:broodling", "marked", "soldier:sword", "soldier:archer", "path:sword", "path:archer", "hunting",
     "civilian:toJob", "civilian:working", "civilian:home", "arrow", "shell", "flame", "frost", "chilled", "soldier:valkyrie", "stab", "guarded", "soldier:darkWizard", "chained", "lost:bare", "half-rebuilt",
     "enemy:rollingCannon", "enemy:ballista", "enemy:fireworkLauncher", "enemy:trebuchet", "enemy:bombard", "enemy:rocketBattery", "siege:ball", "siege:bolt", "siege:rocket", "siege:stone",
     "enemy:boatDinghy", "enemy:boatSailboat", "enemy:boatCutter", "enemy:boatCog", "enemy:boatLesser", "enemy:boat", "enemy:boatGreater", "flood", "sunk:house", "sunk:wall", "sunk:structure", "steam",

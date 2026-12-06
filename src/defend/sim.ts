@@ -456,6 +456,11 @@ export class DefendSim {
   /** Built cells per building; == cells.length when intact. */
   readonly built: Int32Array;
   readonly field = new Float64Array(CELL_COUNT);
+  /** The flow field toward the nearest standing building that isn't wall,
+   * gate or fence (`raidable`), which ordinary enemies on foot walk, so a
+   * wave wrecks its way inward instead of making a straight line for the
+   * keep. Filled only in Defend's own battles (no scenario). */
+  readonly nearField = new Float64Array(CELL_COUNT);
   /** The monster bait on the board, and the flow field toward the nearest
    * standing stack (empty when there is none on the board). */
   readonly baits: Building[];
@@ -1216,6 +1221,17 @@ export class DefendSim {
     this.fieldT = 0.25;
     fillFlowField(this.field, this.keep.cells, this.terrain);
     if (this.baits.length) fillFlowField(this.baitField, this.baits.filter((b) => this.intact(b)).flatMap((b) => b.cells), this.terrain);
+    if (!this.scenario) fillFlowField(this.nearField, this.raidTargets(), this.terrain);
+  }
+
+  /** Every cell of every building an ordinary enemy goes for: standing,
+   * within reach, and not a wall stone, gate or fence, which it only breaks
+   * when they are the cheapest way to something else. The keep is one. */
+  private raidTargets(): number[] {
+    const out: number[] = [];
+    for (const b of this.map.buildings)
+      if (b.kind !== "wall" && b.kind !== "gate" && !b.fence && this.intact(b) && !this.aloft(b.id)) out.push(...b.cells);
+    return out;
   }
 
   /** The field enemies on foot walk: toward the nearest standing bait while

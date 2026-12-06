@@ -84,6 +84,9 @@ _Avoid_: path, lane (an Ambush word)
 **Trailhead**:
 Where a worn trail enters at the board's top edge; ground enemies and Blight worms enter at one.
 
+**Smart enemy**:
+An enemy on foot that marches straight for the keep (bosses, leaders such as the Warlord, and the walking fortresses). Every other enemy on foot goes for the nearest standing building, so a wave wrecks the city from the outside in.
+
 **Fork**:
 A place where a worn trail splits. Each enemy takes either branch that is about as short as the other by its own coin, the same way every time, so a crowd spreads out.
 

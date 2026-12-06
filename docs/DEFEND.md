@@ -247,10 +247,16 @@ from its seed; `tests/defend-replay.test.ts` pins it.
 - Building is only possible before the run starts. Waves then roll without
   stopping (3 s breather after each) until the keep falls.
 - Enemies are tiny squares that move freely (not grid-locked). They follow a
-  flow field to the keep where streets are cheap and buildings/walls are
-  passable at a cost (they must be smashed first) — so they walk the streets
-  but break through when that's much shorter. Houses lure some enemies off
-  the road to wreck them (`distraction`); bats fly straight over everything.
+  flow field where streets are cheap and buildings/walls are passable at a
+  cost (they must be smashed first) — so they walk the streets but break
+  through when that's much shorter. Ordinary enemies on foot go for the
+  nearest standing building (wall stones, gates and fences don't count, they
+  are only broken to get through), so a wave wrecks the city from the outside
+  in. **Smart enemies** (bosses, the Warlord, Banner Captain, Dark Knight,
+  Necromancer, Astral Warden, and the walking fortresses) go straight for the
+  keep, and houses lure some of them off the road (`distraction`); fliers,
+  boats and siege engines keep their own rules, and bats fly straight over
+  everything to the keep.
 - **Mothers** (10 difficulty) are slow, black and violet-rimmed, with pale
   eyes and a swollen brood sac. When one dies she splits into three quick
   **broodlings** at the corners of a small triangle around where she fell
