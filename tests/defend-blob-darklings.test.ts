@@ -107,6 +107,8 @@ test("touching settled blobs pool into the heavier one, once per pass, within th
   const a = sim.spawnAuxiliary("darkling", 20, 10)!, b = sim.spawnAuxiliary("largeDarkling", 20.3, 10)!, far = sim.spawnAuxiliary("darkling", 26, 14)!;
   assert.equal(mergeBlobs(sim).size, 0, "too fresh to merge");
   sim.time += BLOB_SIM.settle;
+  // Surface tension: a lone pair holds out while their press builds.
+  assert.equal(mergeBlobs(sim).size, 0); assert.equal(mergeBlobs(sim).size, 0);
   const gone = mergeBlobs(sim);
   assert.deepEqual([...gone], [a]);
   assert.equal(b.hp, 48); assert.equal(b.maxHp, 48); assert.equal(b.kind, "largeDarkling");
@@ -114,11 +116,24 @@ test("touching settled blobs pool into the heavier one, once per pass, within th
   // Full blobs don't pool past the cap.
   const big = battle(), c = big.spawnAuxiliary("significantDarkling", 20, 10)!, d = big.spawnAuxiliary("significantDarkling", 20.6, 10)!, e = big.spawnAuxiliary("darkling", 19.6, 10)!;
   big.time += BLOB_SIM.settle;
-  mergeBlobs(big); big.time += BLOB_SIM.settle; mergeBlobs(big);
+  for (let i = 0; i < 4; i++) mergeBlobs(big);
+  big.time += BLOB_SIM.settle;
+  for (let i = 0; i < 4; i++) mergeBlobs(big);
   assert.equal(c.hp, 2 * BLOB_MASS.significantDarkling, "two Significants pool");
   assert.equal(e.hp, BLOB_MASS.darkling, "but nothing more joins past the cap");
   assert.ok(d);
   for (const x of [c, d, e]) assert.ok(x.hp <= BLOB_SIM.maxMass);
+});
+
+test("surface tension: a blob squeezed by a crowd merges sooner than a lone pair", () => {
+  const passes = (sim: ReturnType<typeof battle>) => { sim.time += BLOB_SIM.settle; let n = 1; while (!mergeBlobs(sim).size && n < 20) n++; return n; };
+  const pair = battle();
+  pair.spawnAuxiliary("darkling", 20, 10); pair.spawnAuxiliary("darkling", 20.25, 10);
+  const crowd = battle();
+  for (const [x, y] of [[20, 10], [20.25, 10], [19.75, 10], [20, 10.25], [20, 9.75]]) crowd.spawnAuxiliary("darkling", x, y);
+  const lone = passes(pair), squeezed = passes(crowd);
+  assert.equal(lone, 3);
+  assert.ok(squeezed < lone, `${squeezed} passes squeezed`);
 });
 
 test("the sweep removes absorbed blobs without a kill, and draws them flowing in", () => {
@@ -126,7 +141,7 @@ test("the sweep removes absorbed blobs without a kill, and draws them flowing in
   const a = sim.spawnAuxiliary("darkling", 20, 10)!, b = sim.spawnAuxiliary("darkling", 20.25, 10)!;
   a.freeze = b.freeze = 5; // held touching
   const before = mass(sim);
-  for (let i = 0; i < 90 && sim.enemies.length > 1; i++) sim.step(1 / 30);
+  for (let i = 0; i < 150 && sim.enemies.length > 1; i++) sim.step(1 / 30);
   assert.equal(sim.enemies.length, 1);
   assert.ok(Math.abs(mass(sim) - before) < 1e-9, "mass kept");
   assert.equal(Object.values(sim.slain).reduce((s, n) => s + n, 0), 0, "absorbed, not slain");
@@ -160,6 +175,7 @@ test("a big blast breaks a blob into equal pieces; a scratch doesn't", () => {
 // ── Liquid drawing (`blob-liquid.ts`) ──────────────────────────────────
 import { liquidMass, liquidRadius, splatLiquid } from "../src/defend/blob-liquid.ts";
 import { KERNEL_EDGE } from "../src/defend/blob-field.ts";
+import { CELLS_H, CELLS_W } from "../src/defend/grid.ts";
 
 test("liquid blobs: radius by the cube root of mass, three kernels each, droplets from splashes", () => {
   assert.ok(Math.abs((1 - KERNEL_EDGE ** 2) ** 2 - 0.5) < 1e-12, "a lone kernel crosses the threshold at its edge share");
@@ -176,14 +192,33 @@ test("liquid blobs: radius by the cube root of mass, three kernels each, droplet
   const near = kernels.filter(k => Math.hypot(k[0] - 120, k[1] - 120) < 40);
   assert.equal(near.length, 3, "body and two lobes; worms stay squares");
   const drops = kernels.length - 3;
-  assert.ok(drops >= 3 && drops <= 16, `${drops} droplets`);
+  assert.ok(drops >= 4 && drops <= 18, `${drops} droplets`);
 });
 
-test("a blow that takes a real share of a blob flings a splash", () => {
+test("every blow sprays a blob: back at a blade or shot, out from a blast; a burn's tick doesn't", () => {
   const sim = battle();
   const e = sim.spawnAuxiliary("majorDarkling", 20, 10)!;
-  sim.hurtEnemy(e, 2);
-  assert.equal(sim.effects.filter(fx => fx.blob).length, 0, "a scratch");
-  sim.hurtEnemy(e, 30);
-  assert.equal(sim.effects.filter(fx => fx.blob).length, 1);
+  sim.hurtEnemy(e, 0.5, false, "ranged", undefined, false, "fire");
+  assert.equal(sim.effects.filter(fx => fx.blob).length, 0, "a burn's tick");
+  sim.hurtEnemy(e, 2, true, "melee", { x: 22, y: 10 });
+  const cut = sim.effects.filter(fx => fx.blob);
+  assert.equal(cut.length, 1);
+  assert.ok(Math.abs(cut[0].heading!) < 1e-9, "back towards the sword");
+  sim.hurtEnemy(e, 5, true, "ranged", { x: 18, y: 10 }, false, "explosion");
+  const blast = sim.effects.filter(fx => fx.blob)[1];
+  assert.ok(Math.abs(blast.heading!) < 1e-9 && blast.spread! > cut[0].spread!, "out away from the blast, wider");
+});
+
+test("a blob held against a building spreads round it", () => {
+  const owner = new Int32Array(CELLS_W * CELLS_H).fill(-1);
+  for (const [cx, cy] of [[10, 10], [11, 10]]) owner[cy * CELLS_W + cx] = 0;
+  const map = { owner, buildings: [{ id: 0 }] };
+  const blob = { id: 8, kind: "darkling", x: 9.8, y: 10.5, hp: 40, maxHp: 40, blob: { t: 0 }, cd: 0, jx: 0, jy: 0, distract: -1, distractT: 0, rollT: 0, marked: false, flash: 0 } as Enemy;
+  const sim = { blobFlows: [], livingEnemy: () => undefined, effects: [], map, intact: () => true } as never;
+  const view = { a: 1, e: 0, d: 1, f: 0, px: 40 };
+  const count = (time: number) => { let n = 0; splatLiquid({ add: () => { n++; }, ripple: () => {} } as never, view, sim, [blob], time, false); return n; };
+  assert.equal(count(0), 3, "just touching");
+  let n = 0;
+  for (let t = 0.1; t <= 3; t += 0.1) n = count(t);
+  assert.ok(n > 8, `${n} kernels once spread`);
 });
