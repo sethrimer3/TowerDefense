@@ -137,7 +137,7 @@ test("surface tension: blobs brushing past stay apart, blobs running in at an an
   };
   assert.equal(pair(Math.SQRT1_2, Math.SQRT1_2), 1, "45° into it: at once");
   const brush = pair(0, 1);
-  assert.ok(brush >= 5, `brushing past: ${brush} passes, only by lingering`);
+  assert.ok(brush >= 4, `brushing past: ${brush} passes, only by lingering`);
 });
 
 test("the sweep removes absorbed blobs without a kill, and draws them flowing in", () => {
@@ -225,4 +225,33 @@ test("a blob held against a building spreads round it", () => {
   let n = 0;
   for (let t = 0.1; t <= 3; t += 0.1) n = count(t);
   assert.ok(n > 8, `${n} kernels once spread`);
+});
+
+test("a ring of big blobs pressing one target merges: their liquid touches though their bodies don't", () => {
+  const sim = battle();
+  const ring = Array.from({ length: 5 }, (_, i) => {
+    const a = i / 5 * Math.PI * 2, e = sim.spawnAuxiliary("majorDarkling", 20 + Math.cos(a) * 0.6, 10 + Math.sin(a) * 0.6)!;
+    e.blob!.ax = -Math.cos(a); e.blob!.ay = -Math.sin(a);
+    return e;
+  });
+  sim.time += BLOB_SIM.settle;
+  assert.ok(mergeBlobs(sim).size >= 2, "neighbours pressing inward pool at once");
+  assert.ok(ring.length);
+});
+
+test("a film round a fallen building is drawn back in, not dropped", () => {
+  const owner = new Int32Array(CELLS_W * CELLS_H).fill(-1);
+  for (const [cx, cy] of [[10, 10], [11, 10]]) owner[cy * CELLS_W + cx] = 0;
+  const map = { owner, buildings: [{ id: 0 }] };
+  const blob = { id: 9, kind: "darkling", x: 9.8, y: 10.5, hp: 40, maxHp: 40, blob: { t: 0 }, cd: 0, jx: 0, jy: 0, distract: -1, distractT: 0, rollT: 0, marked: false, flash: 0 } as Enemy;
+  const sim = { blobFlows: [], livingEnemy: () => undefined, effects: [], map, intact: () => true } as never;
+  const view = { a: 1, e: 0, d: 1, f: 0, px: 40 };
+  const count = (time: number) => { let n = 0; splatLiquid({ add: () => { n++; }, ripple: () => {} } as never, view, sim, [blob], time, false); return n; };
+  let t = 0;
+  for (; t <= 5; t += 0.1) count(t);
+  owner.fill(-1); // it falls
+  const after = count(t += 0.1);
+  assert.ok(after > 8, `${after} kernels just after it fell`);
+  for (let i = 0; i < 30; i++) count(t += 0.1);
+  assert.equal(count(t += 0.1), 3, "drawn back in");
 });

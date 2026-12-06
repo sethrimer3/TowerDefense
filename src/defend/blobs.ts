@@ -41,8 +41,8 @@ export const BLOB_SIM = {
    * cosine of the widest angle off the line between them (about 65°). */
   into: 0.42,
   /** Press two blobs left touching side by side need between them to pool
-   * anyway: a lone pair 3 seconds. */
-  tension: 6,
+   * anyway: a lone pair 2 seconds. */
+  tension: 4,
   /** Its own pace: its kind's speed times this, spread over its id. */
   pace: [0.82, 1.18],
   /** How far it strays across its path (cells) beyond its kind's own
@@ -155,10 +155,19 @@ export function blobLane(time: number, e: Pick<Enemy, "id" | "jx" | "jy">, axis:
   return own * BLOB_SIM.spread + BLOB_SIM.wander * Math.sin(time * rate + idHash(e.id, 9 + axis) * Math.PI * 2);
 }
 
-/** Touching, in cells, with a little slack. */
+/** A blob's drawn radius in cells for its mass, as a drop of liquid's:
+ * `BLOB_RADIUS` × ∛mass (`blob-liquid.ts` draws it). Bigger than its body
+ * in the crowd, which keeps its kind's square size. */
+export const BLOB_RADIUS = 0.07;
+export const blobRadius = (mass: number) => BLOB_RADIUS * Math.cbrt(Math.max(0.5, mass));
+
+/** Touching, in cells, with a little slack: their liquid meets, or their
+ * bodies do. The crowd keeps bodies apart at their kinds' sizes, so liquid
+ * pressed together must count, or a ring of big blobs pressing on one
+ * target never merges. */
 function touching(a: Enemy, b: Enemy) {
-  const r = (enemySize(a) + enemySize(b)) / 2 + BLOB_SIM.touch;
-  return Math.abs(a.x - b.x) <= r && Math.abs(a.y - b.y) <= r;
+  const r = Math.max((enemySize(a) + enemySize(b)) / 2, blobRadius(a.hp) + blobRadius(b.hp)) + BLOB_SIM.touch;
+  return (a.x - b.x) ** 2 + (a.y - b.y) ** 2 <= r * r;
 }
 
 /** One merge pass: each settled blob pools with at most one touching
