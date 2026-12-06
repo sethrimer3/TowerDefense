@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { AREAS, AREA_FADE_MS, WAVES_PER_AREA, areaFade, areaForWave, areaArtId } from '../src/defend/areas.ts';
 import { rollWeather, ambientFor, skyLabel } from '../src/defend/weather.ts';
-import { wavePickerHTML } from '../src/defend/wave-picker.ts';
+import { romanNumeral, wavePickerHTML } from '../src/defend/wave-picker.ts';
 import { defaultDefendSave } from '../src/defend/progress.ts';
 
 test('areas change only across twenty-wave boundaries and repeat for endless waves', () => {
@@ -65,4 +65,16 @@ test('wave picker exposes distinct area groups, row colors and selected wave', (
     assert.ok(html.includes(area.name)); assert.ok(html.includes(`--area-color:${area.color}`));
   }
   assert.match(html, /data-wave="41" aria-pressed="true"/);
+});
+
+test('wave picker shows a numbered seal for each zone in reach, once there are two', () => {
+  const save = defaultDefendSave();
+  save.unlockedWave = 15;
+  assert.doesNotMatch(wavePickerHTML(save), /data-zone-jump/);
+  save.unlockedWave = 61;
+  const html = wavePickerHTML(save);
+  assert.equal(html.match(/data-zone-jump=/g)?.length, 4);
+  assert.equal(html.match(/<h3 class="wave-area" data-zone=/g)?.length, 4);
+  assert.match(html, /data-zone-jump="3" title="Ember Forge" aria-label="Ember Forge">IV</);
+  assert.equal(romanNumeral(14), 'XIV');
 });

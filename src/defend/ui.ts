@@ -1106,8 +1106,25 @@ export class DefendPage {
         } else this.renderControls();
       };
     });
+    // The zone seals jump the list to their zone's heading, and the seal of
+    // the zone in view stays marked as the list scrolls.
+    const list = dialog.querySelector<HTMLElement>(".wave-list")!;
+    const heads = Array.from(list.querySelectorAll<HTMLElement>("[data-zone]"));
+    const seals = Array.from(dialog.querySelectorAll<HTMLButtonElement>("[data-zone-jump]"));
+    const markZone = () => {
+      const top = list.scrollTop + 8;
+      let shown = heads[0]?.dataset.zone;
+      for (const h of heads) if (h.offsetTop <= top) shown = h.dataset.zone;
+      for (const s of seals) s.toggleAttribute("aria-current", s.dataset.zoneJump === shown);
+    };
+    seals.forEach((s) => s.onclick = () => {
+      const head = list.querySelector<HTMLElement>(`[data-zone="${s.dataset.zoneJump}"]`);
+      if (head) list.scrollTo({ top: head.offsetTop - 2 });
+    });
+    if (seals.length) list.addEventListener("scroll", markZone, { passive: true });
     dialog.showModal();
     dialog.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView({ block: "center" });
+    markZone();
   }
 
   /** Offers the first-time tutorial's Defend lessons when they may show:

@@ -1493,7 +1493,34 @@ dialog::backdrop {
 .wave-list .wave-row.boss { box-shadow: inset 0 0 0 1px var(--area-color); }
 .wave-list .wave-row[aria-pressed="true"] { outline: 2px solid var(--area-color); outline-offset: 1px; }
 .defend-wave-dialog { width: min(480px, calc(100vw - 32px)); max-height: 85dvh; }
+/* The zone seals over the list: one stone chip per zone in reach, in its
+   zone's wall and colour, numbered; a tap scrolls to that zone. */
+.wave-zones {
+  display: grid;
+  grid-template-columns: repeat(var(--zone-cols, 6), minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 4px 6px;
+}
+.wave-zones .wave-zone {
+  min-width: 0;
+  min-height: 30px;
+  padding: 2px 0;
+  border: 2px solid var(--area-color);
+  border-radius: 3px;
+  background:
+    linear-gradient(#00000090, #000000b0),
+    var(--area-wall, none) 0 var(--wall-at, 0) / 128px 128px repeat,
+    var(--area-dark);
+  image-rendering: pixelated;
+  color: var(--area-color);
+  font-size: 13px;
+  font-weight: bold;
+  text-shadow: 1px 0 #000, -1px 0 #000, 0 1px #000, 0 -1px #000;
+  box-shadow: 0 2px 0 #000a;
+}
+.wave-zones .wave-zone[aria-current] { outline: 2px solid var(--area-color); outline-offset: 1px; filter: brightness(1.25); }
 .wave-list {
+  position: relative;
   display: grid;
   gap: 6px;
   max-height: 52dvh;
