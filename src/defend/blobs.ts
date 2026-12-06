@@ -8,13 +8,18 @@
  *   when it dies. Its kind follows its mass (`kindForMass`), so speed,
  *   body size and outline grow and shrink with it, and its bite follows
  *   the Darklings' own curve (`blobDamage`).
- * - **Merging.** Surface tension holds touching blobs apart: every
- *   `BLOB_SIM.mergePeriod` seconds each settled blob gains `press` for
- *   every settled blob it touches (and loses it when it touches none), and
- *   two touching blobs pool into the heavier one (up to `maxMass`) only
- *   once their press adds up to `tension`, so a pair holds out for a while
- *   and a crowd squeezed together joins at once. In id order through a
- *   cell grid: no random draws.
+ * - **Merging.** Surface tension is slight: every `BLOB_SIM.mergePeriod`
+ *   seconds two touching blobs that have settled for `settle` seconds pool
+ *   into the heavier one (up to `maxMass`) if either is moving into the
+ *   other (its heading within `into` of the line between them, even at an
+ *   angle), so blobs that brush past each other stay apart and blobs that
+ *   run into each other join. Blobs left pressed side by side build
+ *   `press` (for every settled blob they touch, losing it when they touch
+ *   none) and pool anyway once it adds up to `tension`. In id order
+ *   through a cell grid: no random draws.
+ * - **Wandering.** Each blob walks its own wandering line across a trail
+ *   (`blobLane`) at its own pace (`blobPace`), so a horde spreads out
+ *   instead of queueing nose to tail.
  * - **Splitting.** A blast that takes `splitShare` of a blob's mass in one
  *   hit breaks what is left into two or three equal blobs (three past
  *   `splitThree`), thrown out round it. Pieces are released at the next
@@ -29,13 +34,21 @@ import type { DefendSim, Enemy } from "./sim.ts";
 export const BLOB_SIM = {
   mergePeriod: 0.5,
   /** Seconds a blob must go without merging or splitting before it merges. */
-  settle: 1.5,
+  settle: 1,
   /** Gap in cells across which two blobs count as touching. */
   touch: 0.06,
-  /** Press two touching blobs need between them to break their surface
-   * tension and merge: a lone pair takes 1.5 seconds, a blob squeezed by
-   * three others a third of that. */
-  tension: 3,
+  /** How square-on a blob must head into a touching one to merge: the
+   * cosine of the widest angle off the line between them (about 65°). */
+  into: 0.42,
+  /** Press two blobs left touching side by side need between them to pool
+   * anyway: a lone pair 3 seconds. */
+  tension: 6,
+  /** Its own pace: its kind's speed times this, spread over its id. */
+  pace: [0.82, 1.18],
+  /** How far it strays across its path (cells) beyond its kind's own
+   * offset, and how many times its kind's offset it keeps. */
+  wander: 0.3,
+  spread: 1.6,
   /** The most mass one blob can pool: two Significant Darklings' broods. */
   maxMass: 1000,
   /** Share of its mass one blast must take to break a blob. */
@@ -120,6 +133,28 @@ export function blastBlob(sim: DefendSim, e: Enemy, hit: number) {
   }
 }
 
+/** Either blob heading into the other. */
+function into(a: Enemy, b: Enemy) {
+  const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+  if (d < 1e-9) return true;
+  const ux = dx / d, uy = dy / d;
+  return (a.blob!.ax ?? 0) * ux + (a.blob!.ay ?? 0) * uy >= BLOB_SIM.into || -((b.blob!.ax ?? 0) * ux + (b.blob!.ay ?? 0) * uy) >= BLOB_SIM.into;
+}
+
+const idHash = (id: number, salt: number) => {
+  let h = Math.imul(id | 0, 374761393) ^ Math.imul(salt, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+/** A blob's pace, a multiple of its kind's speed fixed by its id. */
+export const blobPace = (id: number) => BLOB_SIM.pace[0] + (BLOB_SIM.pace[1] - BLOB_SIM.pace[0]) * idHash(id, 3);
+/** A blob's offset across its path on `axis` (0 x, 1 y) at battle time
+ * `time`: its own offset widened, plus a slow wander of its own. */
+export function blobLane(time: number, e: Pick<Enemy, "id" | "jx" | "jy">, axis: 0 | 1) {
+  const own = axis ? e.jy : e.jx, rate = 0.35 + 0.3 * idHash(e.id, 5 + axis);
+  return own * BLOB_SIM.spread + BLOB_SIM.wander * Math.sin(time * rate + idHash(e.id, 9 + axis) * Math.PI * 2);
+}
+
 /** Touching, in cells, with a little slack. */
 function touching(a: Enemy, b: Enemy) {
   const r = (enemySize(a) + enemySize(b)) / 2 + BLOB_SIM.touch;
@@ -158,7 +193,7 @@ export function mergeBlobs(sim: DefendSim): Set<Enemy> {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       for (const b of grid.get(key(cx + dx, cy + dy)) ?? []) {
         if (b === a || used.has(b) || (best && b.id >= best.id)) continue;
-        if (a.hp + b.hp > BLOB_SIM.maxMass || (a.blob!.press ?? 0) + (b.blob!.press ?? 0) < BLOB_SIM.tension || !touching(a, b)) continue;
+        if (a.hp + b.hp > BLOB_SIM.maxMass || !touching(a, b) || !into(a, b) && (a.blob!.press ?? 0) + (b.blob!.press ?? 0) < BLOB_SIM.tension) continue;
         best = b;
       }
     }

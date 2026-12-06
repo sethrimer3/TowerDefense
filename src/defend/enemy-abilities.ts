@@ -6,7 +6,7 @@ import { cellCenter, center, nearestPoint, blocked } from "./pathing.ts";
 import type { Point } from "./pathing.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
 import { lureOf } from "./bait.ts";
-import { blobDamage } from "./blobs.ts";
+import { blobDamage, blobPace } from "./blobs.ts";
 
 export function bannerBonus(sim: DefendSim, e: Enemy) {
   return sim.bannerCarriers.some(c => c.hp > 0 && c.id !== e.id && sq(c.x - e.x) + sq(c.y - e.y) <= 16);
@@ -15,7 +15,7 @@ export const enemyDamage = (sim: DefendSim, e: Enemy) => (e.raisedDamage ?? (e.b
 export const enemySpeed = (sim: DefendSim, e: Enemy) => {
   const legs = e.fortressParts?.filter(p => p.fortressPart?.role === "leg");
   const multiplier = legs?.length ? fortressLegs(e) / legs.length : 1;
-  return ENEMIES[e.kind].speed * multiplier * (bannerBonus(sim, e) ? 1.25 : 1);
+  return ENEMIES[e.kind].speed * multiplier * (bannerBonus(sim, e) ? 1.25 : 1) * (e.blob ? blobPace(e.id) : 1);
 };
 
 export function damageModifier(sim: DefendSim, e: Enemy, origin: (Point & { attacker?: number; building?: number }) | undefined, source: string, projectile: boolean) {
