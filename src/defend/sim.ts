@@ -203,7 +203,7 @@ export type Enemy = {
   aim?: SiegeAim;
   /** A Blob Darkling (`blobs.ts`): when it last merged or split. Its health
    * is its mass. Absent unless `DefendSim.blobs` made it. */
-  blob?: { t: number; into?: number; /** Surface tension worn down by pressing against other blobs (`BLOB_SIM.tension`). */ press?: number };
+  blob?: { t: number; into?: number; /** Surface tension worn down by pressing against other blobs (`BLOB_SIM.tension`). */ press?: number; /** The way it last meant to move. */ ax?: number; ay?: number };
 };
 
 export type Soldier = {
@@ -1645,6 +1645,9 @@ export class DefendSim {
     dy /= len;
     const [sx, sy] = !separate || this.crowd.has(u as Enemy) || "kind" in u && ENEMIES[(u as Enemy).kind]?.unyielding ? [0, 0] : this.separation(u);
     if ("kind" in u && ((u as Enemy).kind === "siegeBeetle" || ENEMIES[(u as Enemy).kind]?.siege)) (u as Enemy).facing = { x: dx, y: dy };
+    // Where a blob means to go, for merging (`blobs.ts`), even when blocked.
+    const blob = (u as Enemy).blob;
+    if (blob) { blob.ax = dx; blob.ay = dy; }
     const step = Math.min(len, speed * dt);
     const mx = dx * step + sx * 0.5 * speed * dt * 4;
     const my = dy * step + sy * 0.5 * speed * dt * 4;

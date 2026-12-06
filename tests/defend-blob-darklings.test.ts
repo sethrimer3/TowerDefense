@@ -107,8 +107,9 @@ test("touching settled blobs pool into the heavier one, once per pass, within th
   const a = sim.spawnAuxiliary("darkling", 20, 10)!, b = sim.spawnAuxiliary("largeDarkling", 20.3, 10)!, far = sim.spawnAuxiliary("darkling", 26, 14)!;
   assert.equal(mergeBlobs(sim).size, 0, "too fresh to merge");
   sim.time += BLOB_SIM.settle;
-  // Surface tension: a lone pair holds out while their press builds.
+  // Surface tension: side by side they hold out; heading in, they join.
   assert.equal(mergeBlobs(sim).size, 0); assert.equal(mergeBlobs(sim).size, 0);
+  a.blob!.ax = 1; a.blob!.ay = 0;
   const gone = mergeBlobs(sim);
   assert.deepEqual([...gone], [a]);
   assert.equal(b.hp, 48); assert.equal(b.maxHp, 48); assert.equal(b.kind, "largeDarkling");
@@ -125,15 +126,18 @@ test("touching settled blobs pool into the heavier one, once per pass, within th
   for (const x of [c, d, e]) assert.ok(x.hp <= BLOB_SIM.maxMass);
 });
 
-test("surface tension: a blob squeezed by a crowd merges sooner than a lone pair", () => {
-  const passes = (sim: ReturnType<typeof battle>) => { sim.time += BLOB_SIM.settle; let n = 1; while (!mergeBlobs(sim).size && n < 20) n++; return n; };
-  const pair = battle();
-  pair.spawnAuxiliary("darkling", 20, 10); pair.spawnAuxiliary("darkling", 20.25, 10);
-  const crowd = battle();
-  for (const [x, y] of [[20, 10], [20.25, 10], [19.75, 10], [20, 10.25], [20, 9.75]]) crowd.spawnAuxiliary("darkling", x, y);
-  const lone = passes(pair), squeezed = passes(crowd);
-  assert.equal(lone, 3);
-  assert.ok(squeezed < lone, `${squeezed} passes squeezed`);
+test("surface tension: blobs brushing past stay apart, blobs running in at an angle join", () => {
+  const pair = (ax: number, ay: number) => {
+    const sim = battle();
+    const a = sim.spawnAuxiliary("darkling", 20, 10)!, b = sim.spawnAuxiliary("darkling", 20.25, 10)!;
+    a.blob!.ax = ax; a.blob!.ay = ay; b.blob!.ax = 0; b.blob!.ay = 1;
+    sim.time += BLOB_SIM.settle;
+    let n = 1; while (!mergeBlobs(sim).size && n < 20) n++;
+    return n;
+  };
+  assert.equal(pair(Math.SQRT1_2, Math.SQRT1_2), 1, "45° into it: at once");
+  const brush = pair(0, 1);
+  assert.ok(brush >= 5, `brushing past: ${brush} passes, only by lingering`);
 });
 
 test("the sweep removes absorbed blobs without a kill, and draws them flowing in", () => {
