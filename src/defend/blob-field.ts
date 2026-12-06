@@ -1,8 +1,13 @@
 /** Liquid Blob Darklings on the GPU: every blob is splatted as a few soft
  * kernels into a field, and the field is drawn where it passes a
- * threshold, so blobs run together like drops of tar the moment they touch
- * (metaballs). One instanced draw fills the field and one full-screen pass
- * shades it.
+ * threshold, so liquid runs together like drops of tar (metaballs). One
+ * instanced draw fills the field and one full-screen pass shades it.
+ *
+ * Surface tension: each blob's body kernel also goes into a sum and a
+ * maximum of their own, and where a second body is nearly as strong as
+ * the first the shading draws a burning seam, so two blobs pressed
+ * together flatten against each other like solids until the battle merges
+ * them. Ripples (`ripple`) push the surface out in rings as they pass.
  *
  * The field is laid on the board's art-pixel lattice, one field pixel to
  * an art pixel, and shaded with hard edges in the Blight Essence palette
@@ -19,31 +24,41 @@
  * kernel of `r / KERNEL_EDGE`. */
 export const KERNEL_EDGE = Math.sqrt(1 - Math.SQRT1_2);
 
+/** `BlobField.add` marks. */
+export const BODY = 1, SPRAY = 2;
+
+/** Ripples drawn at once; the strongest win. */
+export const MAX_RIPPLES = 16;
+
 const SPLAT_VS = `#version 300 es
 layout(location=0) in vec2 corner;
 layout(location=1) in vec4 splat; // x, y, kernel radius (field px), weight
-layout(location=2) in float flash;
+layout(location=2) in float mark; // 0 liquid, 1 a blob's body, 2 spray
 uniform vec2 size;
 out vec2 uv;
 out float w;
-out float f;
+out float b;
 void main() {
-  uv = corner; w = splat.w; f = flash;
+  uv = corner; w = splat.w; b = mark;
   vec2 p = splat.xy + corner * splat.z;
   gl_Position = vec4(p.x / size.x * 2.0 - 1.0, 1.0 - p.y / size.y * 2.0, 0.0, 1.0);
 }`;
+// Red sums every kernel (the liquid); green sums blobs' body kernels and
+// alpha keeps the strongest (blended by MAX), so the shading can tell
+// where two blobs press against each other; blue sums spray.
 const SPLAT_FS = `#version 300 es
 precision mediump float;
 in vec2 uv;
 in float w;
-in float f;
+in float b;
 uniform float scale;
 out vec4 color;
 void main() {
   float d = dot(uv, uv);
   if (d >= 1.0) discard;
   float k = (1.0 - d) * (1.0 - d) * w * scale;
-  color = vec4(k, k * f, 0.0, 0.0);
+  float body = b > 0.5 && b < 1.5 ? k : 0.0;
+  color = vec4(k, body, b > 1.5 ? k : 0.0, body);
 }`;
 const SHADE_VS = `#version 300 es
 layout(location=0) in vec2 corner;
@@ -53,31 +68,60 @@ precision highp float;
 uniform sampler2D field;
 uniform float scale;
 uniform int ortho;
+uniform int tension;
+uniform int ripples;
+uniform vec4 rip[${MAX_RIPPLES}];  // x, y (framebuffer px), front radius, amplitude
+uniform vec2 ripBand[${MAX_RIPPLES}]; // band half-width, strength left 0–1
+uniform ivec2 top;
 out vec4 color;
-float at(ivec2 p) { return texelFetch(field, p, 0).r / scale; }
 const float T = 0.5;
+ivec2 q;
+float at(ivec2 o) { return texelFetch(field, clamp(q + o, ivec2(0), top), 0).r / scale; }
+// Inside, and not on the seam where two blobs press together.
+bool solid(ivec2 o) {
+  vec4 f = texelFetch(field, clamp(q + o, ivec2(0), top), 0) / scale;
+  return f.r >= T && (tension == 0 || f.g - f.a <= 0.72 * f.a);
+}
+// Mostly flung droplets: drawn without a rim, as specks.
+bool spray(ivec2 o) {
+  vec4 f = texelFetch(field, clamp(q + o, ivec2(0), top), 0);
+  return f.b > 0.6 * f.r;
+}
+bool shore(ivec2 o) { return solid(o) && !spray(o); }
 void main() {
+  // Ripples push the surface out as rings travel across it.
+  vec2 fc = gl_FragCoord.xy, push = vec2(0.0);
+  float crest = 0.0;
+  for (int i = 0; i < ripples; i++) {
+    vec2 d = fc - rip[i].xy;
+    float r = length(d), band = (r - rip[i].z) / ripBand[i].x;
+    if (abs(band) > 2.0 || r < 1e-3) continue;
+    float wave = cos(band * 1.5707963) * exp(-band * band) * ripBand[i].y;
+    push += d / r * rip[i].w * wave;
+    crest = max(crest, wave);
+  }
   // One field pixel is one art pixel: hard edges, a pixel palette.
-  ivec2 p = ivec2(gl_FragCoord.xy);
-  vec2 here = texelFetch(field, p, 0).rg / scale;
-  float v = here.r;
-  float r = at(p + ivec2(1, 0)), l = at(p - ivec2(1, 0)), u = at(p + ivec2(0, 1)), d = at(p - ivec2(0, 1));
-  if (v < T) {
-    // The burning rim: one art pixel round the body, edge to edge only
-    // with orthogonal Blight outlines.
-    float n = max(max(r, l), max(u, d));
-    if (ortho == 0) n = max(n, max(max(at(p + ivec2(1, 1)), at(p - ivec2(1, 1))), max(at(p + ivec2(1, -1)), at(p - ivec2(1, -1)))));
-    color = n >= T ? vec4(0.55, 0.16, 0.03, 1.0) : vec4(0.0);
+  q = ivec2(floor(fc - push));
+  float v = at(ivec2(0));
+  if (!solid(ivec2(0))) {
+    // The burning rim: one art pixel round the body and along the seams
+    // between pressing blobs, edge to edge only with orthogonal Blight
+    // outlines.
+    bool n = shore(ivec2(1, 0)) || shore(ivec2(-1, 0)) || shore(ivec2(0, 1)) || shore(ivec2(0, -1));
+    if (!n && ortho == 0) n = shore(ivec2(1, 1)) || shore(ivec2(-1, -1)) || shore(ivec2(1, -1)) || shore(ivec2(-1, 1));
+    color = n ? vec4(0.55, 0.16, 0.03, 1.0) : vec4(0.0);
     return;
   }
-  bool edge = min(min(r, l), min(u, d)) < T;
+  float r = at(ivec2(1, 0)), l = at(ivec2(-1, 0)), u = at(ivec2(0, 1)), d = at(ivec2(0, -1));
+  bool edge = !(solid(ivec2(1, 0)) && solid(ivec2(-1, 0)) && solid(ivec2(0, 1)) && solid(ivec2(0, -1)));
   vec2 g = vec2(r - l, u - d);
   float lit = length(g) > 1e-5 ? dot(normalize(-g), normalize(vec2(-1.0, 1.0))) : 0.0;
+  if (spray(ivec2(0))) { color = vec4(lit > 0.3 ? vec3(0.48, 0.42, 0.55) : vec3(0.17, 0.13, 0.22), 1.0); return; }
   vec3 c = vec3(0.02, 0.016, 0.028);                       // body
+  if (crest > 0.45) c = vec3(0.07, 0.047, 0.094);          // a ripple's crest
   if (edge) c = vec3(0.07, 0.047, 0.094);                  // deep edge
   if (edge && lit > 0.4) c = vec3(0.17, 0.13, 0.22);       // sheen
   if (edge && lit > 0.82) c = vec3(0.48, 0.42, 0.55);      // glint
-  if (here.g / max(v, 1e-3) > 0.35) c = vec3(1.0);         // struck
   color = vec4(c, 1.0);
 }`;
 
@@ -114,7 +158,7 @@ export class BlobField {
   private shade: WebGLProgram;
   private quad: WebGLBuffer;
   private instances: WebGLBuffer;
-  private flashes: WebGLBuffer;
+  private bodies: WebGLBuffer;
   private splatVao: WebGLVertexArrayObject;
   private shadeVao: WebGLVertexArrayObject;
   private texture: WebGLTexture;
@@ -122,7 +166,10 @@ export class BlobField {
   private scale: number;
   private float: boolean;
   private data = new Float32Array(4 * 1024);
-  private flash = new Float32Array(1024);
+  private body = new Float32Array(1024);
+  private rip = new Float32Array(4 * MAX_RIPPLES);
+  private ripBand = new Float32Array(2 * MAX_RIPPLES);
+  private ripples = 0;
   private count = 0;
   private w = 0;
   private h = 0;
@@ -146,14 +193,14 @@ export class BlobField {
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     this.instances = gl.createBuffer()!;
-    this.flashes = gl.createBuffer()!;
+    this.bodies = gl.createBuffer()!;
     this.splatVao = gl.createVertexArray()!;
     gl.bindVertexArray(this.splatVao);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.quad);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(1, 1);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.flashes);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bodies);
     gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(2, 1);
     this.shadeVao = gl.createVertexArray()!;
     gl.bindVertexArray(this.shadeVao);
@@ -189,25 +236,48 @@ export class BlobField {
     this.ox = ((x % s) + s) % s - s; this.oy = ((y % s) + s) % s - s;
     this.ortho = ortho;
     this.resize(Math.max(1, Math.ceil(screenW / s) + 2), Math.max(1, Math.ceil(screenH / s) + 2));
-    this.count = 0;
+    this.count = 0; this.ripples = 0;
     this.x0 = this.y0 = Infinity; this.x1 = this.y1 = -Infinity;
   }
 
   /** A kernel centred on screen point `x, y`, `r` screen pixels across to
-   * its edge, of `weight` (1 a whole blob), white with `flash` 0–1. */
-  add(x: number, y: number, r: number, weight = 1, flash = 0) {
+   * its edge, of `weight` (1 a whole blob). `mark` `BODY`: the kernel a
+   * blob is known by; where two blobs' bodies meet, surface tension draws
+   * a seam between them. `SPRAY`: a flung droplet, drawn as a speck with
+   * no rim. Lobes, films and flows leave it 0. */
+  add(x: number, y: number, r: number, weight = 1, mark = 0) {
     const s = this.s, fx = (x - this.ox) / s, fy = (y - this.oy) / s, fr = r / s;
     if (fr <= 0.3 || weight <= 0) return;
     if (fx + fr < 0 || fy + fr < 0 || fx - fr > this.w || fy - fr > this.h) return;
     if (this.count * 4 >= this.data.length) {
       const grown = new Float32Array(this.data.length * 2); grown.set(this.data); this.data = grown;
-      const flashes = new Float32Array(this.flash.length * 2); flashes.set(this.flash); this.flash = flashes;
+      const bodies = new Float32Array(this.body.length * 2); bodies.set(this.body); this.body = bodies;
     }
     const i = this.count++ * 4;
     this.data[i] = fx; this.data[i + 1] = fy; this.data[i + 2] = fr; this.data[i + 3] = weight;
-    this.flash[this.count - 1] = flash;
+    this.body[this.count - 1] = mark;
     this.x0 = Math.min(this.x0, fx - fr); this.y0 = Math.min(this.y0, fy - fr);
     this.x1 = Math.max(this.x1, fx + fr); this.y1 = Math.max(this.y1, fy + fr);
+  }
+
+  /** A ring rippling out across the liquid from screen point `x, y`: its
+   * front `front` screen pixels out, pushing the surface up to `amp`
+   * screen pixels over a band `band` wide, at `strength` 0–1. The
+   * strongest `MAX_RIPPLES` of a frame are drawn. */
+  ripple(x: number, y: number, front: number, amp: number, band: number, strength: number) {
+    const s = this.s, a = amp / s * strength;
+    if (a < 0.5) return;
+    let i = this.ripples;
+    if (i >= MAX_RIPPLES) {
+      let weakest = 0;
+      for (let j = 1; j < MAX_RIPPLES; j++) if (this.rip[j * 4 + 3] * this.ripBand[j * 2 + 1] < this.rip[weakest * 4 + 3] * this.ripBand[weakest * 2 + 1]) weakest = j;
+      if (this.rip[weakest * 4 + 3] * this.ripBand[weakest * 2 + 1] >= a) return;
+      i = weakest;
+    } else this.ripples++;
+    // Framebuffer pixels: y runs up.
+    this.rip[i * 4] = (x - this.ox) / s; this.rip[i * 4 + 1] = this.h - (y - this.oy) / s;
+    this.rip[i * 4 + 2] = front / s; this.rip[i * 4 + 3] = amp / s;
+    this.ripBand[i * 2] = Math.max(1, band / s); this.ripBand[i * 2 + 1] = strength;
   }
 
   get empty() { return this.count === 0; }
@@ -217,8 +287,8 @@ export class BlobField {
   draw(c: CanvasRenderingContext2D) {
     if (!this.count) return;
     const gl = this.gl;
-    const x0 = Math.max(0, Math.floor(this.x0) - 2), y0 = Math.max(0, Math.floor(this.y0) - 2);
-    const x1 = Math.min(this.w, Math.ceil(this.x1) + 2), y1 = Math.min(this.h, Math.ceil(this.y1) + 2);
+    const x0 = Math.max(0, Math.floor(this.x0) - 4), y0 = Math.max(0, Math.floor(this.y0) - 4);
+    const x1 = Math.min(this.w, Math.ceil(this.x1) + 4), y1 = Math.min(this.h, Math.ceil(this.y1) + 4);
     if (x1 <= x0 || y1 <= y0) return;
     const bw = x1 - x0, bh = y1 - y0, gy = this.h - y1;
     gl.viewport(0, 0, this.w, this.h);
@@ -230,14 +300,14 @@ export class BlobField {
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.SCISSOR_TEST);
     gl.scissor(x0, gy, bw, bh);
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.blendEquationSeparate(gl.FUNC_ADD, gl.MAX);
     gl.useProgram(this.splat);
     gl.uniform2f(gl.getUniformLocation(this.splat, "size"), this.w, this.h);
     gl.uniform1f(gl.getUniformLocation(this.splat, "scale"), this.scale);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.instances);
     gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, this.count * 4), gl.STREAM_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, this.flashes);
-    gl.bufferData(gl.ARRAY_BUFFER, this.flash.subarray(0, this.count), gl.STREAM_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.bodies);
+    gl.bufferData(gl.ARRAY_BUFFER, this.body.subarray(0, this.count), gl.STREAM_DRAW);
     gl.bindVertexArray(this.splatVao);
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.count);
     // The shading, onto the canvas.
@@ -248,10 +318,19 @@ export class BlobField {
     gl.uniform1i(gl.getUniformLocation(this.shade, "field"), 0);
     gl.uniform1f(gl.getUniformLocation(this.shade, "scale"), this.scale);
     gl.uniform1i(gl.getUniformLocation(this.shade, "ortho"), this.ortho ? 1 : 0);
+    // Eight-bit fields are too coarse to place seams.
+    gl.uniform1i(gl.getUniformLocation(this.shade, "tension"), this.float ? 1 : 0);
+    gl.uniform2i(gl.getUniformLocation(this.shade, "top"), this.w - 1, this.h - 1);
+    gl.uniform1i(gl.getUniformLocation(this.shade, "ripples"), this.ripples);
+    if (this.ripples) {
+      gl.uniform4fv(gl.getUniformLocation(this.shade, "rip"), this.rip.subarray(0, this.ripples * 4));
+      gl.uniform2fv(gl.getUniformLocation(this.shade, "ripBand"), this.ripBand.subarray(0, this.ripples * 2));
+    }
     gl.bindVertexArray(this.shadeVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
     gl.disable(gl.SCISSOR_TEST);
+    this.ripples = 0;
     const s = this.s;
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);

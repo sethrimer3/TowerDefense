@@ -8,9 +8,13 @@
  *   when it dies. Its kind follows its mass (`kindForMass`), so speed,
  *   body size and outline grow and shrink with it, and its bite follows
  *   the Darklings' own curve (`blobDamage`).
- * - **Merging.** Every `BLOB_SIM.mergePeriod` seconds, touching blobs that
- *   have settled for `settle` seconds pool into the heavier one (up to
- *   `maxMass`), in id order through a cell grid: no random draws.
+ * - **Merging.** Surface tension holds touching blobs apart: every
+ *   `BLOB_SIM.mergePeriod` seconds each settled blob gains `press` for
+ *   every settled blob it touches (and loses it when it touches none), and
+ *   two touching blobs pool into the heavier one (up to `maxMass`) only
+ *   once their press adds up to `tension`, so a pair holds out for a while
+ *   and a crowd squeezed together joins at once. In id order through a
+ *   cell grid: no random draws.
  * - **Splitting.** A blast that takes `splitShare` of a blob's mass in one
  *   hit breaks what is left into two or three equal blobs (three past
  *   `splitThree`), thrown out round it. Pieces are released at the next
@@ -28,6 +32,10 @@ export const BLOB_SIM = {
   settle: 1.5,
   /** Gap in cells across which two blobs count as touching. */
   touch: 0.06,
+  /** Press two touching blobs need between them to break their surface
+   * tension and merge: a lone pair takes 1.5 seconds, a blob squeezed by
+   * three others a third of that. */
+  tension: 3,
   /** The most mass one blob can pool: two Significant Darklings' broods. */
   maxMass: 1000,
   /** Share of its mass one blast must take to break a blob. */
@@ -132,6 +140,16 @@ export function mergeBlobs(sim: DefendSim): Set<Enemy> {
     const list = grid.get(k);
     if (list) list.push(e); else grid.set(k, [e]);
   }
+  const near = (a: Enemy, each: (b: Enemy) => void) => {
+    const cx = Math.floor(a.x), cy = Math.floor(a.y);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++)
+      for (const b of grid.get(key(cx + dx, cy + dy)) ?? []) if (b !== a && touching(a, b)) each(b);
+  };
+  for (const a of ready) {
+    let n = 0;
+    near(a, () => n++);
+    a.blob!.press = n ? (a.blob!.press ?? 0) + BLOB_SIM.mergePeriod * n : Math.max(0, (a.blob!.press ?? 0) - BLOB_SIM.mergePeriod);
+  }
   const used = new Set<Enemy>();
   for (const a of ready) {
     if (used.has(a)) continue;
@@ -140,7 +158,7 @@ export function mergeBlobs(sim: DefendSim): Set<Enemy> {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       for (const b of grid.get(key(cx + dx, cy + dy)) ?? []) {
         if (b === a || used.has(b) || (best && b.id >= best.id)) continue;
-        if (a.hp + b.hp > BLOB_SIM.maxMass || !touching(a, b)) continue;
+        if (a.hp + b.hp > BLOB_SIM.maxMass || (a.blob!.press ?? 0) + (b.blob!.press ?? 0) < BLOB_SIM.tension || !touching(a, b)) continue;
         best = b;
       }
     }
@@ -148,7 +166,7 @@ export function mergeBlobs(sim: DefendSim): Set<Enemy> {
     const [keep, lose] = a.hp > best.hp || (a.hp === best.hp && a.id < best.id) ? [a, best] : [best, a];
     keep.hp += lose.hp; keep.maxHp += lose.maxHp;
     keep.flash = Math.max(keep.flash, lose.flash);
-    keep.blob!.t = sim.time;
+    keep.blob!.t = sim.time; keep.blob!.press = 0;
     refit(keep);
     used.add(a); used.add(best); gone.add(lose);
     lose.blob!.into = keep.id;

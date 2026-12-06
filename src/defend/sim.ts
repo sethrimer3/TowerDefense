@@ -203,7 +203,7 @@ export type Enemy = {
   aim?: SiegeAim;
   /** A Blob Darkling (`blobs.ts`): when it last merged or split. Its health
    * is its mass. Absent unless `DefendSim.blobs` made it. */
-  blob?: { t: number; into?: number };
+  blob?: { t: number; into?: number; /** Surface tension worn down by pressing against other blobs (`BLOB_SIM.tension`). */ press?: number };
 };
 
 export type Soldier = {
@@ -321,7 +321,7 @@ export type Arrow = {
    * one, and where this leg of its flight began; absent otherwise. */
   chain?: { next: number[]; from: Point };
 };
-export type Effect = { kind: "boom" | "dust" | "spark" | "firework" | "steam" | "splat"; x: number; y: number; t: number; r: number; seed?: number; /** A Sigil tower's blue ice-fire burst. */ blue?: true; /** A Blob Darkling's splash: the mass flung, in health (`blob-liquid.ts`). */ blob?: number };
+export type Effect = { kind: "boom" | "dust" | "spark" | "firework" | "steam" | "splat"; x: number; y: number; t: number; r: number; seed?: number; /** A Sigil tower's blue ice-fire burst. */ blue?: true; /** A Blob Darkling's splash: the mass flung, in health (`blob-liquid.ts`). */ blob?: number; /** Which way a blob splash's droplets fly, as an angle, and how far either side of it they spread; absent: all round. */ heading?: number; spread?: number };
 /** A cannon shell in flight: lobbed from the tower to where the target was. */
 export type Shell = {
   chronoReleased?: true;
@@ -1467,9 +1467,13 @@ export class DefendSim {
     e.hp -= hit;
     if (e.blob) {
       if (element === "explosion") blastBlob(this, e, hit); else refit(e);
-      // A blow that takes a real share of it flings droplets (presentation).
-      if (e.hp > 0 && hit >= massBefore * BLOB_SIM.splashShare && this.effects.length < BLOB_SIM.maxSplashes)
-        this.effects.push({ kind: "splat", x: e.x, y: e.y, t: 0, r: enemySize(e), blob: hit * (element === "explosion" ? 2 : 1), seed: (e.id * 977 + Math.round(this.time * 60)) | 0 });
+      // Every blow sprays droplets (presentation): back towards a sword or
+      // shot, out away from a blast.
+      if (e.hp > 0 && (flash || hit >= massBefore * BLOB_SIM.splashShare) && this.effects.length < BLOB_SIM.maxSplashes) {
+        const blast = element === "explosion", dx = origin ? origin.x - e.x : 0, dy = origin ? origin.y - e.y : 0;
+        const aim = dx * dx + dy * dy > 1e-6 ? { heading: blast ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx), spread: blast ? 1.9 : 1.15 } : {};
+        this.effects.push({ kind: "splat", x: e.x, y: e.y, t: 0, r: enemySize(e), blob: hit * (blast ? 2 : 1), seed: (e.id * 977 + Math.round(this.time * 60)) | 0, ...aim });
+      }
     }
     if (flash) e.flash = 0.12;
     if (e.fortressPart) { const core = this.livingEnemy(e.fortressPart.core); if (core) refreshFortress(this, core); }
