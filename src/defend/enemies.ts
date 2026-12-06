@@ -26,6 +26,7 @@ import { perched } from "./gun-sight.ts";
 import { groundBody } from "./enemy-crowd.ts";
 import type { CrowdTarget } from "./enemy-crowd.ts";
 import type { Civilian, Soldier, DefendSim, Enemy } from "./sim.ts";
+import { blobLane } from "./blobs.ts";
 import { chilled } from "./wizard.ts";
 import { stepIceCube } from "./ice-enemies.ts";
 
@@ -99,6 +100,12 @@ function flyAtKeep(t: Turn) {
   sim.moveToward(e, center(goal.rect), { speed: enemySpeed(sim, e) * chilled(e), dt, flying: true });
 }
 
+/** Where in each cell it walks: its own offset, wider and slowly
+ * wandering for Blob Darklings (`blobLane`) so they spread over the trail
+ * instead of queueing nose to tail. */
+const laneX = (sim: DefendSim, e: Enemy) => (e.blob ? blobLane(sim.time, e, 0) : e.jx);
+const laneY = (sim: DefendSim, e: Enemy) => (e.blob ? blobLane(sim.time, e, 1) : e.jy);
+
 /** Scenario geography calls the ordinary native bites, collision and steering. */
 const turn = (sim: DefendSim, e: Enemy, dt: number): Turn => ({ sim, e, dt, def: ENEMIES[e.kind], reach: enemySize(e) / 2 + 0.4 });
 export function routeToBuilding(sim: DefendSim, e: Enemy, id: number, dt: number, field: Float64Array) {
@@ -119,7 +126,7 @@ function routeOnField(t: Turn, field: Float64Array) {
   if (best < 0) return;
   const p = cellCenter(best);
   if (sim.foeSolid[best] && sim.map.owner[best] >= 0) smashThrough(t, best);
-  else sim.moveToward(e, { x: p.x + e.jx, y: p.y + e.jy }, { speed: enemySpeed(sim, e) * chilled(e), dt });
+  else sim.moveToward(e, { x: p.x + laneX(sim, e), y: p.y + laneY(sim, e) }, { speed: enemySpeed(sim, e) * chilled(e), dt });
 }
 
 /** Wreck the house that caught its eye. False once the house is gone or the
@@ -166,7 +173,7 @@ function march(t: Turn) {
   const c = cellCenter(best);
   if (sim.foeSolid[best]) return smashThrough(t, best);
   if (field === sim.field) rollForDistraction(t, cx, cy);
-  sim.moveToward(e, { x: c.x + e.jx, y: c.y + e.jy }, { speed: enemySpeed(sim, e) * chilled(e), dt });
+  sim.moveToward(e, { x: c.x + laneX(sim, e), y: c.y + laneY(sim, e) }, { speed: enemySpeed(sim, e) * chilled(e), dt });
 }
 
 /** The cell a walker on a worn trail heads for next. Each cell's fork coin
