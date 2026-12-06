@@ -12,12 +12,15 @@
  * The field is laid on the board's art-pixel lattice, one field pixel to
  * an art pixel, and shaded with hard edges in the Blight Essence palette
  * (body, deep edge, sheen and glint on the upper left) inside a one-pixel
- * burning rim, then copied up without smoothing: crisp pixel art that still
+ * rim burning with the same scrolling portal fire as every other Blight
+ * contour (`portal-noise.ts`, sampled per art pixel from its noise tile), then copied up without smoothing: crisp pixel art that still
  * flows like liquid. Cost grows with the blobs' area, not their count
  * squared: a few thousand blobs are a few thousand small quads. Both passes are clipped
  * to the box the splats cover, and that box alone is copied to the board.
  * Presentation only. Without WebGL 2 the pixel blobs (`blob-darklings.ts`)
  * are drawn instead. */
+
+import { PORTAL_LAYERS, PORTAL_TILE, portalNoiseTile } from "./portal-noise.ts";
 
 /** Where a single kernel's field crosses the threshold, as a share of its
  * radius: (1 − d²)² = ½ at d ≈ 0.541. Splat a blob of radius `r` with a
@@ -73,6 +76,15 @@ uniform int ripples;
 uniform vec4 rip[${MAX_RIPPLES}];  // x, y (framebuffer px), front radius, amplitude
 uniform vec2 ripBand[${MAX_RIPPLES}]; // band half-width, strength left 0–1
 uniform ivec2 top;
+// The burning dimension behind portal contours (\`portal-noise.ts\`), here
+// in the rim: its noise tile, screen pixels per field pixel and field
+// pixel 0's screen corner, the device ratio and the clock.
+uniform sampler2D portal;
+uniform vec3 lattice;
+uniform float ratio;
+uniform float seconds;
+uniform vec4 layers[3];   // dx, dy, speed, scale
+uniform float layerAlpha[3];
 out vec4 color;
 const float T = 0.5;
 ivec2 q;
@@ -109,7 +121,21 @@ void main() {
     // outlines.
     bool n = shore(ivec2(1, 0)) || shore(ivec2(-1, 0)) || shore(ivec2(0, 1)) || shore(ivec2(0, -1));
     if (!n && ortho == 0) n = shore(ivec2(1, 1)) || shore(ivec2(-1, -1)) || shore(ivec2(1, -1)) || shore(ivec2(-1, 1));
-    color = n ? vec4(0.55, 0.16, 0.03, 1.0) : vec4(0.0);
+    if (!n) { color = vec4(0.0); return; }
+    // The portal fire at this art pixel's centre on screen, as paintPortal
+    // draws it: a warm bed carved by three scrolling noise layers, then
+    // additive hot cores.
+    vec2 at = lattice.yz + vec2(fc.x, float(top.y + 1) - fc.y) * lattice.x;
+    vec3 fire = vec3(240.0, 96.0, 18.0) / 255.0, hot = vec3(0.0);
+    for (int i = 0; i < 3; i++) {
+      vec4 L = layers[i];
+      float off = (seconds * L.z + float(i) * 40.0) * ratio, size = 110.0 * ratio * L.w;
+      float carve = texture(portal, (at + L.xy * off) / size).r;
+      fire *= mix(1.0, carve, 0.85 - float(i) * 0.12);
+      float lit = texture(portal, (at + L.xy * off * 1.3) / (size * 0.8)).r, k = max(0.0, (lit - 0.55) / 0.45);
+      hot += vec3(1.0, 0.769, 0.275) * k * k * min(1.0, layerAlpha[i] * 1.6);
+    }
+    color = vec4(min(vec3(1.0), fire + hot), 1.0);
     return;
   }
   float r = at(ivec2(1, 0)), l = at(ivec2(-1, 0)), u = at(ivec2(0, 1)), d = at(ivec2(0, -1));
@@ -282,9 +308,25 @@ export class BlobField {
 
   get empty() { return this.count === 0; }
 
+  /** The portal noise tile, made on first use. */
+  private portal: WebGLTexture | null = null;
+  private portalTexture() {
+    if (this.portal) return this.portal;
+    const gl = this.gl, t = this.portal = gl.createTexture()!;
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, PORTAL_TILE, PORTAL_TILE, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(portalNoiseTile().buffer));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    return t;
+  }
+
   /** Renders the frame's splats and draws them onto `c` (identity
-   * transform, screen pixels), each field pixel an art pixel. */
-  draw(c: CanvasRenderingContext2D) {
+   * transform, screen pixels), each field pixel an art pixel, the rim
+   * burning with the portal fire at `seconds` (`ratio` device pixels a CSS
+   * pixel). */
+  draw(c: CanvasRenderingContext2D, seconds = 0, ratio = 1) {
     if (!this.count) return;
     const gl = this.gl;
     const x0 = Math.max(0, Math.floor(this.x0) - 4), y0 = Math.max(0, Math.floor(this.y0) - 4);
@@ -322,6 +364,14 @@ export class BlobField {
     gl.uniform1i(gl.getUniformLocation(this.shade, "tension"), this.float ? 1 : 0);
     gl.uniform2i(gl.getUniformLocation(this.shade, "top"), this.w - 1, this.h - 1);
     gl.uniform1i(gl.getUniformLocation(this.shade, "ripples"), this.ripples);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.portalTexture());
+    gl.uniform1i(gl.getUniformLocation(this.shade, "portal"), 1);
+    gl.uniform3f(gl.getUniformLocation(this.shade, "lattice"), this.s, this.ox, this.oy);
+    gl.uniform1f(gl.getUniformLocation(this.shade, "ratio"), ratio);
+    gl.uniform1f(gl.getUniformLocation(this.shade, "seconds"), seconds);
+    gl.uniform4fv(gl.getUniformLocation(this.shade, "layers"), PORTAL_LAYERS.flatMap(L => [L.dx, L.dy, L.speed, L.scale]));
+    gl.uniform1fv(gl.getUniformLocation(this.shade, "layerAlpha"), PORTAL_LAYERS.map(L => L.alpha));
+    gl.activeTexture(gl.TEXTURE0);
     if (this.ripples) {
       gl.uniform4fv(gl.getUniformLocation(this.shade, "rip"), this.rip.subarray(0, this.ripples * 4));
       gl.uniform2fv(gl.getUniformLocation(this.shade, "ripBand"), this.ripBand.subarray(0, this.ripples * 2));
