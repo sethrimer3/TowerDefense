@@ -38,6 +38,10 @@ export const BLOB_SIM = {
   minPiece: 2,
   /** Seconds an absorbed blob is drawn flowing into its new body. */
   flow: 0.3,
+  /** Share of its mass a blow must take to fling droplets, and the most
+   * effects on the board for a new splash. Presentation only. */
+  splashShare: 0.08,
+  maxSplashes: 400,
 } as const;
 
 /** The Darkling kinds, smallest first, that become blobs. */

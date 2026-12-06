@@ -9,6 +9,8 @@ import { isDarkBlade } from "./dark-blade.ts";
 import { isBlightSlime } from "./blight-slime.ts";
 import { isBlightSpider } from "./blight-spider.ts";
 import { blobDarklingsOn, blobFlows } from "./blob-darklings.ts";
+import { blobField } from "./blob-field.ts";
+import { splatLiquid } from "./blob-liquid.ts";
 import { drawBlightSpider } from "./blight-spider-art.ts";
 import { drawBlightSlime, drawSlimeSplat } from "./blight-slime-art.ts";
 import { drawWormShadow, wormBodyVisible } from "./blight-worm-art.ts";
@@ -187,12 +189,21 @@ export function drawUnits(b: Brush, sim: DefendSim, torches: Burning | null, hea
       else drawSimpleTroops(u, troops, layers?.rims, sides, rimFor);
     } else swords = drawSoldiers(u, sim, simple.reduceMotion, unit, sides);
     if (contours) {
+      // Liquid Blob Darklings: one GPU field under the unit layer, no
+      // contours (they draw their own glowing rim).
+      const field = !simple.enemies && blobDarklingsOn() ? blobField() : null;
+      if (field) {
+        const m = b.c.getTransform();
+        field.begin(b.c.canvas.width, b.c.canvas.height);
+        splatLiquid(field, { a: m.a, e: m.e, d: m.d, f: m.f, px: b.px }, sim, sim.enemies.filter(e => !e.raidProxy && wormBodyVisible(e)), sim.time, !!simple.reduceMotion);
+        field.draw(b.c, sim.time);
+      }
       const groups = new Map<string | undefined, Enemy[]>();
       for (const enemy of sim.enemies) if (!enemy.raidProxy && wormBodyVisible(enemy)) { const ink = sides!.ink(enemy.id); const group = groups.get(ink); if (group) group.push(enemy); else groups.set(ink, [enemy]); }
       for (const [ink, group] of groups) {
         const rim = outline!.ink(ink);
-        const pixels = group.filter(e => ENEMIES[e.kind].darkPixels);
-        if (sim.blobFlows?.length && ink === PORTAL_UNIT_INK) pixels.push(...blobFlows(sim));
+        const pixels = group.filter(e => ENEMIES[e.kind].darkPixels && !(field && lurches(e)));
+        if (!field && sim.blobFlows?.length && ink === PORTAL_UNIT_INK) pixels.push(...blobFlows(sim));
         if (pixels.length) {
           outline!.mergePixelGaps();
           drawDarklingBodies(u, pixels, !simple.enemies, sim.time, n => outline!.bodyPixels(n), simple.reduceMotion);
@@ -796,7 +807,7 @@ function drawEffect(b: Brush, fx: Effect) {
   if (fx.kind === "boom") return drawExplosion(c, px, fx);
   if (fx.kind === "firework") return drawFirework(b, fx);
   if (fx.kind === "steam") return drawSteam(b, fx, k);
-  if (fx.kind === "splat") return drawSlimeSplat(b, fx, k);
+  if (fx.kind === "splat") { if (!(fx.blob && blobDarklingsOn() && blobField())) drawSlimeSplat(b, fx, k); return; }
   if (fx.kind === "dust" && fx.seed !== undefined) {
     for (let n = 0; n < 22; n++) {
       const a = n * 2.4, spread = fx.r * (.25 + k * .85) * (.5 + hash01(fx.seed, n) * .5);

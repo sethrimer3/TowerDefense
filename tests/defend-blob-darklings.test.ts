@@ -156,3 +156,34 @@ test("a big blast breaks a blob into equal pieces; a scratch doesn't", () => {
   cut.step(1 / 30);
   assert.equal(cut.enemies.length, 1);
 });
+
+// ── Liquid drawing (`blob-liquid.ts`) ──────────────────────────────────
+import { liquidMass, liquidRadius, splatLiquid } from "../src/defend/blob-liquid.ts";
+import { KERNEL_EDGE } from "../src/defend/blob-field.ts";
+
+test("liquid blobs: radius by the cube root of mass, three kernels each, droplets from splashes", () => {
+  assert.ok(Math.abs((1 - KERNEL_EDGE ** 2) ** 2 - 0.5) < 1e-12, "a lone kernel crosses the threshold at its edge share");
+  assert.ok(Math.abs(liquidRadius(1000) / liquidRadius(1) - 10) < 1e-9);
+  assert.equal(liquidMass({ kind: "darkling", hp: 3, maxHp: 6 }), 5, "a square Darkling's brood, by its health left");
+  assert.equal(liquidMass({ kind: "darkling", hp: 7, maxHp: 10, blob: { t: 0 } }), 7);
+  const kernels: number[][] = [];
+  const field = { add: (x: number, y: number, r: number, w = 1) => { kernels.push([x, y, r, w]); } } as never;
+  const view = { a: 1, e: 0, d: 1, f: 0, px: 40 };
+  const blob = { id: 4, kind: "largeDarkling", x: 3, y: 3, hp: 38, maxHp: 38, blob: { t: 0 }, cd: 0, jx: 0, jy: 0, distract: -1, distractT: 0, rollT: 0, marked: false, flash: 0 } as Enemy;
+  const worm = { ...blob, id: 5, kind: "blightWorm" } as Enemy;
+  const sim = { blobFlows: [], livingEnemy: () => undefined, effects: [{ kind: "splat", x: 5, y: 5, t: .2, r: .3, blob: 100, seed: 9 }, { kind: "boom", x: 1, y: 1, t: 0, r: 1 }] } as never;
+  splatLiquid(field, view, sim, [blob, worm], 1, false);
+  const near = kernels.filter(k => Math.hypot(k[0] - 120, k[1] - 120) < 40);
+  assert.equal(near.length, 3, "body and two lobes; worms stay squares");
+  const drops = kernels.length - 3;
+  assert.ok(drops >= 3 && drops <= 16, `${drops} droplets`);
+});
+
+test("a blow that takes a real share of a blob flings a splash", () => {
+  const sim = battle();
+  const e = sim.spawnAuxiliary("majorDarkling", 20, 10)!;
+  sim.hurtEnemy(e, 2);
+  assert.equal(sim.effects.filter(fx => fx.blob).length, 0, "a scratch");
+  sim.hurtEnemy(e, 30);
+  assert.equal(sim.effects.filter(fx => fx.blob).length, 1);
+});
