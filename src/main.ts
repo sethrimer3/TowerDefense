@@ -245,6 +245,7 @@ const defendPage = new DefendPage(el("defend"), {
   setCrispZoom: (value) => { save.settings.crispZoom = value; store(); },
   angleView: () => save.settings.angleView,
   setAngleView: (value) => { save.settings.angleView = value; setAngleView(value); store(); },
+  setBlobDarklings: (value) => { save.settings.blobDarklings = value; setBlobDarklings(value); store(); },
   orthogonal: (part) => save.settings[ORTHO_SETTING[part]],
   setOrthogonal: (part, value) => { save.settings[ORTHO_SETTING[part]] = value; setOrthogonal(part, value); store(); },
   showEmpty: () => save.settings.showEmpty,

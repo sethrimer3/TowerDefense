@@ -321,7 +321,7 @@ export type Arrow = {
    * one, and where this leg of its flight began; absent otherwise. */
   chain?: { next: number[]; from: Point };
 };
-export type Effect = { kind: "boom" | "dust" | "spark" | "firework" | "steam" | "splat"; x: number; y: number; t: number; r: number; seed?: number; /** A Sigil tower's blue ice-fire burst. */ blue?: true };
+export type Effect = { kind: "boom" | "dust" | "spark" | "firework" | "steam" | "splat"; x: number; y: number; t: number; r: number; seed?: number; /** A Sigil tower's blue ice-fire burst. */ blue?: true; /** A Blob Darkling's splash: the mass flung, in health (`blob-liquid.ts`). */ blob?: number };
 /** A cannon shell in flight: lobbed from the tower to where the target was. */
 export type Shell = {
   chronoReleased?: true;
@@ -1463,13 +1463,19 @@ export class DefendSim {
       const from = this.tallyOrigin(credit ?? origin);
       if (from?.building !== undefined) this.tally(from.building, Math.min(e.hp, hit), e.hp - hit <= 0 && (!e.fortressPart || e.fortressPart.role === "turret" && !this.livingEnemy(e.fortressPart.core)?.fortressParts?.some(p => p !== e && p.hp > 0 && p.fortressPart?.role === "turret")));
     }
+    const massBefore = e.hp;
     e.hp -= hit;
-    if (e.blob) { if (element === "explosion") blastBlob(this, e, hit); else refit(e); }
+    if (e.blob) {
+      if (element === "explosion") blastBlob(this, e, hit); else refit(e);
+      // A blow that takes a real share of it flings droplets (presentation).
+      if (e.hp > 0 && hit >= massBefore * BLOB_SIM.splashShare && this.effects.length < BLOB_SIM.maxSplashes)
+        this.effects.push({ kind: "splat", x: e.x, y: e.y, t: 0, r: enemySize(e), blob: hit * (element === "explosion" ? 2 : 1), seed: (e.id * 977 + Math.round(this.time * 60)) | 0 });
+    }
     if (flash) e.flash = 0.12;
     if (e.fortressPart) { const core = this.livingEnemy(e.fortressPart.core); if (core) refreshFortress(this, core); }
     if (e.hp <= 0) {
       const spider = isBlightSpider(e.kind);
-      this.effects.push({ kind: isBlightSlime(e.kind) || spider || e.blob ? "splat" : "spark", x: e.x, y: e.y, t: 0, r: enemySize(e) * (spider ? 1.6 : 1) });
+      this.effects.push({ kind: isBlightSlime(e.kind) || spider || e.blob ? "splat" : "spark", x: e.x, y: e.y, t: 0, r: enemySize(e) * (spider ? 1.6 : 1), ...(e.blob ? { blob: massBefore, seed: e.id } : {}) });
       if (e.venom) spreadVenom(this, e);
     }
     return true;
