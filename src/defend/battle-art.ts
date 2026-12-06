@@ -10,6 +10,7 @@ import { isBlightSlime } from "./blight-slime.ts";
 import { isBlightSpider } from "./blight-spider.ts";
 import { blobDarklingsOn, blobFlows } from "./blob-darklings.ts";
 import { blobField } from "./blob-field.ts";
+import { orthogonal } from "./outline-corners.ts";
 import { splatLiquid } from "./blob-liquid.ts";
 import { drawBlightSpider } from "./blight-spider-art.ts";
 import { drawBlightSlime, drawSlimeSplat } from "./blight-slime-art.ts";
@@ -194,9 +195,9 @@ export function drawUnits(b: Brush, sim: DefendSim, torches: Burning | null, hea
       const field = !simple.enemies && blobDarklingsOn() ? blobField() : null;
       if (field) {
         const m = b.c.getTransform();
-        field.begin(b.c.canvas.width, b.c.canvas.height);
+        field.begin(b.c.canvas.width, b.c.canvas.height, m.a * b.px / ART, m.e, m.f, orthogonal("blight"));
         splatLiquid(field, { a: m.a, e: m.e, d: m.d, f: m.f, px: b.px }, sim, sim.enemies.filter(e => !e.raidProxy && wormBodyVisible(e)), sim.time, !!simple.reduceMotion);
-        field.draw(b.c, sim.time);
+        field.draw(b.c);
       }
       const groups = new Map<string | undefined, Enemy[]>();
       for (const enemy of sim.enemies) if (!enemy.raidProxy && wormBodyVisible(enemy)) { const ink = sides!.ink(enemy.id); const group = groups.get(ink); if (group) group.push(enemy); else groups.set(ink, [enemy]); }

@@ -1,19 +1,19 @@
 /** Liquid Blob Darklings on the GPU: every blob is splatted as a few soft
- * kernels into a half-resolution field, and the field is drawn where it
- * passes a threshold, so blobs have smooth, wet edges and run together
- * like drops of tar the moment they touch (metaballs). One instanced draw
- * fills the field and one full-screen pass shades it: a near-black body,
- * deeper where it is thick, a glossy highlight from the field's slope, and
- * the Blight's ember glow breathing round its rim.
+ * kernels into a field, and the field is drawn where it passes a
+ * threshold, so blobs run together like drops of tar the moment they touch
+ * (metaballs). One instanced draw fills the field and one full-screen pass
+ * shades it.
  *
- * Cost grows with the blobs' screen area, not their count squared: a few
- * thousand blobs are a few thousand small quads. Both passes are clipped
+ * The field is laid on the board's art-pixel lattice, one field pixel to
+ * an art pixel, and shaded with hard edges in the Blight Essence palette
+ * (body, deep edge, sheen and glint on the upper left) inside a one-pixel
+ * burning rim, then copied up without smoothing: crisp pixel art that still
+ * flows like liquid. Cost grows with the blobs' area, not their count
+ * squared: a few thousand blobs are a few thousand small quads. Both passes are clipped
  * to the box the splats cover, and that box alone is copied to the board.
  * Presentation only. Without WebGL 2 the pixel blobs (`blob-darklings.ts`)
  * are drawn instead. */
 
-/** Field pixels per screen pixel. */
-export const FIELD_SCALE = 0.5;
 /** Where a single kernel's field crosses the threshold, as a share of its
  * radius: (1 − d²)² = ½ at d ≈ 0.541. Splat a blob of radius `r` with a
  * kernel of `r / KERNEL_EDGE`. */
@@ -52,38 +52,33 @@ const SHADE_FS = `#version 300 es
 precision highp float;
 uniform sampler2D field;
 uniform float scale;
-uniform float time;
+uniform int ortho;
 out vec4 color;
 float at(ivec2 p) { return texelFetch(field, p, 0).r / scale; }
+const float T = 0.5;
 void main() {
+  // One field pixel is one art pixel: hard edges, a pixel palette.
   ivec2 p = ivec2(gl_FragCoord.xy);
   vec2 here = texelFetch(field, p, 0).rg / scale;
   float v = here.r;
-  float T = 0.5;
-  float aa = max(fwidth(v), 0.02);
-  if (v < 0.16) { color = vec4(0.0); return; }
-  float body = smoothstep(T - aa, T + aa, v);
-  // The slope: light from the upper left (field y runs up in GL).
-  float gx = at(p + ivec2(1, 0)) - at(p - ivec2(1, 0));
-  float gy = at(p + ivec2(0, 1)) - at(p - ivec2(0, 1));
-  vec3 n = normalize(vec3(-gx * 2.2, -gy * 2.2, 1.0));
-  vec3 l = normalize(vec3(-0.55, 0.6, 0.6));
-  float spec = pow(max(dot(reflect(-l, n), vec3(0.0, 0.0, 1.0)), 0.0), 18.0);
-  float thick = clamp((v - T) / 1.2, 0.0, 1.0);
-  vec3 edge = vec3(0.11, 0.08, 0.15), core = vec3(0.02, 0.016, 0.028);
-  vec3 c = mix(edge, core, sqrt(thick));
-  c += vec3(0.48, 0.42, 0.55) * spec * (0.35 + 0.65 * (1.0 - thick));
-  // A thin crimson lip just inside the edge.
-  float lip = body * (1.0 - smoothstep(T, T + 0.22, v));
-  c = mix(c, vec3(0.36, 0.05, 0.1), lip * 0.55);
-  c = mix(c, vec3(0.92, 0.86, 0.95), clamp(here.g / max(v, 1e-3), 0.0, 1.0) * 0.8);
-  // The ember glow outside the rim, breathing.
-  float glow = smoothstep(0.16, T, v) * (1.0 - body);
-  float breathe = 0.8 + 0.2 * sin(time * 2.3 + float(p.x + p.y) * 0.02);
-  vec3 ember = vec3(0.83, 0.23, 0.02);
-  float a = body + glow * 0.55 * breathe;
-  vec3 rgb = c * body + ember * glow * 0.55 * breathe;
-  color = vec4(rgb, a);
+  float r = at(p + ivec2(1, 0)), l = at(p - ivec2(1, 0)), u = at(p + ivec2(0, 1)), d = at(p - ivec2(0, 1));
+  if (v < T) {
+    // The burning rim: one art pixel round the body, edge to edge only
+    // with orthogonal Blight outlines.
+    float n = max(max(r, l), max(u, d));
+    if (ortho == 0) n = max(n, max(max(at(p + ivec2(1, 1)), at(p - ivec2(1, 1))), max(at(p + ivec2(1, -1)), at(p - ivec2(1, -1)))));
+    color = n >= T ? vec4(0.55, 0.16, 0.03, 1.0) : vec4(0.0);
+    return;
+  }
+  bool edge = min(min(r, l), min(u, d)) < T;
+  vec2 g = vec2(r - l, u - d);
+  float lit = length(g) > 1e-5 ? dot(normalize(-g), normalize(vec2(-1.0, 1.0))) : 0.0;
+  vec3 c = vec3(0.02, 0.016, 0.028);                       // body
+  if (edge) c = vec3(0.07, 0.047, 0.094);                  // deep edge
+  if (edge && lit > 0.4) c = vec3(0.17, 0.13, 0.22);       // sheen
+  if (edge && lit > 0.82) c = vec3(0.48, 0.42, 0.55);      // glint
+  if (here.g / max(v, 1e-3) > 0.35) c = vec3(1.0);         // struck
+  color = vec4(c, 1.0);
 }`;
 
 type GL = WebGL2RenderingContext;
@@ -132,6 +127,9 @@ export class BlobField {
   private w = 0;
   private h = 0;
   private x0 = 0; private y0 = 0; private x1 = 0; private y1 = 0;
+  /** Screen pixels per art pixel, and where field pixel 0 starts on screen. */
+  private s = 1; private ox = 0; private oy = 0;
+  private ortho = false;
 
   constructor() {
     this.canvas = document.createElement("canvas");
@@ -183,9 +181,14 @@ export class BlobField {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  /** Starts a frame for a `screenW` × `screenH` board. */
-  begin(screenW: number, screenH: number) {
-    this.resize(Math.max(1, Math.ceil(screenW * FIELD_SCALE)), Math.max(1, Math.ceil(screenH * FIELD_SCALE)));
+  /** Starts a frame for a `screenW` × `screenH` board whose art pixels are
+   * `artPixel` screen pixels, on a lattice through screen point `x, y`.
+   * `ortho`: rims touch edge to edge only. */
+  begin(screenW: number, screenH: number, artPixel: number, x = 0, y = 0, ortho = false) {
+    const s = this.s = Math.max(0.25, artPixel);
+    this.ox = ((x % s) + s) % s - s; this.oy = ((y % s) + s) % s - s;
+    this.ortho = ortho;
+    this.resize(Math.max(1, Math.ceil(screenW / s) + 2), Math.max(1, Math.ceil(screenH / s) + 2));
     this.count = 0;
     this.x0 = this.y0 = Infinity; this.x1 = this.y1 = -Infinity;
   }
@@ -193,8 +196,8 @@ export class BlobField {
   /** A kernel centred on screen point `x, y`, `r` screen pixels across to
    * its edge, of `weight` (1 a whole blob), white with `flash` 0–1. */
   add(x: number, y: number, r: number, weight = 1, flash = 0) {
-    const s = FIELD_SCALE, fx = x * s, fy = y * s, fr = r * s;
-    if (fr <= 0.2 || weight <= 0) return;
+    const s = this.s, fx = (x - this.ox) / s, fy = (y - this.oy) / s, fr = r / s;
+    if (fr <= 0.3 || weight <= 0) return;
     if (fx + fr < 0 || fy + fr < 0 || fx - fr > this.w || fy - fr > this.h) return;
     if (this.count * 4 >= this.data.length) {
       const grown = new Float32Array(this.data.length * 2); grown.set(this.data); this.data = grown;
@@ -210,8 +213,8 @@ export class BlobField {
   get empty() { return this.count === 0; }
 
   /** Renders the frame's splats and draws them onto `c` (identity
-   * transform, screen pixels), smoothed up from the field. */
-  draw(c: CanvasRenderingContext2D, seconds: number) {
+   * transform, screen pixels), each field pixel an art pixel. */
+  draw(c: CanvasRenderingContext2D) {
     if (!this.count) return;
     const gl = this.gl;
     const x0 = Math.max(0, Math.floor(this.x0) - 2), y0 = Math.max(0, Math.floor(this.y0) - 2);
@@ -222,11 +225,11 @@ export class BlobField {
     // The whole canvas, so smoothing at the copied box's edge reads nothing stale.
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.enable(gl.SCISSOR_TEST);
-    gl.scissor(x0, gy, bw, bh);
-    // The field.
+    // The field, cleared whole: the shading reads a pixel past the box.
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo);
     gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.SCISSOR_TEST);
+    gl.scissor(x0, gy, bw, bh);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     gl.useProgram(this.splat);
     gl.uniform2f(gl.getUniformLocation(this.splat, "size"), this.w, this.h);
@@ -244,16 +247,16 @@ export class BlobField {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.uniform1i(gl.getUniformLocation(this.shade, "field"), 0);
     gl.uniform1f(gl.getUniformLocation(this.shade, "scale"), this.scale);
-    gl.uniform1f(gl.getUniformLocation(this.shade, "time"), seconds);
+    gl.uniform1i(gl.getUniformLocation(this.shade, "ortho"), this.ortho ? 1 : 0);
     gl.bindVertexArray(this.shadeVao);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
     gl.disable(gl.SCISSOR_TEST);
-    const s = 1 / FIELD_SCALE;
+    const s = this.s;
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.imageSmoothingEnabled = true;
-    c.drawImage(this.canvas, x0, y0, bw, bh, x0 * s, y0 * s, bw * s, bh * s);
+    c.imageSmoothingEnabled = false;
+    c.drawImage(this.canvas, x0, y0, bw, bh, this.ox + x0 * s, this.oy + y0 * s, bw * s, bh * s);
     c.restore();
     this.count = 0;
   }
