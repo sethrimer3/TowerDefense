@@ -90,6 +90,7 @@ import { ZONE_STORIES, zoneStory, type ZoneStory } from "./zone-stories.ts";
 import { StoryScroll } from "../ui/story-scroll.ts";
 import type { Box, Tutorial } from "../ui/tutorial.ts";
 import { inspectable, type Armed } from "./inspect.ts";
+import { blobDarklingsOn } from "./blob-darklings.ts";
 import type { OutlinePart } from "./outline-corners.ts";
 
 /** The board's orthogonal outline checkboxes, above Angle view. */
@@ -1254,6 +1255,7 @@ export class DefendPage {
     // The keep's guards fight in Defend, mustering where the watchmen walked.
     this.menu.dismiss();
     this.sim = new DefendSim(map, { ...this.save.levels }, (defendRandom("rolls")() * 2147483648) | 0, { ...this.bonuses(), watch: cityWatch(this.save.keepRanks) });
+    this.sim.blobs = blobDarklingsOn();
     restoreOrders(this.sim);
     // Kills for the side panel: tallied by the building whose shot, troop or fire landed the blow.
     const kills = (this.kills = new Map());

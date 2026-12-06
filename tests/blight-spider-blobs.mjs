@@ -66,6 +66,24 @@ try {
       const crowd = Array.from({ length: 60 }, (_, i) => enemy(kinds[1 + i % 3], 300 + i, 2 + (i % 10) * .4, 2 + Math.floor(i / 10) * .45));
       march(c, crowd, 30);
     }, S);
+    // In the battle: a packed horde pooling into bigger blobs, then a blast
+    // breaking the biggest apart. Drawn around the horde.
+    const live = new DefendSim(generateCity(fitLayout(defaultLayout()), 3), Object.fromEntries(UPGRADES.map(u => [u.id, 0])), 4);
+    live.breakT = 1e9; live.soldiers = []; live.civilians = []; live.blobs = true;
+    live.beginManualWave(12, 1000, 60);
+    for (let i = 0; i < 60; i++) { const e = live.spawnAuxiliary(i % 7 ? 'darkling' : 'largeDarkling', 20 + (i % 10) * .3, 10 + Math.floor(i / 10) * .3); e.freeze = 30; }
+    const view = (c, focus) => { c.save(); c.translate(S / 2 - focus.x * px, S / 2 - focus.y * px); const was = sim; drawUnits({ c, px }, live, null, false, undefined, { merged: true }, outline, undefined, {}); c.restore(); };
+    const centre = () => { const n = live.enemies.length || 1; return { x: live.enemies.reduce((s, e) => s + e.x, 0) / n, y: live.enemies.reduce((s, e) => s + e.y, 0) / n }; };
+    const run = (seconds, c) => { for (let t = 0; t < seconds; t += 1 / 30) { live.step(1 / 30); view(scratch(), centre()); } view(c, centre()); };
+    card(`horde: ${live.enemies.length} blobs`, c => view(c, centre()), S);
+    let counts = [];
+    for (const s of [2, 2, 3]) card(`pooling… ${(run(s, scratch()), live.enemies.length)} blobs`, c => { counts.push(live.enemies.length); view(c, centre()); }, S);
+    card('a blast', c => {
+      const big = live.enemies.reduce((a, b) => a.hp > b.hp ? a : b);
+      live.explode(big.x, big.y, { r: .4, damage: big.hp * .25 / 5 });
+      for (let t = 0; t < .2; t += 1 / 30) { live.step(1 / 30); view(scratch(), centre()); }
+      view(c, centre());
+    }, S);
     setBlobDarklings(false);
     for (const kind of ['blightSpider']) {
       const p = document.createElement('canvas'); paintPortrait(p, kind); p.style.cssText = 'width:96px;height:96px;image-rendering:pixelated';

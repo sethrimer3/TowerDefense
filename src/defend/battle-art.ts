@@ -8,7 +8,7 @@ import { drawDarkBlade, drawTears } from "./dark-blade-art.ts";
 import { isDarkBlade } from "./dark-blade.ts";
 import { isBlightSlime } from "./blight-slime.ts";
 import { isBlightSpider } from "./blight-spider.ts";
-import { blobDarklingsOn } from "./blob-darklings.ts";
+import { blobDarklingsOn, blobFlows } from "./blob-darklings.ts";
 import { drawBlightSpider } from "./blight-spider-art.ts";
 import { drawBlightSlime, drawSlimeSplat } from "./blight-slime-art.ts";
 import { drawWormShadow, wormBodyVisible } from "./blight-worm-art.ts";
@@ -192,6 +192,7 @@ export function drawUnits(b: Brush, sim: DefendSim, torches: Burning | null, hea
       for (const [ink, group] of groups) {
         const rim = outline!.ink(ink);
         const pixels = group.filter(e => ENEMIES[e.kind].darkPixels);
+        if (sim.blobFlows?.length && ink === PORTAL_UNIT_INK) pixels.push(...blobFlows(sim));
         if (pixels.length) {
           outline!.mergePixelGaps();
           drawDarklingBodies(u, pixels, !simple.enemies, sim.time, n => outline!.bodyPixels(n), simple.reduceMotion);

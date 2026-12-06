@@ -15,14 +15,15 @@
  * sheen pixels. Presentation only: the simulation, contact, packing and
  * replays are unchanged. The Blight Worms keep their joined squares.
  *
- * Groundwork for blobs that truly merge, shrink and split in the battle:
- * `blobRadius` already sizes a blob by its health, so a merged blob's
- * pooled health would draw it larger with no other change here. */
+ * In the battle (`blobs.ts`) a blob's health is its mass: `blobRadius`
+ * sizes it by mass, so merged blobs draw larger and blasted ones smaller,
+ * and `drawBlobFlows` draws an absorbed blob flowing into its new body. */
 import { ENEMIES } from "./catalog.ts";
 import { ART } from "./art-scale.ts";
 import { blightDrawnPixels } from "./blight-size.ts";
 import { perlin } from "../ui/currency-icons.ts";
-import type { Enemy } from "./sim.ts";
+import { BLOB_SIM, kindForMass } from "./blobs.ts";
+import type { DefendSim, Enemy } from "./sim.ts";
 
 let on = false;
 /** Whether Darklings are drawn as blobs. */
@@ -55,9 +56,13 @@ export const BLOB = {
   still: 0.03,
 } as const;
 
-/** A blob's radius in art pixels: its drawn half-width, shrunk so its
- * area follows the health it has left. */
-export function blobRadius(e: Pick<Enemy, "kind" | "hp" | "maxHp">) {
+/** A blob's radius in art pixels. A battle blob (`blob` set) is sized by
+ * its mass, a Mini's brood of 2 two art pixels across, a Darkling's 10
+ * three, a Significant's 498 eight, so merged blobs grow; any other
+ * Darkling by its drawn half-width, shrunk so its area follows the health
+ * it has left. */
+export function blobRadius(e: Pick<Enemy, "kind" | "hp" | "maxHp" | "blob">) {
+  if (e.blob) return Math.max(1, Math.pow(Math.max(0, e.hp) / 2, 0.25));
   const full = blightDrawnPixels(e.kind)! / 2;
   const share = e.maxHp > 0 ? Math.max(BLOB.minArea, Math.min(1, e.hp / e.maxHp)) : 1;
   return full * Math.sqrt(share);
@@ -184,6 +189,21 @@ export function makeMask(r: number, heading: number, level: number, ripple: numb
   }
   if (!rows.length) rows.push(-1, -1, 1, 0, -1, 1);
   return { rows: Int8Array.from(rows), sheen: Int8Array.from(sheen), glint: Int8Array.from(glint) };
+}
+
+/** Stand-in blobs for absorbed blobs still flowing into the blob that took
+ * them in: sliding over and draining away as it swells. Drawn in the same
+ * batch, so they join it in one outline. */
+export function blobFlows(sim: Pick<DefendSim, "blobFlows" | "livingEnemy">): Enemy[] {
+  const out: Enemy[] = [];
+  for (const f of sim.blobFlows) {
+    const into = sim.livingEnemy(f.into);
+    if (!into) continue;
+    const k = Math.min(1, f.t / BLOB_SIM.flow), ease = k * k * (3 - 2 * k);
+    const mass = f.mass * (1 - ease) + 0.5;
+    out.push({ id: -1 - out.length, kind: kindForMass(mass), x: f.x + (into.x - f.x) * ease, y: f.y + (into.y - f.y) * ease, hp: mass, maxHp: mass, blob: { t: 0 }, cd: 0, jx: 0, jy: 0, distract: -1, distractT: 0, rollT: 0, marked: false, flash: 0 });
+  }
+  return out;
 }
 
 const SHEEN = "#2c2238", GLINT = "#7a6a8c";

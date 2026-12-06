@@ -819,7 +819,7 @@ A Dark One enemy consisting of a five-by-five black art-pixel square with a port
 A Dark One spider that skitters among the Darkling hordes of the odd waves 3 to 19. Killing it bursts its body, throwing six Darklings out in a ring round it.
 
 **Blob Darkling**:
-A Darkling drawn, by the Blob darklings setting, as a creeping glob of dark slime instead of a square: it reaches forward, snaps its rear up and wobbles, and shrinks as it is hurt. Touching blobs flow together into one mass. A look only; the battle is unchanged.
+A Darkling, with the Blob darklings setting, as a creeping glob of dark slime instead of a square: it reaches forward, snaps its rear up and wobbles. Its health is its mass: born with its whole brood's health, it shrinks as it is hurt and dies whole instead of splitting. Touching blobs merge into larger ones, and a big blast breaks one into smaller blobs.
 
 **Blight Worm**:
 A Dark One boss of fifty touching five-by-five art-pixel segments. It wanders and bounces on the surface, turning back toward the city more often when far away, each segment striking in turn, then burrows as an immune shadow straight toward a random standing building. It bounces at the playing-field edges and emerges after reaching that target and spending one uninterrupted second outside placed building tiles. Dirt sprays heavily from each head and lightly from the body; underground damage is one quarter of its former strength. Heads take four times damage; cuts create independent worms, and each destroyed segment releases three Significant Darklings. Pieces of three segments or fewer die and release their offspring.
