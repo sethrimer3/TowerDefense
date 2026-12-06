@@ -11,9 +11,12 @@
  *   slug's rhythm paced by the distance it covers, with a slow sideways
  *   sway. Standing still it settles round and breathes.
  * - **Wrapping.** A blob held against a building or wall spreads round it
- *   over a couple of seconds: a film of small kernels along the faces of
- *   the building's cells nearest it, as far as its mass reaches, thinning
- *   towards the tip, while its body sinks into the film.
+ *   over four seconds, easing in and out: a film of small kernels along the
+ *   faces of the building's cells nearest it (kept once found, so it
+ *   outlives the building), as far as its mass reaches, thinning towards
+ *   the tip, while its body sinks into the film. When the building falls or
+ *   the blob moves on, the film shrinks back and is drawn into the blob
+ *   over 1.8 seconds.
  * - **Merging.** Surface tension (the seams in `blob-field.ts`) holds
  *   pressing blobs apart until the battle merges them. Absorbed blobs
  *   (`DefendSim.blobFlows`) then slide into the blob that took them in, and
@@ -24,7 +27,7 @@
  *   effect's 0.6 seconds, and a small ripple runs from the wound. Droplets
  *   are a hash of the effect's seed: no state, no random draws. */
 import { ENEMIES } from "./catalog.ts";
-import { BLOB_MASS, BLOB_SIM, type BlobKind } from "./blobs.ts";
+import { BLOB_MASS, BLOB_RADIUS, BLOB_SIM, type BlobKind } from "./blobs.ts";
 import { BODY, KERNEL_EDGE, SPRAY, type BlobField } from "./blob-field.ts";
 import { lurches } from "./blight-gait.ts";
 import { ART } from "./art-scale.ts";
@@ -35,7 +38,7 @@ type LiquidSim = Pick<DefendSim, "blobFlows" | "livingEnemy" | "effects"> & Part
 
 export const LIQUID = {
   /** Radius in cells of a blob of mass m: `size` × ∛m. */
-  size: 0.07,
+  size: BLOB_RADIUS,
   /** Cells covered per creep cycle, per cell of radius. */
   stride: 2.6,
   /** Seconds per breath when still. */
@@ -46,9 +49,9 @@ export const LIQUID = {
   swing: 0.35,
   /** The seconds a splash lasts (the sim's effects all last 0.6). */
   splash: 0.6,
-  /** Seconds to spread fully round a building, and to draw back off it. */
-  wrap: 2,
-  unwrap: 0.6,
+  /** Seconds to spread fully round a building, and to draw back in off it. */
+  wrap: 4,
+  unwrap: 1.8,
   /** Droplets' fall, in cells a second squared. */
   gravity: 9,
 } as const;
@@ -63,7 +66,7 @@ export function liquidMass(e: Pick<Enemy, "kind" | "hp" | "maxHp" | "blob">) {
 /** Radius in cells. */
 export const liquidRadius = (mass: number) => LIQUID.size * Math.cbrt(Math.max(0.5, mass));
 
-type Creep = { x: number; y: number; angle: number; travelled: number; time: number; moved: number; wrap: number; wall: number; qx: number; qy: number };
+type Creep = { x: number; y: number; angle: number; travelled: number; time: number; moved: number; wrap: number; wall: number; qx: number; qy: number; film: Float32Array | null; held: number; clinging: boolean };
 const creeps = new WeakMap<Enemy, Creep>();
 
 const hash = (a: number, b: number) => {
@@ -94,40 +97,53 @@ function wallNear(sim: LiquidSim, x: number, y: number, reach: number) {
   return best;
 }
 
-/** A blob of radius `r` spread `wrap` of the way round building `id` from
- * `qx, qy`: a film along the open faces of its cells. */
-function film(field: BlobField, v: View, sim: LiquidSim, id: number, qx: number, qy: number, r: number, wrap: number) {
-  const map = sim.map!, k = v.a * v.px / KERNEL_EDGE;
-  const thick = Math.max(0.09, 0.4 * r);
-  const reach = wrap * Math.min(4, Math.PI * r * r * 0.7 / thick + r);
-  if (reach < 0.05) return;
+/** The open faces of building `id`'s cells within `reach` of `qx, qy`,
+ * sampled every `step` cells: x, y, outward normal and distance from the
+ * contact point, five numbers a point, nearest first. Faces against its
+ * own cells or a neighbour's are closed. */
+function filmPoints(sim: LiquidSim, id: number, qx: number, qy: number, reach: number, step: number) {
+  const map = sim.map!, out: number[][] = [];
   const owns = (cx: number, cy: number) => cx >= 0 && cy >= 0 && cx < CELLS_W && cy < CELLS_H && map.owner[cellIndex(cx, cy)] === id;
-  const step = thick * 1.1;
-  // Each open face: start corner, direction along it, outward normal.
+  // Each face: start corner, direction along it, outward normal.
   const faces = [[0, 0, 1, 0, 0, -1], [1, 0, 0, 1, 1, 0], [1, 1, -1, 0, 0, 1], [0, 1, 0, -1, -1, 0]] as const;
+  const n = Math.max(1, Math.round(1 / step));
   for (let cy = Math.floor(qy - reach) - 1; cy <= Math.floor(qy + reach); cy++) for (let cx = Math.floor(qx - reach) - 1; cx <= Math.floor(qx + reach); cx++) {
     if (!owns(cx, cy)) continue;
     for (const [fx, fy, dx, dy, nx, ny] of faces) {
-      // Open faces only: not against its own cells or a neighbour's.
       const ncx = cx + nx, ncy = cy + ny;
       if (ncx < 0 || ncy < 0 || ncx >= CELLS_W || ncy >= CELLS_H || map.owner[cellIndex(ncx, ncy)] >= 0) continue;
-      const n = Math.max(1, Math.round(1 / step));
       for (let i = 0; i < n; i++) {
-        const along = (i + 0.5) / n, px = cx + fx + dx * along, py = cy + fy + dy * along;
-        const d = Math.hypot(px - qx, py - qy);
-        if (d > reach) continue;
-        const t = thick * (1 - 0.5 * d / reach);
-        field.add(sx(v, px + nx * t * 0.3), sy(v, py + ny * t * 0.3), t * k, 0.85);
+        const along = (i + 0.5) / n, px = cx + fx + dx * along, py = cy + fy + dy * along, d = Math.hypot(px - qx, py - qy);
+        if (d <= reach) out.push([px, py, nx, ny, d]);
       }
     }
   }
+  return Float32Array.from(out.sort((a, b) => a[4] - b[4]).flat());
 }
+
+/** The film round a building: `points` (`filmPoints`) out to `spread` of
+ * the blob's reach, each `pull` of the way drawn back into the blob at
+ * `bx, by` (0 while it clings, 1 once it has let go). */
+function film(field: BlobField, v: View, points: Float32Array, r: number, spread: number, bx: number, by: number, pull: number) {
+  const k = v.a * v.px / KERNEL_EDGE, thick = Math.max(0.09, 0.4 * r);
+  const reach = spread * filmReach(r);
+  if (reach < 0.05) return;
+  for (let i = 0; i < points.length; i += 5) {
+    const d = points[i + 4];
+    if (d > reach) break;
+    const t = thick * (1 - 0.5 * d / reach) * (1 - 0.4 * pull);
+    const px = points[i] + points[i + 2] * t * 0.3, py = points[i + 1] + points[i + 3] * t * 0.3;
+    field.add(sx(v, px + (bx - px) * pull), sy(v, py + (by - py) * pull), t * k, 0.85);
+  }
+}
+/** How far a blob of radius `r` can spread round a building, in cells. */
+const filmReach = (r: number) => Math.min(4, Math.PI * r * r * 0.7 / Math.max(0.09, 0.4 * r) + r);
 
 /** The kernels of one blob at battle time `time`. */
 function splatBlob(field: BlobField, v: View, sim: LiquidSim, e: Enemy, time: number | undefined, still: boolean) {
   const mass = liquidMass(e), r = liquidRadius(mass);
   let s = creeps.get(e);
-  if (!s) creeps.set(e, (s = { x: e.x, y: e.y, angle: e.facing ? Math.atan2(e.facing.y, e.facing.x) : Math.PI / 2, travelled: hash(e.id, 7) * 10, time: time ?? 0, moved: -1e9, wrap: 0, wall: -1, qx: 0, qy: 0 }));
+  if (!s) creeps.set(e, (s = { x: e.x, y: e.y, angle: e.facing ? Math.atan2(e.facing.y, e.facing.x) : Math.PI / 2, travelled: hash(e.id, 7) * 10, time: time ?? 0, moved: -1e9, wrap: 0, wall: -1, qx: 0, qy: 0, film: null, held: 0, clinging: false }));
   let dt = 0;
   if (time !== undefined && !still) {
     dt = time - s.time;
@@ -147,13 +163,23 @@ function splatBlob(field: BlobField, v: View, sim: LiquidSim, e: Enemy, time: nu
   }
   const t = time ?? 0;
   const moving = still ? 0 : Math.min(1, Math.max(0, 1 - (t - s.moved) * 3));
-  // Held against a building, it spreads round it.
+  // Held against a building, it spreads round it, slowly, and when the
+  // building falls or it moves on, the film lets go and is drawn back in.
   const wall = wallNear(sim, e.x, e.y, r + 0.1);
-  if (wall && (wall.id !== s.wall || s.wrap <= 0)) { s.wall = wall.id; }
-  if (wall && wall.id === s.wall) { s.qx = wall.x; s.qy = wall.y; }
-  const pressed = !!wall && wall.id === s.wall && moving < 0.5;
-  s.wrap = still ? (pressed ? 1 : 0) : Math.max(0, Math.min(1, s.wrap + (pressed ? dt / LIQUID.wrap : -dt / LIQUID.unwrap)));
-  if (s.wrap > 0.02 && s.wall >= 0) film(field, v, sim, s.wall, s.qx, s.qy, r, s.wrap * s.wrap * (3 - 2 * s.wrap));
+  if (wall && wall.id !== s.wall && s.wrap <= 0.02) { s.wall = wall.id; s.film = null; }
+  const clinging = !!wall && wall.id === s.wall && moving < 0.5;
+  if (clinging && (!s.film || Math.hypot(wall!.x - s.qx, wall!.y - s.qy) > 0.25)) {
+    s.qx = wall!.x; s.qy = wall!.y;
+    s.film = filmPoints(sim, s.wall, s.qx, s.qy, filmReach(r), Math.max(0.09, 0.4 * r) * 1.1);
+  }
+  if (clinging !== s.clinging) { s.clinging = clinging; s.held = s.wrap; }
+  s.wrap = still ? (clinging ? 1 : 0) : Math.max(0, Math.min(1, s.wrap + (clinging ? dt / LIQUID.wrap : -dt / LIQUID.unwrap)));
+  if (s.wrap > 0.02 && s.film) {
+    const ease = (u: number) => u * u * (3 - 2 * u);
+    // Letting go, it is drawn in along its length as it shrinks back.
+    const pull = clinging || s.held <= 0 ? 0 : 1 - ease(s.wrap / s.held);
+    film(field, v, s.film, r, ease(s.wrap), e.x, e.y, pull);
+  } else if (!clinging) s.film = null;
   const sink = 1 - 0.3 * s.wrap;
   const phase = s.travelled * Math.PI * 2;
   const breath = still ? 0 : Math.sin(t * Math.PI * 2 / LIQUID.breath + e.id) * 0.06;
