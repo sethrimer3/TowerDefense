@@ -30,6 +30,7 @@ import { stepBlackHoles, stepPoison } from "./hostile-attacks.ts";
 import { stepTears, type Tear } from "./dark-blade.ts";
 import { isBlightSlime } from "./blight-slime.ts";
 import { BLIGHT_SPIDER, isBlightSpider } from "./blight-spider.ts";
+import { BLOB_SIM, blobEssence, blastBlob, initBlob, isBlobKind, kindForMass as kindForPiece, mergeBlobs, refit, type BlobPiece } from "./blobs.ts";
 import { stepSiegeShots, type SiegeAim, type SiegeShot } from "./siege.ts";
 /** Real-time DEFEND simulation. Units move freely in continuous cell
  * coordinates (1 unit = 1 cell); the procedural city supplies the solid
@@ -200,6 +201,9 @@ export type Enemy = {
   breath?: { dx: number; dy: number; t: number };
   /** What a siege engine is shooting at; absent while it rolls on. */
   aim?: SiegeAim;
+  /** A Blob Darkling (`blobs.ts`): when it last merged or split. Its health
+   * is its mass. Absent unless `DefendSim.blobs` made it. */
+  blob?: { t: number; into?: number };
 };
 
 export type Soldier = {
@@ -472,6 +476,15 @@ export class DefendSim {
   trails: TrailPlan | null = null;
   private trailKey = "";
   enemies: Enemy[] = [];
+  /** Blob Darklings (the Blob darklings setting): Darklings carry their
+   * brood's health, merge and break apart (`blobs.ts`). Off in replays. */
+  blobs = false;
+  /** Blob pieces a blast broke off, released at the next sweep. */
+  readonly blobPieces: BlobPiece[] = [];
+  /** Presentation: blobs flowing into the blob that absorbed them, aged by
+   * `tick` for `BLOB_SIM.flow` seconds. */
+  blobFlows: { x: number; y: number; mass: number; into: number; t: number }[] = [];
+  private blobMergeAt = 0;
   soldiers: Soldier[] = [];
   civilians: Civilian[] = [];
   arrows: Arrow[] = [];
@@ -896,7 +909,7 @@ export class DefendSim {
           this.slain[e.kind]++;
           this.stats.current.slain++;
           const root = this.wormRoot.get(e.id);
-          this.essence += essenceFor(e.kind, e.id, this.essenceSeed, root === undefined ? 1 : bossLuck(this.essenceSeed, root));
+          this.essence += e.blob ? blobEssence(e.maxHp) : essenceFor(e.kind, e.id, this.essenceSeed, root === undefined ? 1 : bossLuck(this.essenceSeed, root));
         }
         if (e.fortressParts) for (const part of e.fortressParts) part.hp = 0;
         bury(this, e);
@@ -908,7 +921,7 @@ export class DefendSim {
           if (egg) egg.abilityT = 5;
         }
         const splits = ENEMIES[e.kind].splits;
-        if (splits) for (let n = 0; n < splits.count && this.waveSpawned < waveCap(this.wave); n++, this.waveSpawned++) hatched.push(this.hatch(splits.into, e, n, splits.count));
+        if (splits && !e.blob) for (let n = 0; n < splits.count && this.waveSpawned < waveCap(this.wave); n++, this.waveSpawned++) hatched.push(this.hatch(splits.into, e, n, splits.count));
       }
       if (processed && processedDeath) {
         cullShortWorms(this.enemies);
@@ -918,6 +931,7 @@ export class DefendSim {
     this.enemies = this.enemies.filter((e) => e.hp > 0);
     this.shieldGenerators = this.shieldGenerators.filter(e => e.hp > 0);
     this.enemies.push(...hatched);
+    if (this.blobPieces.length || this.blobs) this.sweepBlobs();
     if (this.enemies.some(e => isBlightWorm(e.kind))) {
       const alive = new Set(this.enemies.map(e => e.id));
       for (const e of this.enemies) if (isBlightWorm(e.kind) && e.worm && e.leader !== undefined && !alive.has(e.leader)) promoteWorm(this, e);
@@ -931,6 +945,10 @@ export class DefendSim {
 
   /** Effects age, scorches cool, hit flashes fade. */
   private tick(dt: number) {
+    if (this.blobFlows.length) {
+      for (const f of this.blobFlows) f.t += dt;
+      this.blobFlows = this.blobFlows.filter(f => f.t < BLOB_SIM.flow);
+    }
     if (this.mageBolts.length) {
       for (const b of this.mageBolts) b.t += dt;
       this.mageBolts = this.mageBolts.filter(b => b.t < b.life);
@@ -1121,6 +1139,32 @@ export class DefendSim {
     return young;
   }
 
+  /** Releases the blob pieces blasts broke off, then lets touching blobs
+   * merge (`blobs.ts`). */
+  private sweepBlobs() {
+    for (const p of this.blobPieces) {
+      const open = p.x > 0 && p.y > 0 && p.x < CELLS_W && p.y < CELLS_H && !blocked(this.solid, p.x, p.y);
+      const at = open ? p : p.from;
+      const piece = this.waveSpawned < waveCap(this.wave) ? this.newEnemy(kindForPiece(p.hp), at.x, at.y) : null;
+      if (!piece) {
+        // No room in the wave: the piece stays in its blob, if it lives.
+        if (p.from.hp > 0) { p.from.hp += p.hp; p.from.maxHp += p.maxHp; refit(p.from); }
+        continue;
+      }
+      piece.hp = p.hp; piece.maxHp = p.maxHp; piece.blob = { t: this.time }; piece.cd = 0.4;
+      this.enemies.push(piece);
+      this.waveSpawned++;
+    }
+    this.blobPieces.length = 0;
+    if (!this.blobs || this.time < this.blobMergeAt) return;
+    this.blobMergeAt = this.time + BLOB_SIM.mergePeriod;
+    const gone = mergeBlobs(this);
+    if (!gone.size) return;
+    this.enemies = this.enemies.filter(e => !gone.has(e));
+    // Absorbed, not killed: no kill, Essence, corpse or brood.
+    for (const e of gone) { this.blobFlows.push({ x: e.x, y: e.y, mass: e.hp, into: e.blob!.into!, t: 0 }); e.hp = 0; }
+  }
+
   spawnAuxiliary(kind: EnemyKind, x: number, y: number): Enemy | null {
     if (this.waveSpawned >= waveCap(this.wave)) return null;
     const enemy = this.newEnemy(kind, x, y);
@@ -1150,6 +1194,7 @@ export class DefendSim {
       ...(ENEMIES[kind].shield ? { shieldHp: ENEMIES[kind].shield!.hp } : {}),
     };
     if (ENEMIES[kind].shield) this.shieldGenerators.push(enemy);
+    if (this.blobs && isBlobKind(kind)) initBlob(enemy, this.time);
     if (this.enemyLookupActive) this.enemyLookup.set(enemy.id, enemy);
     return enemy;
   }
@@ -1419,11 +1464,12 @@ export class DefendSim {
       if (from?.building !== undefined) this.tally(from.building, Math.min(e.hp, hit), e.hp - hit <= 0 && (!e.fortressPart || e.fortressPart.role === "turret" && !this.livingEnemy(e.fortressPart.core)?.fortressParts?.some(p => p !== e && p.hp > 0 && p.fortressPart?.role === "turret")));
     }
     e.hp -= hit;
+    if (e.blob) { if (element === "explosion") blastBlob(this, e, hit); else refit(e); }
     if (flash) e.flash = 0.12;
     if (e.fortressPart) { const core = this.livingEnemy(e.fortressPart.core); if (core) refreshFortress(this, core); }
     if (e.hp <= 0) {
       const spider = isBlightSpider(e.kind);
-      this.effects.push({ kind: isBlightSlime(e.kind) || spider ? "splat" : "spark", x: e.x, y: e.y, t: 0, r: enemySize(e) * (spider ? 1.6 : 1) });
+      this.effects.push({ kind: isBlightSlime(e.kind) || spider || e.blob ? "splat" : "spark", x: e.x, y: e.y, t: 0, r: enemySize(e) * (spider ? 1.6 : 1) });
       if (e.venom) spreadVenom(this, e);
     }
     return true;

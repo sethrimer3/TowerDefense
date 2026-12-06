@@ -6,11 +6,12 @@ import { cellCenter, center, nearestPoint, blocked } from "./pathing.ts";
 import type { Point } from "./pathing.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
 import { lureOf } from "./bait.ts";
+import { blobDamage } from "./blobs.ts";
 
 export function bannerBonus(sim: DefendSim, e: Enemy) {
   return sim.bannerCarriers.some(c => c.hp > 0 && c.id !== e.id && sq(c.x - e.x) + sq(c.y - e.y) <= 16);
 }
-export const enemyDamage = (sim: DefendSim, e: Enemy) => (e.raisedDamage ?? ENEMIES[e.kind].damage) * (bannerBonus(sim, e) ? 1.3 : 1);
+export const enemyDamage = (sim: DefendSim, e: Enemy) => (e.raisedDamage ?? (e.blob ? blobDamage(e.hp) : ENEMIES[e.kind].damage)) * (bannerBonus(sim, e) ? 1.3 : 1);
 export const enemySpeed = (sim: DefendSim, e: Enemy) => {
   const legs = e.fortressParts?.filter(p => p.fortressPart?.role === "leg");
   const multiplier = legs?.length ? fortressLegs(e) / legs.length : 1;

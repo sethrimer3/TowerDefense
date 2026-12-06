@@ -59,3 +59,100 @@ test("a blob crawls: reaches out, snaps up, settles, on the art-pixel lattice", 
     assert.equal(gaitPosition(worm, 2), worm);
   } finally { setBlobDarklings(false); }
 });
+
+// ── In the battle (`blobs.ts`) ─────────────────────────────────────────
+import { UPGRADES } from "../src/defend/catalog.ts";
+import { DefendSim, type Levels } from "../src/defend/sim.ts";
+import { generateCity } from "../src/defend/citygen.ts";
+import { defaultLayout, fitLayout } from "../src/defend/layout.ts";
+import { waveDifficulty } from "../src/defend/waves.ts";
+import { BLOB_MASS, BLOB_SIM, blobDamage, kindForMass, mergeBlobs } from "../src/defend/blobs.ts";
+import { enemyDamage } from "../src/defend/enemy-abilities.ts";
+
+function battle(blobs = true) {
+  const sim = new DefendSim(generateCity(fitLayout(defaultLayout()), 3), Object.fromEntries(UPGRADES.map(u => [u.id, 0])) as Levels, 4);
+  sim.breakT = 1e9; sim.soldiers = []; sim.civilians = []; sim.blobs = blobs;
+  sim.beginManualWave(5, waveDifficulty(5), 1);
+  return sim;
+}
+const mass = (sim: DefendSim) => sim.enemies.reduce((s, e) => s + e.hp, 0);
+
+test("blob masses follow the brood and kinds follow the mass", () => {
+  assert.deepEqual(BLOB_MASS, { miniDarkling: 2, darkling: 10, largeDarkling: 38, majorDarkling: 168, significantDarkling: 498 });
+  for (const [kind, m] of Object.entries(BLOB_MASS)) assert.equal(kindForMass(m), kind);
+  assert.equal(kindForMass(19), "darkling"); assert.equal(kindForMass(20), "largeDarkling"); assert.equal(kindForMass(1000), "significantDarkling");
+  assert.equal(blobDamage(10), 2); assert.ok(Math.abs(blobDamage(38) - 3.9) < .02); assert.equal(blobDamage(1), 1);
+});
+
+test("a blob carries its brood's health and dies whole, in a splat", () => {
+  const off = battle(false).spawnAuxiliary("darkling", 20, 10)!;
+  assert.equal(off.hp, 6); assert.equal(off.blob, undefined);
+  const sim = battle();
+  const e = sim.spawnAuxiliary("darkling", 20, 10)!;
+  assert.equal(e.hp, 10); assert.ok(e.blob);
+  assert.equal(enemyDamage(sim, e), 2);
+  sim.hurtEnemy(e, 4);
+  assert.equal(e.kind, "darkling");
+  sim.hurtEnemy(e, 3);
+  assert.equal(e.kind, "miniDarkling", "it shrinks a kind as it wears away");
+  sim.hurtEnemy(e, 100);
+  sim.step(1 / 30);
+  assert.equal(sim.enemies.length, 0, "no brood");
+  assert.equal(sim.slain.miniDarkling, 1);
+  assert.ok(sim.effects.some(fx => fx.kind === "splat"));
+});
+
+test("touching settled blobs pool into the heavier one, once per pass, within the cap", () => {
+  const sim = battle();
+  const a = sim.spawnAuxiliary("darkling", 20, 10)!, b = sim.spawnAuxiliary("largeDarkling", 20.3, 10)!, far = sim.spawnAuxiliary("darkling", 26, 14)!;
+  assert.equal(mergeBlobs(sim).size, 0, "too fresh to merge");
+  sim.time += BLOB_SIM.settle;
+  const gone = mergeBlobs(sim);
+  assert.deepEqual([...gone], [a]);
+  assert.equal(b.hp, 48); assert.equal(b.maxHp, 48); assert.equal(b.kind, "largeDarkling");
+  assert.equal(far.hp, 10);
+  // Full blobs don't pool past the cap.
+  const big = battle(), c = big.spawnAuxiliary("significantDarkling", 20, 10)!, d = big.spawnAuxiliary("significantDarkling", 20.6, 10)!, e = big.spawnAuxiliary("darkling", 19.6, 10)!;
+  big.time += BLOB_SIM.settle;
+  mergeBlobs(big); big.time += BLOB_SIM.settle; mergeBlobs(big);
+  assert.equal(c.hp, 2 * BLOB_MASS.significantDarkling, "two Significants pool");
+  assert.equal(e.hp, BLOB_MASS.darkling, "but nothing more joins past the cap");
+  assert.ok(d);
+  for (const x of [c, d, e]) assert.ok(x.hp <= BLOB_SIM.maxMass);
+});
+
+test("the sweep removes absorbed blobs without a kill, and draws them flowing in", () => {
+  const sim = battle();
+  const a = sim.spawnAuxiliary("darkling", 20, 10)!, b = sim.spawnAuxiliary("darkling", 20.25, 10)!;
+  a.freeze = b.freeze = 5; // held touching
+  const before = mass(sim);
+  for (let i = 0; i < 90 && sim.enemies.length > 1; i++) sim.step(1 / 30);
+  assert.equal(sim.enemies.length, 1);
+  assert.ok(Math.abs(mass(sim) - before) < 1e-9, "mass kept");
+  assert.equal(Object.values(sim.slain).reduce((s, n) => s + n, 0), 0, "absorbed, not slain");
+  assert.equal(sim.blobFlows.length, 1);
+  assert.ok(a);
+});
+
+test("a big blast breaks a blob into equal pieces; a scratch doesn't", () => {
+  const sim = battle();
+  const e = sim.spawnAuxiliary("significantDarkling", 20, 10)!;
+  sim.hurtEnemy(e, 20, true, "ranged", undefined, false, "explosion");
+  sim.step(1 / 30);
+  assert.equal(sim.enemies.length, 1, "a 4% blast only wears it away");
+  sim.hurtEnemy(e, 300, true, "ranged", undefined, false, "explosion");
+  const left = e.hp * 3;
+  sim.step(1 / 30);
+  assert.equal(sim.enemies.length, 3, "a blast of over a third breaks it in three");
+  assert.ok(Math.abs(mass(sim) - left) < 1e-6);
+  assert.ok(sim.enemies.every(x => x.blob && Math.abs(x.hp - left / 3) < 1e-6));
+  const two = battle(), f = two.spawnAuxiliary("majorDarkling", 20, 10)!;
+  two.hurtEnemy(f, 40, true, "ranged", undefined, false, "explosion");
+  two.step(1 / 30);
+  assert.equal(two.enemies.length, 2);
+  // Blades never break one.
+  const cut = battle(), g = cut.spawnAuxiliary("majorDarkling", 20, 10)!;
+  cut.hurtEnemy(g, 100, true, "melee");
+  cut.step(1 / 30);
+  assert.equal(cut.enemies.length, 1);
+});
