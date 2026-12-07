@@ -1,4 +1,5 @@
-/** Cows, sheep and goats grazing in the city's fenced parks: a few mothers
+/** Beasts grazing in the city's fenced parks (cows, sheep and goats in a
+ * meadow, each zone its own: `HERDS`): a few mothers
  * to a park, each with her young. Presentation only, like the ducks: they
  * never enter `DefendSim`, its targeting, saves or random streams.
  *
@@ -20,10 +21,27 @@ import { CELLS_H, CELLS_W, cellInBounds, cellIndex, hash01 } from "./grid.ts";
 import { segDist, type FenceSection } from "./fences.ts";
 import { hasTree, pondDisc, pondField, treeCanopy } from "./park-geometry.ts";
 
-export type Species = "cow" | "sheep" | "goat" | "camel" | "gazelle" | "ostrich";
-/** Every beast, and the herds of each park look (`park-look.ts`). */
-export const SPECIES: readonly Species[] = ["cow", "sheep", "goat", "camel", "gazelle", "ostrich"];
-export const HERDS: Record<ParkClimate, readonly Species[]> = { meadow: ["cow", "sheep", "goat"], oasis: ["camel", "gazelle", "ostrich"] };
+/** Every beast. */
+export const SPECIES = [
+  "cow", "sheep", "goat", "camel", "gazelle", "ostrich", "salamander", "crab", "boar", "lizard", "yak", "reindeer",
+  "deer", "frog", "tortoise", "beetle", "peacock", "rabbit", "rat", "crow", "unicorn",
+] as const;
+export type Species = (typeof SPECIES)[number];
+/** The herds of each park look (`park-look.ts`). */
+export const HERDS: Record<ParkClimate, readonly Species[]> = {
+  meadow: ["cow", "sheep", "goat"], oasis: ["camel", "gazelle", "ostrich"], grotto: ["salamander", "crab"],
+  ashland: ["boar", "lizard"], tundra: ["yak", "reindeer"], mire: ["deer", "frog"], geode: ["tortoise", "beetle"],
+  garden: ["peacock", "rabbit"], starfield: ["deer", "rabbit"], blight: ["rat", "crow"], clover: ["rabbit", "unicorn"],
+};
+/** Coats a look keeps its beasts to (others wear any): the Mistwood's red
+ * deer and the starfield's white stags, the garden's black rabbits and the
+ * starfield's white ones, the crab of the grotto blue, unicorns lilac. */
+const HERD_COATS: Partial<Record<ParkClimate, Partial<Record<Species, readonly number[]>>>> = {
+  grotto: { crab: [0] }, mire: { deer: [0] }, starfield: { deer: [1], rabbit: [1] }, garden: { rabbit: [2] },
+  clover: { rabbit: [0, 1], unicorn: [0] },
+};
+/** Beasts long enough to keep further off a fence. */
+const LONG = new Set<Species>(["camel", "unicorn", "peacock"]);
 export type LivestockState = "graze" | "stand" | "walk" | "follow" | "frolic" | "rest" | "flee" | "dead";
 export type Animal = {
   id: number;
@@ -156,7 +174,7 @@ export class Livestock {
     const mothers = Math.max(1, Math.min(2, Math.floor(park.grass.length / 9)));
     for (let m = 0; m < mothers; m++) {
       if (this.animals.length >= LIVESTOCK.max) return;
-      const coat = coatOf(species, park.id, m);
+      const coat = coatOf(species, park.id, m, this.look);
       const mother = this.animal(species, false, coat, park, null);
       if (!mother) return;
       const young = m === 0 ? 1 + Math.floor(hash01(park.id, m, 803) * 2) : Math.floor(hash01(park.id, m, 803) * 3);
@@ -228,7 +246,7 @@ export class Livestock {
     if (!this.dry(x, y, 0.06)) return false;
     // Kept off a standing fence by half its length, so no part of it
     // stands over the rails.
-    const r = a.baby ? CLEARANCE.baby : a.species === "camel" ? CLEARANCE.camel : CLEARANCE.adult;
+    const r = a.baby ? CLEARANCE.baby : LONG.has(a.species) ? CLEARANCE.camel : CLEARANCE.adult;
     for (const s of this.byCell.get(i) ?? []) if (!s.broken && segDist(s, x, y) < r) return false;
     return true;
   }
@@ -418,9 +436,11 @@ export class Livestock {
 /** Which coat an animal of `species` wears in park `id` (mother `m`): cows
  * black-and-white or brown, now and then a black sheep, brown or white goats;
  * tawny or pale camels and gazelles, ostrich hens grey-brown, a second
- * mother a black-and-white cock. */
-function coatOf(species: Species, id: number, m: number) {
-  const r = hash01(id, m, 805);
+ * mother a black-and-white cock; elsewhere either coat, unless the look
+ * keeps to some (`HERD_COATS`). */
+function coatOf(species: Species, id: number, m: number, look: ParkClimate) {
+  const r = hash01(id, m, 805), only = HERD_COATS[look]?.[species];
+  if (only) return only[Math.floor(r * only.length)];
   return species === "sheep" ? (r < 0.15 ? 1 : 0) : species === "ostrich" ? (m === 0 ? 0 : 1) : r < 0.5 ? 0 : 1;
 }
 
