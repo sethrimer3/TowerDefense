@@ -1,4 +1,5 @@
 import { ART_NAMES } from "./art-overrides.ts";
+import { parkClimate, parkLookKey, type ParkClimate } from "./park-look.ts";
 import { sourcePixels, type ArtPiece } from "./sprite-source.ts";
 import { outlinePixels, spriteCanvas } from "./damage-art.ts";
 import { onPixelArt } from "./pixel-sprites.ts";
@@ -53,10 +54,11 @@ export type ParkArt = {
   mask: HTMLCanvasElement | null;
 };
 
+const caches = new Map<string, WeakMap<CityMap, ParkArt>>();
 let cache = new WeakMap<CityMap, ParkArt>();
 /** Recent art by what it's painted from, oldest first (`parksKey`). */
 let recent = new Map<string, ParkArt>();
-onPixelArt(()=>{cache=new WeakMap();recent=new Map();});
+onPixelArt(()=>{caches.clear();recent=new Map();});
 
 /** What the parks' art is painted from, one letter a cell: park, pond and
  * bridged water, so a city regenerated after an edit that left its parks
@@ -77,9 +79,12 @@ export const openAt = (art: ParkArt, x: number, y: number) =>
 
 /** `map`'s park art, baked on first use. */
 export function parkArt(map: CityMap): ParkArt {
+  const look = parkLookKey();
+  cache = caches.get(look) ?? new WeakMap();
+  caches.set(look, cache);
   let art = cache.get(map);
   if (art) return art;
-  const key = parksKey(map);
+  const plan = parksKey(map), key = plan === null ? null : look + plan;
   art = key === null ? undefined : recent.get(key);
   if (key !== null) recent.delete(key);
   art ??= bake(map);
@@ -228,7 +233,8 @@ function put(px: Uint32Array, open: Uint8Array, x: number, y: number, c: number)
 
 /** One park canopy's unpadded source box. Seeded shapes share a named
  * artist variant by palette and dimensions, as seeded roofs do. */
-export function parkTreeSource(cx: number, cy: number) {
+export function parkTreeSource(cx: number, cy: number, look: ParkClimate = parkClimate()) {
+  if (look === "oasis") return palmSource(cx, cy);
   const dark = hash01(cx,cy,22)<.5 ? 0 : 1, own: [number,number,number][]=[];
   treePixels(cx,cy,(x,y,part,light)=>{
     if(part === "edge") return;
@@ -257,11 +263,64 @@ function paintTrees(map: CityMap, px: Uint32Array, open: Uint8Array): TreeSprite
 }
 export function parkTreePieces(): ArtPiece[] {
   const out: ArtPiece[]=[],seen=new Set<string>();
+  for(const look of ["meadow","oasis"] as const)
   for(let cy=1;cy<CELLS_H-1;cy++)for(let cx=1;cx<CELLS_W-1;cx++){
-    const p=parkTreeSource(cx,cy);if(seen.has(p.name))continue;seen.add(p.name);
-    out.push({name:p.name,w:p.w,h:p.h,about:`Park canopy ${p.w} × ${p.h}`,pixels:()=>parkTreeSource(cx,cy).data});
+    const p=parkTreeSource(cx,cy,look);if(seen.has(p.name))continue;seen.add(p.name);
+    out.push({name:p.name,w:p.w,h:p.h,about:look==="oasis"?`Oasis date palm ${p.w} × ${p.h}`:`Park canopy ${p.w} × ${p.h}`,pixels:()=>parkTreeSource(cx,cy,look).data});
   }
   return out;
+}
+
+/** A date palm seen from straight above, for an oasis park: six or seven
+ * feathery fronds fanning out from a crown of brown stalks and dates, each
+ * frond's leaflets jagged along its edges, a pale midrib down its middle,
+ * lit from the upper left, a few with dry yellowed tips. Twice a canopy's
+ * reach, so the palms spread wide over the sand. */
+const PALM = { dark: 0x24401b, mid: 0x356024, light: 0x4f8232, top: 0x6f9f43, rib: 0x8fb45a, dry: 0xa8944e, crown: 0x5e3f22, date: 0xb3602a };
+function palmSource(cx: number, cy: number) {
+  const t = treeCanopy(cx, cy), ox = t.x * ART, oy = t.y * ART, R = Math.max(5, t.r * ART * 1.9);
+  const n = 5 + (hash(cx, cy, 27) % 2), phase = hash01(cx, cy, 26) * 6.28;
+  const own = new Map<number, [number, number, number]>();
+  const put = (x: number, y: number, c: number, over = true) => {
+    if (over || !own.has(y * 4096 + x)) own.set(y * 4096 + x, [x, y, c]);
+  };
+  for (let k = 0; k < n; k++) {
+    const a = phase + (k / n) * Math.PI * 2 + (hash01(cx, cy, 28, k) - 0.5) * 0.5;
+    const len = R * (0.8 + hash01(cx, cy, 29, k) * 0.35), dry = hash01(cx, cy, 30, k) < 0.2;
+    const ux = Math.cos(a), uy = Math.sin(a), lit = -ux * 0.6 - uy * 0.8;
+    const curl = (hash01(cx, cy, 33, k) < 0.5 ? -1 : 1) * 0.7;
+    let step = 0;
+    for (let s = 0.9; s <= len; s += 0.5, step++) {
+      const at = s / len, bend = at * at * curl;
+      const fx = ox + ux * s - uy * bend, fy = oy + uy * s + ux * bend;
+      const tip = dry && at > 0.65;
+      // The midrib, then a leaflet either side, longer midway along.
+      put(Math.floor(fx), Math.floor(fy), tip ? PALM.dry : lit > 0.2 ? PALM.rib : PALM.light);
+      const reach = at < 0.25 || at > 0.9 ? 0 : 1;
+      for (const side of [-1, 1]) {
+        // Leaflets either side in turn, so the frond reads feathered.
+        if (!reach || (step + (side > 0 ? 1 : 0)) % 2) continue;
+        // Leaflets sweep back toward the crown a little.
+        const lx = fx - uy * side * reach - ux * 0.4, ly = fy + ux * side * reach - uy * 0.4;
+        const face = lit + side * (uy * 0.6 - ux * 0.8) * 0.6;
+        const c = tip ? PALM.dry : face > 0.4 ? PALM.top : face > 0 ? PALM.light : face > -0.4 ? PALM.mid : PALM.dark;
+        put(Math.floor(lx), Math.floor(ly), c, false);
+      }
+    }
+  }
+  // The crown: stalks and a few clusters of dates where the fronds meet.
+  for (let y = -1; y <= 1; y++)
+    for (let x = -1; x <= 1; x++) {
+      if (Math.abs(x) + Math.abs(y) > 1) continue;
+      put(Math.floor(ox) + x, Math.floor(oy) + y, x === 0 && y === 0 ? PALM.crown : hash01(cx, cy, 31, x * 3 + y) < 0.5 ? PALM.date : PALM.crown);
+    }
+  const pts = [...own.values()];
+  const x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1]));
+  const w = Math.max(...pts.map((p) => p[0])) - x0 + 1, h = Math.max(...pts.map((p) => p[1])) - y0 + 1;
+  const data = new Uint32Array(w * h);
+  for (const [x, y, c] of pts) data[(y - y0) * w + x - x0] = rgba(c);
+  const name = ART_NAMES.scenery(`park-palm-${w}x${h}`);
+  return { x: x0, y: y0, w, h, name, data: sourcePixels(name, w, h, () => data) };
 }
 
 /** Visits the art pixels of the tree on cell (cx, cy): "body" inside its
