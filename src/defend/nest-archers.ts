@@ -1,5 +1,6 @@
-/** The archers in an archer tower's crow's nest: one art pixel each, like
- * the townsfolk, in a quarter art pixel navy ring (player units' contour),
+/** The archers in an archer tower's crow's nest: a 2 × 2 art pixel body
+ * each, like the town guards, in a half art pixel navy ring (player units'
+ * contour),
  * pacing the nest's plank floor. In a battle, when the tower looses an
  * arrow the archer whose turn it is steps to the rail facing its mark,
  * raises a bow, and the arrow is drawn leaving from there. Presentation
@@ -34,22 +35,26 @@ type Floor = typeof FLAT;
 
 /** Each nest's archers' tunics, by kind. */
 const TUNIC: Record<string, string> = { archerTower: "#86b84e", brazierTower: "#f07a3e", hawkTower: "#c4dc6a", wispTower: "#8cc8ea" };
-const RING = "#121d42", BOW = "#8a5a2a", TIP = "#e8e0d0";
+const RING = "#152539", BOW = "#8a5a2a", TIP = "#e8e0d0";
 
 /** How many archers a nest holds. */
-export const archersIn = (kind: string) => (kind === "archerTower" ? 2 : 3);
+export const archersIn = (_kind: string) => 2;
 
 type Point = { x: number; y: number };
 
 /** Where archer `n` of tower `id` stands at `seconds` while pacing, in art
  * pixels in from the tower's box (a pixel's centre). Each stroll walks
- * across then along to a spot hashed from its number, then stands. */
+ * across then along to a spot hashed from its number, then stands; the
+ * first archer keeps to the north side, the second to the south. */
 export function pacingAt(id: number, n: number, seconds: number, f: Floor = FLAT): Point {
   const shifted = seconds + hash01(id, n, 6101) * NEST_ARCHERS.stroll;
   const k = Math.floor(shifted / NEST_ARCHERS.stroll), t = shifted - k * NEST_ARCHERS.stroll;
+  // The two keep to the floor's north and south sides, so they never stand
+  // in each other.
+  const span = Math.max(1, Math.floor((f.y1 - f.y0 - 1) / 2));
   const spot = (j: number) => ({
     x: f.x0 + Math.floor(hash01(id, n, j, 6102) * (f.x1 - f.x0 + 1)) + 0.5,
-    y: f.y0 + Math.floor(hash01(id, n, j, 6103) * (f.y1 - f.y0 + 1)) + 0.5,
+    y: (n % 2 ? f.y1 - span + 1 : f.y0) + Math.floor(hash01(id, n, j, 6103) * span) + 0.5,
   });
   const a = spot(k - 1), b = spot(k);
   let d = t * NEST_ARCHERS.speed;
@@ -117,7 +122,7 @@ function stepped(aim: Aim | null | undefined, now: number) {
 /** One nest's archers on `c`: the tower's box starts at (`ox`, `oy`), `dot`
  * canvas pixels an art pixel. */
 export function drawNest(c: CanvasRenderingContext2D, ox: number, oy: number, dot: number, kind: string, id: number, seconds: number, angle = false, nest?: Nest, now = 0) {
-  const f = angle ? ANGLED : FLAT, o = dot / 4, s = dot;
+  const f = body(angle ? ANGLED : FLAT), o = dot / 2, s = 2 * dot;
   for (let n = 0; n < archersIn(kind); n++) {
     let at = pacingAt(id, n, seconds, f);
     const aim = nest?.aims[n], w = stepped(aim, now);
@@ -125,29 +130,33 @@ export function drawNest(c: CanvasRenderingContext2D, ox: number, oy: number, do
       const r = railSpot(aim.dx, aim.dy, f);
       at = { x: at.x + (r.x - at.x) * w, y: at.y + (r.y - at.y) * w };
     }
+    // `at` is the body's top-left pixel.
     const x = Math.round(ox + (at.x - 0.5) * dot), y = Math.round(oy + (at.y - 0.5 - f.up) * dot);
+    let bow: { x: number; y: number; w: number; h: number } | null = null, tip: { x: number; y: number } | null = null;
+    if (aim && w >= 0.5) {
+      // The bow held out toward the mark along the body's side, half an art
+      // pixel thick and two long; between shots the next arrow's head nocked
+      // past it.
+      const side = Math.abs(aim.dx) >= Math.abs(aim.dy), sx = Math.sign(aim.dx) || 1, sy = Math.sign(aim.dy) || 1;
+      bow = side ? { x: sx > 0 ? x + s : x - o, y, w: o, h: s } : { x, y: sy > 0 ? y + s : y - o, w: s, h: o };
+      if (now - aim.last > 250) tip = side ? { x: sx > 0 ? bow.x + o : bow.x - o, y: y + dot - o / 2 } : { x: x + dot - o / 2, y: sy > 0 ? bow.y + o : bow.y - o };
+    }
+    // One navy ring round body, bow and arrowhead, under the fills.
     c.fillStyle = RING;
     c.fillRect(x - o, y - o, s + 2 * o, s + 2 * o);
+    if (bow) c.fillRect(bow.x - o, bow.y - o, bow.w + 2 * o, bow.h + 2 * o);
+    if (tip) c.fillRect(tip.x - o, tip.y - o, o + 2 * o, o + 2 * o);
     c.fillStyle = TUNIC[kind] ?? TUNIC.archerTower;
     c.fillRect(x, y, s, s);
-    if (!aim || w < 0.5) continue;
-    // The bow held out toward the mark, half an art pixel thick, and between
-    // shots the next arrow's head nocked past it.
-    const m = Math.max(Math.abs(aim.dx), Math.abs(aim.dy)) || 1, ux = aim.dx / m, uy = aim.dy / m;
-    const side = Math.abs(ux) >= Math.abs(uy);
-    const bx = x + s / 2 + ux * s, by = y + s / 2 + uy * s, h = s / 2, l = s * 1.5;
-    c.fillStyle = RING;
-    if (side) c.fillRect(bx - h / 2 - o, by - l / 2 - o, h + 2 * o, l + 2 * o);
-    else c.fillRect(bx - l / 2 - o, by - h / 2 - o, l + 2 * o, h + 2 * o);
-    c.fillStyle = BOW;
-    if (side) c.fillRect(bx - h / 2, by - l / 2, h, l);
-    else c.fillRect(bx - l / 2, by - h / 2, l, h);
-    if (now - aim.last > 250) {
-      c.fillStyle = TIP;
-      c.fillRect(Math.round(bx + ux * h * 1.5 - h / 2), Math.round(by + uy * h * 1.5 - h / 2), h, h);
-    }
+    c.fillStyle = "rgba(255,255,255,0.22)";
+    c.fillRect(x, y, dot, dot);
+    if (bow) { c.fillStyle = BOW; c.fillRect(bow.x, bow.y, bow.w, bow.h); }
+    if (tip) { c.fillStyle = TIP; c.fillRect(tip.x, tip.y, o, o); }
   }
 }
+
+/** The spots a 2 × 2 archer's top-left pixel may take on floor `f`. */
+const body = (f: Floor): Floor => ({ ...f, x1: f.x1 - 1, y1: f.y1 - 1 });
 
 let byIdOf: { sim: DefendSim | null; version: number; map: Map<number, Building> } = { sim: null, version: -1, map: new Map() };
 function towersById(sim: DefendSim) {
@@ -185,6 +194,7 @@ export function nestLaunch(sim: DefendSim, a: Arrow, angle: boolean): Point | nu
   if (!towerArrow(a)) return null;
   const b = towersById(sim).get(a.origin!.building!);
   if (!b) return null;
-  const f = angle ? ANGLED : FLAT, r = railSpot(a.tx - a.origin!.x, a.ty - a.origin!.y, f);
-  return { x: b.rect.x + r.x / ART, y: b.rect.y + (r.y - f.up) / ART };
+  const f = body(angle ? ANGLED : FLAT), r = railSpot(a.tx - a.origin!.x, a.ty - a.origin!.y, f);
+  // From the archer's middle, a pixel in from its top-left one.
+  return { x: b.rect.x + (r.x + 0.5) / ART, y: b.rect.y + (r.y + 0.5 - f.up) / ART };
 }
