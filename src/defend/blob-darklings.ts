@@ -24,6 +24,7 @@ import { blightDrawnPixels } from "./blight-size.ts";
 import { perlin } from "../ui/currency-icons.ts";
 import { BLOB_SIM, kindForMass } from "./blobs.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
+import { sideTable } from "./side-tables.ts";
 
 let on = false;
 /** Whether Darklings are drawn as blobs. */
@@ -84,7 +85,7 @@ export type Crawl = {
   level: number;
 };
 type State = { tick: number; fromX: number; fromY: number; toX: number; toY: number; moved: boolean; angle: number; crawl: Crawl };
-const states = new WeakMap<Enemy, State>();
+const states = sideTable<Enemy, State>("blobDarklings.states");
 
 /** A fixed per-enemy offset in [0, 1), so a horde doesn't crawl in step. */
 const phase = (id: number) => ((Math.imul((id | 0) + 0x2b1d, 0x9e3779b1) >>> 0) / 4294967296);

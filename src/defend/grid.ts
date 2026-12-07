@@ -101,6 +101,27 @@ export function rng(seed: number): () => number {
   };
 }
 
+/** `rng` whose position can be read (`rngPosition`) and resumed: a battle's
+ * own stream, so a snapshot (`snapshot-codec.ts`) carries on exactly where it
+ * left off. `state` resumes a stream saved at that position. */
+export function resumableRng(seed: number, state?: number): () => number {
+  let a = state ?? seed >>> 0;
+  const next = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  positions.set(next, () => a);
+  return next;
+}
+const positions = new WeakMap<() => number, () => number>();
+/** Where a `resumableRng` is, or undefined for any other function. */
+export function rngPosition(f: () => number): number | undefined {
+  return positions.get(f)?.();
+}
+
 /** Defend's own random streams, kept apart from the rest of the game's and
  * from each other: `rolls` for what decides play (a new save's city seed,
  * battle seeds, weather), `effects` for what only shows (fence splinters,

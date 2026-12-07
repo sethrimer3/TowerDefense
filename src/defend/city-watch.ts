@@ -11,15 +11,16 @@ import { WATCHMAN } from "./catalog.ts";
 import { CELL_COUNT, cellInBounds, hash01 } from "./grid.ts";
 import { cellAt, cellCenter, findPath, type Point } from "./pathing.ts";
 import type { DefendSim, Soldier } from "./sim.ts";
+import { sideTable } from "./side-tables.ts";
 
 /** How fast a guard walks its rounds (cells a second), and how long it
  * stands at each spot before the next. */
 export const WATCH_PATROL = { speed: 0.8, pause: 1, linger: 3 } as const;
 
 type WatchState = { training: number; mustered: boolean; streets: number[]; version: number };
-const STATE = new WeakMap<DefendSim, WatchState>();
+const STATE = sideTable<DefendSim, WatchState>("cityWatch.state");
 type Round = { path: number[]; until: number; turn: number; goal: Point | null };
-const ROUNDS = new WeakMap<Soldier, Round>();
+const ROUNDS = sideTable<Soldier, Round>("cityWatch.rounds");
 
 function stateOf(sim: DefendSim): WatchState {
   let st = STATE.get(sim);

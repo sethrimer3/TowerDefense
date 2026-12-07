@@ -6,9 +6,10 @@ import { enemyDamage, enemySpeed } from "./enemy-abilities.ts";
 import { addPool, FLOOD_LIFE } from "./boats.ts";
 import { chilled } from "./wizard.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
+import { sideTable } from "./side-tables.ts";
 
 const AXES = [[0, 1], [-1, 0], [1, 0], [0, -1]] as const;
-const lastTrail = new WeakMap<Enemy, { x: number; y: number }>();
+const lastTrail = sideTable<Enemy, { x: number; y: number }>("iceEnemies.lastTrail");
 /** Cubes lock each slide to one axis. They use the same flow costs as other
  * ground enemies, but neither crowd separation nor ice impulses bend them. */
 export function stepIceCube(sim: DefendSim, e: Enemy, dt: number) {

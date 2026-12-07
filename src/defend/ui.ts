@@ -92,6 +92,13 @@ import type { Box, Tutorial } from "../ui/tutorial.ts";
 import { inspectable, type Armed } from "./inspect.ts";
 import { blobDarklingsOn } from "./blob-darklings.ts";
 import type { OutlinePart } from "./outline-corners.ts";
+import { clearSnapshot, loadSnapshot, resumeSnapshot, storeSnapshot, takeSnapshot, type BattlePage } from "./battle-snapshot.ts";
+import { BUILD_ID } from "../build-id.ts";
+
+/** Seconds of battle between snapshots (`battle-snapshot.ts`). */
+const SNAPSHOT_EVERY = 10;
+/** Runs `fn` once the page is idle, between frames. */
+const whenIdle = (fn: () => void) => typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 1000 }) : setTimeout(fn, 0);
 
 /** The board's orthogonal outline checkboxes, above Angle view. */
 const ORTHO_BOXES: readonly [OutlinePart, string][] = [["buildings", "Ortho buildings"], ["troops", "Ortho infantry"], ["enemies", "Ortho enemies"], ["blight", "Ortho Blight"]];
@@ -270,6 +277,11 @@ export class DefendPage {
   }
   /** Each building's kills this battle, by its id in the battle's map. */
   private kills = new Map<number, number>();
+  /** Battle time of the last snapshot, and whether one is waiting for the
+   * page to go idle; whether the unfinished battle has been offered yet. */
+  private snapAt = 0;
+  private snapPending = false;
+  private resumeOffered = false;
   private picked: { id: number; armed: Armed } | null = null;
   /** The picked building's aim while it is dragged: a Minelayer's
    * crosshair or a troop building's rally point (none: back to its own
@@ -327,7 +339,7 @@ export class DefendPage {
     installWallTiles();
     Object.assign(window, { defendFrameTimes: (enabled?: boolean) => this.frameTimes.toggle(enabled) });
     window.addEventListener("resize", () => this.layoutBoard());
-    document.addEventListener('visibilitychange', () => { this.lastTime = 0; this.stopSummoning(); });
+    document.addEventListener('visibilitychange', () => { this.lastTime = 0; this.stopSummoning(); if (document.hidden) this.snapshotNow(); });
     window.addEventListener("blur", () => this.stopSummoning());
   }
 
@@ -340,6 +352,7 @@ export class DefendPage {
       if (this.sim?.unitTester) { this.phase = "build"; this.sim = null; this.map = null; this.weather = null; this.night = 0; this.hideBanner(); }
     }
     if (!this.built) this.build();
+    if (!this.resumeOffered) { this.resumeOffered = true; void this.offerResume(); }
     if(!this.sim) {
       const map=this.currentMap(),source={levels:this.save.levels,bonuses:this.bonuses()};
       let changed=false;
@@ -393,7 +406,7 @@ export class DefendPage {
       if (this.performanceEnd) this.performance.finish(this.performanceEnd);
       this.performanceEnd = null;
     }
-    if (this.phase === "sim") { this.updateHud(); this.updateSkillCooldowns(); }
+    if (this.phase === "sim") { this.updateHud(); this.updateSkillCooldowns(); this.keepSnapshot(); }
     if (measuring && this.renderer && !document.hidden) this.frameTimes.sample({
       frameMs: dt * 1000, updateMs: updated - start, ...this.renderer.timings,
       uiMs: drawing - updated + performance.now() - drawn,
@@ -510,7 +523,8 @@ export class DefendPage {
         </div>
       </div>
       <dialog class="defend-journal-dialog" aria-labelledby="defend-journal-title"></dialog>
-      <dialog class="defend-wave-dialog" aria-labelledby="defend-wave-title"></dialog>`;
+      <dialog class="defend-wave-dialog" aria-labelledby="defend-wave-title"></dialog>
+      <dialog class="defend-resume-dialog" aria-labelledby="defend-resume-title"></dialog>`;
     this.keepBricks = new KeepBricks();
     // Only the explicit close buttons dismiss the report.
     this.root.querySelector<HTMLElement>("#defend-banner")!.addEventListener("click", (event) => {
@@ -1282,6 +1296,7 @@ export class DefendPage {
     this.menu.dismiss();
     this.sim = new DefendSim(map, { ...this.save.levels }, (defendRandom("rolls")() * 2147483648) | 0, { ...this.bonuses(), watch: cityWatch(this.save.keepRanks) });
     this.sim.blobs = blobDarklingsOn();
+    this.snapAt = 0;
     restoreOrders(this.sim);
     // Kills for the side panel: tallied by the building whose shot, troop or fire landed the blow.
     const kills = (this.kills = new Map());
@@ -1311,6 +1326,7 @@ export class DefendPage {
    * the city that fights `wave` (the outpost or home), which becomes the
    * next starting wave. */
   private travel(wave: number) {
+    void clearSnapshot();
     this.essenceAt = -Infinity;
     this.payEssence();
     this.stopSummoning();
@@ -1333,6 +1349,7 @@ export class DefendPage {
 
   private endRun() {
     if (!this.sim) return;
+    void clearSnapshot();
     this.victory?.close();
     this.stopSummoning();
     this.performanceEnd = this.sim.lost ? 'lost' : 'abandoned';
@@ -1369,6 +1386,80 @@ export class DefendPage {
 
   /** Pays the run's new Blight Essence, at most once a second (and at
    * once when the run ends); never for the Unit tester. */
+  /** Every `SNAPSHOT_EVERY` seconds of battle (and once a wave is won), saves
+   * the battle as it stands once the page is next idle. */
+  private keepSnapshot() {
+    const sim = this.sim;
+    if (!sim || sim.unitTester || this.snapPending || sim.time - this.snapAt < SNAPSHOT_EVERY) return;
+    this.snapPending = true;
+    whenIdle(() => {
+      this.snapPending = false;
+      if (this.sim === sim) this.snapshotNow();
+    });
+  }
+
+  /** Saves the running battle as it stands (also as the page is hidden,
+   * where the app may be closed without another frame). */
+  private snapshotNow() {
+    const sim = this.sim;
+    if (!sim || sim.unitTester || this.phase !== "sim") return;
+    this.snapAt = sim.time;
+    const page: BattlePage = {
+      weatherArea: this.weatherArea, weather: this.weather, night: this.night, newRecord: this.newRecord,
+      kills: [...this.kills], essencePaid: this.essenceSim === sim ? this.essencePaid : 0,
+    };
+    try { void storeSnapshot(takeSnapshot(sim, page, BUILD_ID, Date.now())); }
+    catch (err) { console.warn("Battle snapshot failed", err); }
+  }
+
+  /** After a reload, offers to carry on the battle that was running. */
+  private async offerResume() {
+    const snap = await loadSnapshot();
+    if (!snap || this.sim || this.phase !== "build") return;
+    const sim = resumeSnapshot(snap, BUILD_ID);
+    if (!sim) { void clearSnapshot(); return; }
+    const dialog = this.root.querySelector<HTMLDialogElement>(".defend-resume-dialog");
+    if (!dialog) return;
+    dialog.innerHTML = `<h2 id="defend-resume-title">${t("battle.unfinished")}</h2><p>${t("control.wave")} ${snap.wave}</p>
+      <div class="dialog-actions"><button type="button" class="danger" data-resume-drop>${t("control.abandon")}</button><button type="button" data-resume-go autofocus>${t("battle.resume")}</button></div>`;
+    dialog.querySelector<HTMLButtonElement>("[data-resume-drop]")!.onclick = () => { dialog.close(); void clearSnapshot(); };
+    dialog.querySelector<HTMLButtonElement>("[data-resume-go]")!.onclick = () => {
+      dialog.close();
+      if (this.sim || this.phase !== "build") return;
+      this.resumeRun(sim, snap.page);
+      this.relayout();
+    };
+    dialog.showModal();
+  }
+
+  /** Carries on a battle from its snapshot, as `startRun` would begin one. */
+  private resumeRun(sim: DefendSim, page: BattlePage) {
+    this.stopSummoning();
+    this.performance.finish('restarted');
+    this.performance = new BattlePerformance();
+    this.performanceEnd = null;
+    Object.assign(window, { defendPerformance: this.performance.history });
+    this.menu.dismiss();
+    // The battle's own city, as it stood: kept until the battle ends.
+    this.map = sim.map;
+    this.mapLayout = this.save.layout;
+    this.fought.add(sim.map);
+    this.sim = sim;
+    const kills = (this.kills = new Map(page.kills));
+    sim.tally = (id, _damage, killed) => { if (killed) kills.set(id, (kills.get(id) ?? 0) + 1); };
+    this.essenceSim = sim;
+    this.essencePaid = page.essencePaid;
+    this.snapAt = sim.time;
+    this.phase = "sim";
+    this.closeSpecialty();
+    this.newRecord = page.newRecord;
+    this.weatherArea = page.weatherArea as AreaId;
+    this.weather = page.weather as Weather | null;
+    this.night = page.night;
+    this.lastTime = 0;
+    this.renderChrome();
+  }
+
   private payEssence() {
     const sim = this.sim;
     if (!sim || sim.unitTester) return;
@@ -1391,6 +1482,8 @@ export class DefendPage {
         const record = ev.wave > this.save.bestWave;
         // Settlers and rewards are granted and saved first, then shown.
         const r = this.host.earnWave(ev.wave);
+        // Snapshot just after the wave's rewards are saved, so resuming never pays them twice.
+        this.snapAt = -Infinity;
         const pay = "";
         if (r.unlocked?.length) this.announceUnlock(r.unlocked);
         if (record) {

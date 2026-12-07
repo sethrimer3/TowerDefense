@@ -50,7 +50,7 @@ import { MAX_WAVE_ENEMIES, waveCap, buildWave, waveDifficulty } from "./waves.ts
 import { BattleStats } from "./battle-stats.ts";
 export { buildWave } from "./waves.ts";
 import { dist, sq } from "../exact.ts";
-import { CELL_COUNT, CELLS_H, CELLS_W, cellIndex, cellX, cellY, rng, sideCells } from "./grid.ts";
+import { CELL_COUNT, CELLS_H, CELLS_W, cellIndex, cellX, cellY, sideCells, resumableRng } from "./grid.ts";
 import {
   BOMB_DAMAGE,
   BOMB_RADIUS,
@@ -676,7 +676,7 @@ export class DefendSim {
       if (o.rally) this.rallies.set(b.id, {x:c.x+o.rally.x,y:c.y+o.rally.y});
       if (o.crosshair) { const p={x:c.x+o.crosshair.x,y:c.y+o.crosshair.y}; this.crosshairs.set(b.id,p); if(b.kind === "minelayerTower") this.mineAims.set(b.id,p); }
     }
-    this.rand = rng(seed);
+    this.rand = resumableRng(seed);
     this.essenceSeed = seed;
     const n = map.buildings.length;
     this.solid = new Uint8Array(CELL_COUNT);
@@ -705,12 +705,29 @@ export class DefendSim {
     this.builders = new Builders(levels);
     this.skyPalaces = launchPalaces(this);
     this.streets = streetCells(map);
-    this.terrain = {
+    this.terrain = this.fieldTerrain();
+    restoreOrders(this);
+  }
+
+  /** What the flow fields route over; its closures are rebuilt, not saved,
+   * when a battle resumes from a snapshot (`battle-snapshot.ts`). */
+  private fieldTerrain(): FieldTerrain {
+    const map = this.map;
+    return {
       solid: this.foeSolid,
       impassable: (i) => map.type[i] === CellType.WATER || this.rocks[i] === 1,
       cost: (i) => this.enterCost(i),
     };
-    restoreOrders(this);
+  }
+
+  /** Rebuilds what a snapshot can't hold after `decodeGraph` makes this sim
+   * from one: the flow fields' closures and the enemies' spatial index. */
+  revive() {
+    this.terrain = this.fieldTerrain();
+    this.grid = Array.from({ length: CELL_COUNT }, () => []);
+    this.gridUsed = [];
+    this.crowd.revive();
+    this.indexEnemies();
   }
 
   /** Reconfigure a preallocated scenario lot using native HP, collision and art state. */

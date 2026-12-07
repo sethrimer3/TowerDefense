@@ -29,6 +29,7 @@ import { CellType, type Building } from "./citygen.ts";
 import { lureOf } from "./bait.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
 import { chilled } from "./wizard.ts";
+import { sideTable } from "./side-tables.ts";
 
 /** A pool of a boat's water, dropped at (x, y) with the boat's water radius
  * `r`: it holds for the first `HOLD` of its `life` seconds, then dries up
@@ -65,7 +66,7 @@ const TILES_W = Math.ceil(CELLS_W / SUB), TILES_H = Math.ceil(CELLS_H / SUB);
 const indexes = new WeakMap<DefendSim, FloodIndex>();
 /** Keep one decorative pool refreshed while a small boat is stopped at a
  * wall. Moving boats still drop a trail, and abandoned pools dry normally. */
-const decorativePools = new WeakMap<Enemy, Flood>();
+const decorativePools = sideTable<Enemy, Flood>("boats.decorativePools");
 const tileOf = (v: number, max: number) => Math.max(0, Math.min(max - 1, Math.floor(v / SUB)));
 
 function floodIndex(sim: DefendSim) {

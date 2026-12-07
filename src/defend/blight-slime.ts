@@ -9,6 +9,7 @@
  * (biting a wall) hops in place, lower. */
 import type { EnemyKind } from "./catalog.ts";
 import type { Enemy } from "./sim.ts";
+import { sideTable } from "./side-tables.ts";
 
 export const BLIGHT_SLIME = {
   /** Seconds from one take-off to the next. */
@@ -44,7 +45,7 @@ export type SlimeHop = {
 };
 
 type State = { tick: number; fromX: number; fromY: number; toX: number; toY: number; moved: boolean; hop: SlimeHop };
-const states = new WeakMap<Enemy, State>();
+const states = sideTable<Enemy, State>("blightSlime.states");
 
 /** A fixed per-enemy offset in [0, 1), so a crowd doesn't hop in unison. */
 const phase = (id: number) => ((Math.imul((id | 0) + 0x51ed, 0x9e3779b1) >>> 0) / 4294967296);

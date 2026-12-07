@@ -66,6 +66,10 @@ export class EnemyCrowd {
     if (!defer) this.settle(b);
   }
   end() { this.active = false; }
+  /** The per-bucket lists `begin` empties each step: not kept in a battle
+   * snapshot, made afresh by `revive`. */
+  static readonly TRANSIENT = ["cells", "used"];
+  revive() { this.cells = new Array(W * H); this.used = []; }
   holds(e: Enemy) { return this.active && !!this.bodies.get(e)?.waiting; }
   queued(e: Enemy) { return this.active && !!this.bodies.get(e)?.queued; }
   has(e: Enemy) { return this.active && !!this.bodies.get(e)?.indexed; }
