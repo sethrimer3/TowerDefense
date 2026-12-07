@@ -112,6 +112,60 @@ export type IconItem = StructureKind | "cityTile" | "cityGate" | "wallSpikes" | 
 /** Paints `item`'s palette icon into a small square canvas; a structure takes the path look named by
  * the canvas's `data-look` (the path the building wears), when it has one. */
 export function paintIcon(canvas: HTMLCanvasElement, item: IconItem) {
+  const still = iconsStill();
+  drawIcon(canvas, item, still ? STILL_T : performance.now() / 1000);
+  if (MOVING.has(item) && !still) watchIcon(canvas, item);
+  else moving.delete(canvas);
+}
+
+/** Icons with a moving part, repainted by `stepIcons` while they show:
+ * add a kind here when its board art moves, and every palette icon,
+ * portrait and tile face of it moves too. */
+const MOVING = new Set<IconItem>(["keep", "banner"]);
+/** The time a still icon (reduced motion) is drawn at. */
+const STILL_T = 0.3;
+/** Icon motion steps at 12 frames a second, like the board's banner. */
+const ICON_FPS = 12;
+const iconsStill = () => typeof document === "undefined" || document.documentElement.classList.contains("reduce-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Moving icons: when each was painted, and whether it has been on the page
+ * (a canvas is often painted before it is put in). */
+const moving = new Map<HTMLCanvasElement, { item: IconItem; since: number; seen: boolean }>();
+let iconFrame = 0, iconTick = -1;
+function watchIcon(canvas: HTMLCanvasElement, item: IconItem) {
+  moving.set(canvas, { item, since: performance.now(), seen: canvas.isConnected });
+  if (!iconFrame) iconFrame = requestAnimationFrame(stepIcons);
+}
+/** One frame of the moving icons: repaints each one on the page and shown,
+ * once a tick, and forgets those taken off it. Stops when none are left. */
+function stepIcons(now: number) {
+  iconFrame = 0;
+  const tick = Math.floor((now / 1000) * ICON_FPS);
+  if (tick !== iconTick) {
+    iconTick = tick;
+    const still = iconsStill();
+    for (const [canvas, m] of moving) {
+      if (!canvas.isConnected) {
+        if (m.seen || still || now - m.since > 2000) moving.delete(canvas);
+        continue;
+      }
+      m.seen = true;
+      if (still) { drawIcon(canvas, m.item, STILL_T); moving.delete(canvas); }
+      else if (canvas.offsetParent !== null) drawIcon(canvas, m.item, tick / ICON_FPS);
+    }
+  }
+  if (moving.size) iconFrame = requestAnimationFrame(stepIcons);
+}
+
+/** The icon's box for a structure: centred, a tenth smaller than the canvas. */
+function iconBox(kind: StructureKind, n: number): ArtBox {
+  const def = STRUCTURES[kind];
+  const px = n / Math.max(def.w, def.h) / 1.1;
+  const w = def.w * px, h = def.h * px;
+  return { x: (n - w) / 2, y: (n - h) / 2, w, h, px };
+}
+
+/** `paintIcon`'s drawing at time `t` (seconds), for the parts that move. */
+function drawIcon(canvas: HTMLCanvasElement, item: IconItem, t: number) {
   const c = canvas.getContext("2d")!;
   const n = canvas.width;
   c.clearRect(0, 0, n, n);
@@ -122,16 +176,15 @@ export function paintIcon(canvas: HTMLCanvasElement, item: IconItem) {
   if (item === "wallBallista") return paintBallistaIcon(c, n);
   if (item === "wallBlock") return paintWallBlockIcon(c, n);
   if (item === "bomb") return paintBombIcon(c, n);
-  if (item === "banner") return paintBannerIcon(c, n);
+  if (item === "banner") return paintBannerIcon(c, n, t);
   if (item === "necromancy") return paintNecroIcon(c, n);
   if (item === "meteor") return paintMeteorIcon(c, n);
   if (item === "frostNova") return paintFrostIcon(c, n);
   if (item === "reinforcements") return paintReinforceIcon(c, n);
-  const def = [STRUCTURES[item].w, STRUCTURES[item].h];
-  const px = n / Math.max(def[0], def[1]) / 1.1;
-  const w = def[0] * px,
-    h = def[1] * px;
-  paintStructureArt(c, item, { x: (n - w) / 2, y: (n - h) / 2, w, h, px }, 0, 0, canvas.dataset.look);
+  const box = iconBox(item, n);
+  paintStructureArt(c, item, box, 0, 0, canvas.dataset.look);
+  // The keep's banner flies from its great tower, as on the board.
+  if (item === "keep") drawFlag(c, box.px, { x: box.x + box.w / 2, y: box.y + box.h / 2, t, reduceMotion: false });
 }
 
 /** A corner of the city: streets, roofs and a park, in the board's own
@@ -868,11 +921,13 @@ export function drawFlag(c: CanvasRenderingContext2D, px: number, pose: FlagPose
   c.restore();
 }
 
-/** The war banner's palette icon: the keep's banner, still, cropped round
- * its cloth. */
-function paintBannerIcon(c: CanvasRenderingContext2D, n: number) {
+let bannerIconCanvas: HTMLCanvasElement | null = null;
+
+/** The war banner's palette icon: the keep's banner at time `t`, cropped
+ * round its cloth. */
+function paintBannerIcon(c: CanvasRenderingContext2D, n: number, t = STILL_T) {
   const x0 = POLE - 3, y0 = POLE - 6, w = 18, h = 14;
-  const sprite = spriteCanvas(flagPixels(0.3, false), FLAG_W, FLAG_H);
+  const sprite = (bannerIconCanvas = spriteCanvas(flagPixels(t, false), FLAG_W, FLAG_H, bannerIconCanvas ?? undefined));
   const s = Math.floor((n * 0.95) / w);
   c.drawImage(sprite, x0 + 1, y0 + 1, w, h, (n - w * s) / 2, (n - h * s) / 2, w * s, h * s);
 }
