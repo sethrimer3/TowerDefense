@@ -475,12 +475,14 @@ export function drawSprite(c: CanvasRenderingContext2D, cv: HTMLCanvasElement | 
   if (!cv) return;
   const info = spriteInfo.get(cv);
   if (mask === "rim" && !info) return;
-  c.save(); c.imageSmoothingEnabled = false;
+  // Only the smoothing changes, so only it is put back (cheaper than save/restore).
+  const smooth = c.imageSmoothingEnabled;
+  c.imageSmoothingEnabled = false;
   if (info && mask !== "body") {
     const dx = w / info.w * info.width, dy = h / info.h * info.width;
     c.drawImage(mask === "rim" ? info.rim : cv, x - dx, y - dy, w + 2 * dx, h + 2 * dy);
   } else c.drawImage(info?.body ?? cv, x, y, w, h);
-  c.restore();
+  c.imageSmoothingEnabled = smooth;
 }
 
 /** Source dimensions, excluding a procedural outline's padding. */

@@ -128,8 +128,10 @@ function frame(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
 export function drawBuildingOrders(c:CanvasRenderingContext2D,px:number,map:CityMap,armed:Armed,now:number,reduceMotion:boolean) {
   for(const b of map.buildings) {
     if(b.hidden)continue;
-    const o=ordersOf(armed,b),point=o.crosshair,range=reachOf(b,armed)[0];
-    if(!point||!range)continue;
+    const point=ordersOf(armed,b).crosshair;
+    if(!point)continue;
+    const range=reachOf(b,armed)[0];
+    if(!range)continue;
     const home=center(b.rect),at={x:home.x+point.x,y:home.y+point.y};
     drawNearbySquare(c,px,{...at,r:2},range,now,reduceMotion);
     drawCrosshairs(c,px,at,now,reduceMotion);
