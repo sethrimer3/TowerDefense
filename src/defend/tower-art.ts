@@ -31,8 +31,9 @@ import { sourcePixels } from "./sprite-source.ts";
  *   pale eyes on the ridge, its yard a ring of six knives stuck point down
  *   round a pool of darkness.
  * - Archer barracks: a timber hall, and its yard with a straw target butt.
- * - Archer tower: a square crenellated tower over a plank floor, its hatch
- *   and a sheaf of arrows.
+ * - Archer tower: an open square crow's nest, a plank rail on four corner
+ *   posts round a plank floor with a ladder hatch and a quiver; its archers
+ *   are drawn live, pacing it (`nest-archers.ts`).
  * - Cannon tower: a round bastion, the gun on its carriage pointing north
  *   and a stack of shot.
  * - C4 nanobots: a squat bunker of gunmetal plates ringed by hazard
@@ -1581,37 +1582,65 @@ function pyramid(p: Pix, x0: number, y0: number, x1: number, y1: number, tones: 
     }
 }
 
+/** The archer tower's crow's nest, seen from above: an open square
+ * platform, a plank rail round it on four corner posts and a plank floor
+ * the archers (`nest-archers.ts`, drawn live) pace, a ladder hatch in one
+ * corner and a quiver of arrows in another. Fire arrows keep a pot of
+ * embers and scorch the rail; sharpshooters hang green canvas screens on
+ * it under brass finials. Returns the floor box. */
 function paintArcherTower(p: Pix, look: string) {
-  const f = squareTower(p, true);
-  if (look === "sharpshooters") {
-    // A hide of green waxed canvas pitched over the parapet, a brass
-    // finial at its peak and a long arrow laid along its foot.
-    pyramid(p, f.x0 - 2, f.y0 - 2, f.x1 + 2, f.y1 + 2, C.canvas);
-    const cx = Math.floor((f.x0 + f.x1 + 1) / 2), cy = Math.floor((f.y0 + f.y1 + 1) / 2);
-    p.set(cx - 1, cy - 1, C.brass[2]);
-    p.set(cx, cy - 1, C.brass[1]);
-    p.set(cx - 1, cy, C.brass[1]);
-    p.set(cx, cy, C.brass[0]);
-    return;
-  }
+  const { x0, y0, x1, y1 } = frame(p.w, p.h);
+  const fire = look === "fireArrows", sharp = look === "sharpshooters";
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const ring = Math.min(x - x0, y - y0, x1 - x, y1 - y);
+      if (ring === 0 || ring > 2) continue;
+      const cx = Math.min(x - x0, x1 - x), cy = Math.min(y - y0, y1 - y);
+      if (cx <= 2 && cy <= 2) {
+        // A corner post's square head, lit on its upper left (a brass
+        // finial on the sharpshooters').
+        const head = cx === 1 && cy === 1;
+        p.set(x, y, head ? (sharp ? C.brass[2] : shade(C.timber, 1.3)) : cx === 2 && cy === 2 ? shade(C.timber, 0.75) : C.timber);
+        continue;
+      }
+      if (ring === 2) {
+        // The rail's inner edge, dark against the floor.
+        p.set(x, y, OUTLINE);
+        continue;
+      }
+      // The rail's top: boards along each side, a joint every fourth pixel,
+      // the north and west sides in the sun.
+      const sunny = y - y0 === 1 || x - x0 === 1;
+      const a = y - y0 === 1 || y1 - y === 1 ? x : y;
+      const tones = sharp ? C.canvas : C.plank;
+      let c = a % 4 === 0 ? tones[1] : sunny ? tones[3] : tones[2];
+      if (fire && hash(x, y, 47) % 3 === 0) c = hash(x, y, 48) % 2 ? C.ember : 0x3a2312;
+      p.set(x, y, c);
+    }
+  const f = { x0: x0 + 3, y0: y0 + 3, x1: x1 - 3, y1: y1 - 3 };
   planks(p, f);
-  // The hatch in the floor's corner, and a sheaf of arrows.
-  rect(p, f.x0, f.y0, f.x0 + 2, f.y0 + 2, OUTLINE);
-  p.set(f.x0 + 1, f.y0 + 1, C.plank[0]);
-  const fire = look === "fireArrows";
-  for (let k = 0; k < 3; k++) {
-    p.set(f.x1 - k, f.y1 - 2 + (k % 2), C.plank[3]);
-    p.set(f.x1 - k, f.y1 - 3 + (k % 2), fire ? C.fire[2 - (k % 2)] : 0xd04030);
+  // The ladder's hatch in the floor's south-west corner: a dark hole with
+  // the ladder's top rung across it.
+  p.set(f.x0, f.y1, OUTLINE);
+  p.set(f.x0 + 1, f.y1, OUTLINE);
+  p.set(f.x0, f.y1 - 1, C.timber);
+  p.set(f.x0 + 1, f.y1 - 1, C.timber);
+  // A quiver of arrows in the south-east corner, fletching up.
+  p.set(f.x1, f.y1, C.plank[0]);
+  p.set(f.x1, f.y1 - 1, fire ? C.fire[2] : 0xd04030);
+  p.set(f.x1 - 1, f.y1, fire ? C.fire[1] : 0xe8e0d0);
+  if (fire) {
+    // A pot of embers in the north-east corner to light them at.
+    p.set(f.x1, f.y0, C.fire[3]);
+    p.set(f.x1 - 1, f.y0, C.iron[2]);
+    p.set(f.x1, f.y0 + 1, C.fire[1]);
   }
-  if (!fire) return;
-  // Fire arrows: a pot of embers in the floor's far corner to light them
-  // at, and the parapet blackened round the merlons.
-  rect(p, f.x1 - 2, f.y0, f.x1, f.y0 + 2, OUTLINE);
-  p.set(f.x1 - 1, f.y0 + 1, C.fire[3]);
-  p.set(f.x1 - 2, f.y0 + 1, C.iron[2]);
-  p.set(f.x1 - 1, f.y0, C.fire[1]);
-  for (let y = 0; y < p.h; y++)
-    for (let x = 0; x < p.w; x++) if (p.get(x, y) === C.stone[0] && hash(x, y, 47) % 2 === 0) p.set(x, y, C.ember);
+  if (sharp) {
+    // A spyglass laid on the north rail.
+    p.set(f.x0 + 2, y0 + 1, C.brass[2]);
+    p.set(f.x0 + 3, y0 + 1, C.brass[1]);
+  }
+  return f;
 }
 
 /** C4 nanobots: a gunmetal bunker ringed by hazard stripes, a huge mortar
@@ -1839,7 +1868,12 @@ function paintBranchTower(p: Pix, look: string, corner: (x: number, y: number, r
   const { x0, y0, x1, y1 } = frame(p.w, p.h);
   for (const [x, y] of [[x0, y0], [x1 - 2, y0], [x0, y1 - 2], [x1 - 2, y1 - 2]]) corner(x, y, x > x0, y > y0);
   // Climbing its path, the tower's rim glows all the way round.
-  if (worn) {
+  if (worn && base === paintArcherTower) {
+    // A crow's nest's rail glows instead, every other board.
+    const glow = look === "fireArrows" ? C.ember : look === "sharpshooters" ? C.slime[2] : C.ice[3];
+    for (let y = y0 + 1; y < y1; y++)
+      for (let x = x0 + 1; x < x1; x++) if (Math.min(x - x0, y - y0, x1 - x, y1 - y) === 1 && (x + y) % 2 === 0 && Math.min(x - x0, x1 - x) > 2 !== Math.min(y - y0, y1 - y) > 2) p.set(x, y, glow);
+  } else if (worn) {
     const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2, r = (x1 - x0 + 1) / 2;
     const glow = look === "pyromancy" || look === "fireArrows" ? C.ember : look === "rime" ? C.ice[3] : look === "sigils" ? C.sigil : look === "sharpshooters" ? C.slime[2] : look === "gunnery" ? C.iron[3] : look === "siegeShot" ? C.fire[2] : C.bolt;
     disc(p, cx, cy, r - 1, (x, y, d) => (d > r - 2 && (x + y) % 2 === 0 ? glow : null));

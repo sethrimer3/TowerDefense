@@ -93,6 +93,49 @@ function tower(lot: Lot, o: TowerOpts = {}) {
   return z;
 }
 
+/** A crow's nest's deck height above the ground and the art pixels of
+ * its floor the archers pace in Angle view (`nest-archers.ts`): inside the
+ * rail, short of the rows the south rail hides. */
+export const NEST = { z: 14, floor: { x0: 4, y0: 3, x1: 11, y1: 10 } } as const;
+
+/** An archer tower's crow's nest: four timber legs on stone pads, braced
+ * round at two heights and crossed on the south, under an open square
+ * plank deck with a rail on corner and middle posts and nothing over it;
+ * `rail` colours the rail, `cap` tops the corner posts. */
+function crowsNest(lot: Lot, o: { rail?: Ramp; cap?: number } = {}) {
+  const { m } = lot, z = NEST.z;
+  const x0 = lot.x0 + 1, y0 = lot.y0 + 1, x1 = lot.x1 - 1, y1 = lot.y1 - 1;
+  const lx0 = lot.x0 + 3, ly0 = lot.y0 + 3, lx1 = lot.x1 - 4, ly1 = lot.y1 - 4;
+  const wood = m.surface(planks(R.timber)), pad = m.surface(stone(R.stone, () => -1, lot.seed));
+  const deck = m.surface(planks(R.plank)), rail = m.surface(planks(o.rail ?? R.plank));
+  for (const [lx, ly] of [[lx0, ly0], [lx1, ly0], [lx0, ly1], [lx1, ly1]]) {
+    m.box(lx - 1, ly - 1, 0, lx + 2, ly + 2, 1, pad);
+    m.box(lx, ly, 2, lx + 1, ly + 1, z - 1, wood);
+  }
+  // Braces round the legs, and a cross on the south side.
+  for (const bz of [6, 11]) {
+    m.box(lx0, ly0, bz, lx1 + 1, ly0, bz, wood);
+    m.box(lx0, ly1 + 1, bz, lx1 + 1, ly1 + 1, bz, wood);
+    m.box(lx0, ly0, bz, lx0, ly1 + 1, bz, wood);
+    m.box(lx1 + 1, ly0, bz, lx1 + 1, ly1 + 1, bz, wood);
+  }
+  for (let k = 0; k <= lx1 - lx0 - 2; k++) {
+    const zk = 2 + Math.round((k * 3.6));
+    m.set(lx0 + 2 + k, ly1 + 1, zk, wood);
+    m.set(lx1 - 1 - k, ly1 + 1, zk, wood);
+  }
+  // Joists under the deck's edges, the deck, and its rail.
+  m.box(x0, y0, z - 1, x1, y0, z - 1, wood);
+  m.box(x0, y1, z - 1, x1, y1, z - 1, wood);
+  m.box(x0, y0, z, x1, y1, z, deck);
+  const mx = Math.floor((x0 + x1) / 2), my = Math.floor((y0 + y1) / 2);
+  for (const [px, py] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1], [mx, y0], [mx, y1], [x0, my], [x1, my]]) m.box(px, py, z + 1, px, py, z + 2, wood);
+  for (let x = x0; x <= x1; x++) (m.set(x, y0, z + 2, rail), m.set(x, y1, z + 2, rail));
+  for (let y = y0; y <= y1; y++) (m.set(x0, y, z + 2, rail), m.set(x1, y, z + 2, rail));
+  if (o.cap !== undefined) for (const [px, py] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) m.set(px, py, z + 3, o.cap);
+  return z + 3;
+}
+
 const shadeRamp = (r: Ramp, f: number): Ramp => [shade(r[0], f), shade(r[1], f), shade(r[2], f), shade(r[3], f)];
 
 type HallOpts = {
@@ -470,11 +513,11 @@ const revolutionary: Recipe = (lot) => {
 };
 
 const RECIPES: Record<string, Recipe> = {
-  archerTower: (lot) => tower(lot, { body: R.plank, base: R.stone, crown: "open", roof: R.shingle, roofKind: "shingle", height: H.tower - 2 }),
-  brazierTower: (lot) => tower(lot, { body: R.plank, base: R.stone, crown: "platform", height: H.tower - 2, top: brazier }),
-  hawkTower: (lot) => tower(lot, { body: R.plank, base: R.stone, crown: "open", roof: ramp(0x46703a), roofKind: "shingle", height: H.tower }),
+  archerTower: (lot) => crowsNest(lot, { rail: lot.look === "sharpshooters" ? ramp(0x46703a) : lot.look === "fireArrows" ? ramp(0x5a3a22) : undefined }),
+  brazierTower: (lot) => crowsNest(lot, { rail: ramp(0x5a3a22), cap: fire(lot.m) }),
+  hawkTower: (lot) => crowsNest(lot, { rail: ramp(0x46703a), cap: lot.m.surface(plain(ramp(0xb08a3e))) }),
   chronoTower: (lot) => tower(lot, { body: R.pale, crown: "cone", roof: R.gold, roofKind: "lead", height: H.tower + 4, emblem: emblem(["###", "#.#", "###"], 0xe9c46a, 0xe8e2d0) }),
-  wispTower: (lot) => tower(lot, { round: true, body: R.pale, crown: "platform", height: H.tower, top: orb([0x3a8a6a, 0x6ad8a8, 0xb0ffd8, 0xf0fff8]) }),
+  wispTower: (lot) => crowsNest(lot, { rail: R.pale, cap: lot.m.surface(glow([0x3a8a6a, 0x6ad8a8, 0xb0ffd8, 0xf0fff8])) }),
   watchTower: (lot) => tower(lot, { body: R.plank, base: R.stone, crown: "open", roof: R.tile, roofKind: "tile", height: H.tower + 4, inset: 2, top: lot.look === "signalFires" ? brazier : undefined }),
   cannonTower: cannonTower(1),
   batteryTower: cannonTower(2),

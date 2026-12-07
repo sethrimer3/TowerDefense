@@ -1,3 +1,5 @@
+import { nestLaunch } from "./nest-archers.ts";
+import { angled } from "./angle-view.ts";
 import { drawPuffBody, drawPuffOutline } from "./puff-art.ts";
 import { ART_NAMES } from "./art-overrides.ts";
 import { colorPixels, sourcePixels, type ArtPiece } from "./sprite-source.ts";
@@ -167,7 +169,15 @@ export function drawArrows(c: Ctx, px: number, sim: DefendSim, reduced = false) 
     const d = Math.hypot(dx, dy) || 1;
     const dir = arrowDir(dx, dy);
     const fan=a.volleyIndex===undefined?0:(a.volleyIndex%2?1:-1)*Math.ceil(a.volleyIndex/2)*.12;
-    const mx = a.x - (dx / d) * ARROW_BACK - dy/d*fan, my = a.y - (dy / d) * ARROW_BACK + dx/d*fan;
+    let mx = a.x - (dx / d) * ARROW_BACK - dy/d*fan, my = a.y - (dy / d) * ARROW_BACK + dx/d*fan;
+    // An archer tower's arrow leaves from its archer at the nest's rail,
+    // easing onto its flight as it goes.
+    const from = a.origin?.building !== undefined ? nestLaunch(sim, a, angled()) : null;
+    if (from) {
+      const sx = a.origin!.x, sy = a.origin!.y - 0.6, all = Math.hypot(a.tx - sx, a.ty - sy) || 1;
+      const k = Math.max(0, 1 - Math.hypot(a.x - sx, a.y - sy) / all);
+      mx += (from.x - sx) * k; my += (from.y - sy) * k;
+    }
     blit(c, px, arrowSprite(dir, a.shot === "javelin" || a.shot === "spear" ? a.shot : "arrow"), Math.round(mx * ART - ARROW_BOX / 2), Math.round(my * ART - ARROW_BOX / 2));
   }
 }
