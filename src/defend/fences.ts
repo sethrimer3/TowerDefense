@@ -214,10 +214,27 @@ export class Fences {
    * is drawn raised and faint, and the rest as usual. */
   draw(c: CanvasRenderingContext2D, px: number, fall?: FenceFall) {
     c.save();
-    drawFenceSections(c, px, this.sections, true, fall, angled(), undefined, PARK);
+    if (fall) drawFenceSections(c, px, this.sections, true, fall, angled(), undefined, PARK);
+    else {
+      // Standing fences change only when one breaks: their fills are worked
+      // out once and replayed, the same calls in the same order.
+      const slant = angled();
+      let broken = 0;
+      for (const sec of this.sections) if (sec.broken) broken++;
+      const key = `${px}|${slant}|${broken}`;
+      if (this.recordedFor !== this.sections || this.recordedKey !== key) {
+        this.recordedFor = this.sections;
+        this.recordedKey = key;
+        this.recorded = recordFills((r) => drawFenceSections(r, px, this.sections, true, undefined, slant, undefined, PARK));
+      }
+      replayFills(c, this.recorded);
+    }
     for (const p of this.splinters) drawSplinter(c, px, p);
     c.restore();
   }
+  private recorded: Fills = { styles: [], rects: new Float64Array(0) };
+  private recordedFor: FenceSection[] | null = null;
+  private recordedKey = "";
 }
 
 /** Which pieces of a fence are falling into place, and how (`arrival.ts`). */
@@ -340,6 +357,33 @@ function postPoints(intact: FenceSection[]) {
 }
 
 type Fill = (x: number, y: number, u0: number, v0: number, u1: number, v1: number, colour: string) => void;
+
+/** Rectangle fills taken down in order: each one's colour and box. */
+type Fills = { styles: string[]; rects: Float64Array };
+
+/** The fills `paint` makes (it may only save, restore, set `fillStyle`
+ * and `fillRect`). */
+function recordFills(paint: (c: CanvasRenderingContext2D) => void): Fills {
+  const styles: string[] = [], rects: number[] = [];
+  const recorder = {
+    fillStyle: "" as string,
+    save() {},
+    restore() {},
+    fillRect(x: number, y: number, w: number, h: number) { styles.push(this.fillStyle); rects.push(x, y, w, h); },
+  };
+  paint(recorder as unknown as CanvasRenderingContext2D);
+  return { styles, rects: Float64Array.from(rects) };
+}
+
+/** Makes recorded fills again on `c`, as `drawFenceSections` would. */
+function replayFills(c: CanvasRenderingContext2D, f: Fills) {
+  c.save();
+  for (let i = 0; i < f.styles.length; i++) {
+    c.fillStyle = f.styles[i];
+    c.fillRect(f.rects[i * 4], f.rects[i * 4 + 1], f.rects[i * 4 + 2], f.rects[i * 4 + 3]);
+  }
+  c.restore();
+}
 
 /** A rail seen at a slant (Angle view), raised `FENCE_RISE` art pixels: an
  * east–west one showing its lit top above its boarded south face, a

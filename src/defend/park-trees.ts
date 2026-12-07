@@ -99,8 +99,14 @@ export class ParkTrees {
     }
     target.save();
     target.imageSmoothingEnabled = false;
+    // Trees wholly off the canvas (a cell to spare for outlines) are skipped.
+    const m = target.getTransform(), W = target.canvas.width, H = target.canvas.height, pad = px * m.a;
     this.trees.forEach((t, i) => {
       if (!t.canvas) return;
+      if (!this.fall) {
+        const x0 = t.x * k * m.a + m.e, y0 = t.y * k * m.d + m.f, x1 = x0 + t.w * k * m.a, y1 = y0 + t.h * k * m.d;
+        if (x1 < -pad || y1 < -pad || x0 > W + pad || y0 > H + pad) return;
+      }
       const f = this.fall?.(t.cx, t.cy) ?? null;
       if (f === false) return;
       if (f) {

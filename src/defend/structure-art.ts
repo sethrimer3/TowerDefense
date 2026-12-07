@@ -17,7 +17,7 @@ import { hash, hash01 } from "./grid.ts";
 import { ART } from "./park-art.ts";
 import { drawSprite, sprite, spriteCanvas } from "./damage-art.ts";
 import { ART_NAMES, artOverride } from "./art-overrides.ts";
-import { onPixelArt } from "./pixel-sprites.ts";
+import { onPixelArt, pixelKey } from "./pixel-sprites.ts";
 
 import { CREST_SIZE, artLook, crestPixels, structureCrest, structurePixels, structureRubblePixels, structureYard, structureYardParts, type YardParts } from "./tower-art.ts";
 import { drawFenceSections } from "./fences.ts";
@@ -911,12 +911,18 @@ export function flagPixels(t: number, reduceMotion: boolean, blue = false, face?
   return !face && !burn && unfurl===1 ? sourcePixels(ART_NAMES.banner(blue,Math.floor(t*12)%12),FLAG_W,FLAG_H,()=>out) : out;
 }
 
-let flagCanvas: HTMLCanvasElement | null = null;
+let flagCanvas: HTMLCanvasElement | null = null, flagKey = "";
 
 /** The keep's banner, redrawn every frame from the time so it keeps
  * waving, at the city's art scale. */
 export function drawFlag(c: CanvasRenderingContext2D, px: number, pose: FlagPose, keepSprite = true, face?: Flag) {
-  flagCanvas = spriteCanvas(flagPixels(pose.t, pose.reduceMotion, false, face, pose.burn, pose.unfurl), FLAG_W, FLAG_H, flagCanvas ?? undefined);
+  // The cloth moves 12 times a second: between ticks the same pixels are
+  // made again, so keep the last ones.
+  const key = `${Math.floor(pose.t * 12)}|${pose.reduceMotion}|${pose.burn ?? 0}|${pose.unfurl ?? 1}|${pixelKey()}|${face ? JSON.stringify(face) : ""}`;
+  if (key !== flagKey || !flagCanvas) {
+    flagKey = key;
+    flagCanvas = spriteCanvas(flagPixels(pose.t, pose.reduceMotion, false, face, pose.burn, pose.unfurl), FLAG_W, FLAG_H, flagCanvas ?? undefined);
+  }
   const s = px / ART;
   c.save();
   c.imageSmoothingEnabled = false;

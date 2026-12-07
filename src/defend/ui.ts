@@ -6,7 +6,7 @@ import type { Building } from "./citygen.ts";
 import { PlacedBuildingMenu, type PlacedMenuHost } from "../ui/placed-building-menu.ts";
 import { BuildingPanel, type PanelTree, type PanelPortrait, type PickedControls } from "../ui/building-panel.ts";
 import type { MenuSizing } from "../ui/building-menu.ts";
-import { decodeOrders, layoutOrders, type BuildingOrders } from "./building-orders.ts";
+import { anyCrosshair, decodeOrders, layoutOrders, type BuildingOrders } from "./building-orders.ts";
 import { applyOrders, restoreOrders, aimPoint, controlsOf, clampOrders } from "./building-controls.ts";
 import { removeStructure, removeGate, removeBallista, removeWall, removeSpikes } from "./layout.ts";
 import { center } from "./pathing.ts";
@@ -1571,7 +1571,8 @@ export class DefendPage {
       looks: this.looks(),
       gate: this.save.gateRanks,
       over: this.phase === "over",
-      orders: {levels:this.save.levels,bonuses:this.bonuses()},
+      // Only the crosshairs are drawn from these: skip working out every bonus without one.
+      orders: anyCrosshair(this.save.layout) ? {levels:this.save.levels,bonuses:this.bonuses()} : undefined,
       shimmer: this.phase === "build" && !this.sim && this.sideOpen.build,
       highlight: this.host.highlight?.() ?? null,
       ...(lifting ? { lifting } : {}),
