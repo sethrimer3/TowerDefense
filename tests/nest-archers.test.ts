@@ -28,3 +28,14 @@ test("an archer steps to the rail on the side its arrow flies", () => {
     assert.ok(Math.floor(sw.x) === f.x0 && Math.floor(sw.y) === f.y1);
   }
 });
+
+test("the two 2 × 2 archers never stand in each other while pacing", () => {
+  for (const f of [FLAT, ANGLED]) {
+    const b = { ...f, x1: f.x1 - 1, y1: f.y1 - 1 };
+    for (let id = 0; id < 20; id++)
+      for (let s = 0; s < 60; s += 0.1) {
+        const p = pacingAt(id, 0, s, b), q = pacingAt(id, 1, s, b);
+        assert.ok(Math.abs(p.x - q.x) >= 2 || Math.abs(p.y - q.y) >= 2, `tower ${id} at ${s}s`);
+      }
+  }
+});
