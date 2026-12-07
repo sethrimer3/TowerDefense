@@ -1,7 +1,6 @@
 /** The streets as pixel art at `ART` pixels a cell, like the parks and
- * roofs: packed dirt in soft dithered blotches of brown, darker along the
- * kerbs, flecked with grit and lit pebbles, and down each street a cart's
- * two wheel ruts with a worn crown between them. Where a
+ * roofs: packed dirt in soft blotches of brown, darker along the kerbs and
+ * worn lighter down the middle, flecked with grit and pebbles. Where a
  * street meets a park the grass grows out over it unevenly, a ragged edge
  * of turf, then a dithered band of worn grass, then the odd stray tuft;
  * and here and there the dirt bites back into the park's edge instead, so
@@ -27,15 +26,8 @@ export const GRASS = { patch: ["#3d5e30", "#446834"], dark: "#2f4b26", light: "#
 /** The park grass patch colour of cell (cx, cy): patches are 2 × 2 cells. */
 export const grassPatch = (cx: number, cy: number) => GRASS.patch[hash01(Math.floor(cx / 2), Math.floor(cy / 2), 50) < 0.5 ? 0 : 1];
 
-/** A street's packed dirt, darkest first: under a pebble, a rut's floor,
- * the kerb's shade, three tones dithered into soft blotches, the worn crown
- * between the ruts, and a rut's sunlit lip. */
-const ROAD = { shadow: 0x3f3329, rut: 0x58493a, kerb: 0x55483a, tones: [0x5f4f3d, 0x675643, 0x6f5d48], crown: 0x776450, lip: 0x7a6751 };
-/** Pebbles: a stone's lit top, its body, and the dirt it shades below. */
-const STONE = { light: 0x9a9080, body: [0x7b7365, 0x857a68] };
-/** Ordered dither thresholds, 4 × 4. */
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
-const bayer = (x: number, y: number) => BAYER[(y & 3) * 4 + (x & 3)];
+/** Dirt, darkest first: pebble, kerb shade, the two blotch browns, worn. */
+const DIRT = [0x463a2e, 0x55483a, 0x62523f, 0x6a5944, 0x786650];
 
 export type GroundArt = {
   /** The art's pixels, kept to patch the next city's from (`patch`). */
@@ -87,8 +79,6 @@ function noise(x: number, y: number, scale: number, salt: number) {
 type Ground = {
   grass: (i: number) => boolean;
   dirt: (i: number) => boolean;
-  /** A street proper (not a lot), where carts wear ruts. */
-  lane: (i: number) => boolean;
   /** Dirt the forest's open ground meets (`roadside`). */
   road: (i: number) => boolean;
   /** Where grass gives way to dirt at art pixel (x, y), against grass cell `i`. */
@@ -121,7 +111,6 @@ function ground(map: CityMap, grassy: boolean): Ground {
       const t = map.type[i];
       return t === CellType.ROAD || t === CellType.STRUCT || t === CellType.HOUSE || (t === CellType.WALL && !!map.buildings[map.owner[i]]?.woodGate);
     },
-    lane: (i) => map.type[i] === CellType.ROAD || (map.type[i] === CellType.WALL && !!map.buildings[map.owner[i]]?.woodGate),
     road: (i) => roadside(map, i),
     edge: (i, x, y) => (grassy && map.type[i] === CellType.OUT ? wildEdge(x, y) : edge(x, y)),
     soil: (x, y) => (grassy ? MEADOW : soilAt(map, (x + 0.5) / ART, (y + 0.5) / ART)),
@@ -245,7 +234,6 @@ const WORN_BAND = 1.3;
 
 /** One street cell's dirt, with the grass of any park beside it creeping in. */
 function paintStreet(g: Ground, px: Uint32Array, turf: Uint8Array, cx: number, cy: number) {
-  const lane = g.lane(cellIndex(cx, cy)) ? axes(g, cx, cy) : 0;
   for (let j = 0; j < ART; j++)
     for (let i = 0; i < ART; i++) {
       const x = cx * ART + i, y = cy * ART + j, mx = x + 0.5, my = y + 0.5;
@@ -264,11 +252,6 @@ function paintStreet(g: Ground, px: Uint32Array, turf: Uint8Array, cx: number, c
         px[k] = rgba(soil.worn[hash(x, y, 411) & 1]);
         continue;
       }
-      // Under the grass's lip the dirt lies damp and shaded, dithered out.
-      if (e < WORN_BAND + 1.4 && bayer(x, y) < 0.5 - (e - WORN_BAND) * 0.3) {
-        px[k] = rgba(ROAD.kerb);
-        continue;
-      }
       // A stray tuft or two further out, thinning with distance.
       if (park.d < 9 && hash01(x, y, 412) < 0.05 * (1 - park.d / 9)) {
         px[k] = rgba(soil.light);
@@ -276,70 +259,24 @@ function paintStreet(g: Ground, px: Uint32Array, turf: Uint8Array, cx: number, c
         continue;
       }
       if (px[k]) continue; // The foot of a tuft above.
-      px[k] = rgba(dirt(g, cx, cy, mx, my, x, y, lane));
+      px[k] = rgba(dirt(g, cx, cy, mx, my, x, y));
     }
 }
 
-/** Which ways street cell (cx, cy) carries carts: 1 east to west, 2 north
- * to south (both at a crossing), read from the streets beside it. */
-function axes(g: Ground, cx: number, cy: number) {
-  const lane = (x: number, y: number) => !cellInBounds(x, y) || g.lane(cellIndex(x, y));
-  const across = lane(cx - 1, cy) || lane(cx + 1, cy), down = lane(cx, cy - 1) || lane(cx, cy + 1);
-  return (across ? 1 : 0) | (down ? 2 : 0) || 3;
-}
-
-/** The wheels' two ruts down a street, at these art pixels across a cell. */
-const RUTS = [2, 5];
-
-/** How a cart's ruts mark art pixel (x, y) of a street running along its
- * `along` coordinate with `across` the other: 2 in a rut, 1 on the rut's
- * lit lip (the side away from the light in the upper left), else 0. The
- * pair wanders together across the street and fades out now and then. */
-function rutAt(along: number, across: number, salt: number) {
-  // Worn in where carts keep to them, fading out (dithered) between.
-  const worn = noise(along, across >> 3, 6, salt + 2);
-  if (worn < 0.62 && worn * 4 - 1.48 < bayer(along, across)) return 0;
-  const sway = Math.round((noise(along, across >> 3, 11, salt) - 0.5) * 1.8);
-  const a = (across & 7) - sway;
-  for (const r of RUTS) {
-    if (a === r) return hash01(along, across, salt + 3) < 0.15 ? 0 : 2;
-    if (a === r + 1) return hash01(along, across, salt + 4) < 0.35 ? 0 : 1;
-  }
-  return 0;
-}
-
-/** Whether art pixel (x, y) holds a pebble. */
-const pebbleAt = (x: number, y: number) => hash01(x, y, 425) < 0.015;
-
-/** The dirt colour at art pixel (x, y) of street cell (cx, cy), whose
- * ruts run the `lane` ways (`axes`; 0 a lot, worn but unrutted). */
-function dirt(g: Ground, cx: number, cy: number, mx: number, my: number, x: number, y: number, lane: number) {
-  // Pebbles, lit from the upper left, each shading the dirt below it.
-  if (pebbleAt(x, y)) return pebbleAt(x - 1, y) || pebbleAt(x, y - 1) ? STONE.body[hash(x, y, 426) & 1] : hash01(x, y, 427) < 0.5 ? STONE.light : STONE.body[1];
-  if (pebbleAt(x, y - 1) || pebbleAt(x - 1, y - 1)) return ROAD.shadow;
+/** The dirt colour at art pixel (x, y) of street cell (cx, cy). */
+function dirt(g: Ground, cx: number, cy: number, mx: number, my: number, x: number, y: number) {
   const h = hash01(x, y, 420);
-  // Darker against the kerbs (walls) in a dithered band.
+  if (h < 0.025) return DIRT[0];
+  // Blotches of two browns, their edges dithered.
+  const blot = noise(x, y, 6, 421) + (((x + y) & 1) - 0.5) * 0.08;
+  let shade = blot > 0.55 ? 3 : 2;
+  // Darker against the kerbs (walls), worn lighter down the middle of the way.
   const kerb = nearest(cx, cy, mx, my, (i) => !g.dirt(i) && !g.grass(i)).d;
-  if (kerb < 1.2 || (kerb < 2.4 && bayer(x, y) < 0.5)) return ROAD.kerb;
-  // Wheel ruts along the street, crossing at junctions.
-  if (lane) {
-    const v = lane & 2 ? rutAt(y, x, 450) : 0, u = lane & 1 ? rutAt(x, y, 460) : 0;
-    const rut = Math.max(u, v);
-    if (rut === 2) return ROAD.rut;
-    if (rut === 1) return ROAD.lip;
-  }
-  // Soft blotches in three tones, ordered-dithered between them, worn
-  // lighter down the crown of a street and in the open.
-  let t = noise(x, y, 9, 421) * 1.5 + noise(x, y, 3.5, 423) * 0.9 - 0.1;
-  if (lane) {
-    const a = lane === 2 ? (x & 7) : lane === 1 ? (y & 7) : -1;
-    if (a >= 3 && a <= 4) t += 0.5;
-  } else if (kerb > 9) t += noise(x, y, 4, 422) * 0.6;
-  const q = Math.floor(t + bayer(x, y));
-  if (q >= 3) return h < 0.5 ? ROAD.crown : ROAD.tones[2];
-  if (h < 0.025) return ROAD.shadow; // Grit.
-  if (h > 0.97) return ROAD.lip;
-  return ROAD.tones[Math.max(0, Math.min(2, q))];
+  if (kerb < 1.2 || (kerb < 2.2 && h < 0.5)) shade = 1;
+  else if (kerb > 9 && noise(x, y, 4, 422) > 0.62) shade = 4;
+  if (h > 0.94) shade = Math.min(4, shade + 1);
+  else if (h < 0.1) shade = Math.max(1, shade - 1);
+  return DIRT[shade];
 }
 
 /** Whether any of the eight cells round (cx, cy) is a road's dirt. */
@@ -377,6 +314,6 @@ function paintBare(g: Ground, px: Uint32Array, bare: Uint8Array, cx: number, cy:
       }
       const k = y * W + x;
       bare[k] = 1;
-      px[k] = rgba(e < WORN_BAND && ((x + y) & 1) === 0 ? soil.worn[hash(x, y, 432) & 1] : hash01(x, y, 433) < 0.15 ? ROAD.kerb : ROAD.tones[0]);
+      px[k] = rgba(e < WORN_BAND && ((x + y) & 1) === 0 ? soil.worn[hash(x, y, 432) & 1] : DIRT[hash01(x, y, 433) < 0.15 ? 1 : 2]);
     }
 }
