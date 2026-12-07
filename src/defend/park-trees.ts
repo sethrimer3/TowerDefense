@@ -8,6 +8,7 @@ import { drawSprite, spriteCanvas } from "./damage-art.ts";
  * nobody is lost from sight, and filling back in once they have passed.
  * Their shadows lie in the city layer (`shadow-art.ts`). Presentation only. */
 import { drawPixel, pixelKey } from "./pixel-sprites.ts";
+import { parkClimate, parkLookKey } from "./park-look.ts";
 import { hash01 } from "./grid.ts";
 import type { CityMap } from "./citygen.ts";
 import { ART, parkArt, parkTreeSource, type TreeSprite } from "./park-art.ts";
@@ -41,7 +42,7 @@ export class ParkTrees {
   fall: ((cx: number, cy: number) => Fall) | null = null;
 
   sync(map: CityMap) {
-    const key = pixelKey();
+    const key = `${pixelKey()}:${parkLookKey()}`;
     if (map === this.map && key === this.artKey) return;
     // A city regenerated after an edit that left the parks alone shares
     // their art (`parkArt`): the trees stand and fade on as they were.
@@ -128,7 +129,7 @@ export class ParkTrees {
         drawSprite(target, canvas, t.x * k, t.y * k, t.w * k, t.h * k);
         return;
       }
-      if (drawPixel(target, pine ? "city-pine" : "city-oak", (t.cx - t.r) * px, (t.cy - t.r) * px, t.r * 2 * px)) return;
+      if (parkClimate() === "meadow" && drawPixel(target, pine ? "city-pine" : "city-oak", (t.cx - t.r) * px, (t.cy - t.r) * px, t.r * 2 * px)) return;
       drawSprite(target, t.canvas, t.x * k, t.y * k, t.w * k, t.h * k);
     }
   }

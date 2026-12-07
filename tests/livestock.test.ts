@@ -4,7 +4,10 @@ import { defaultLayout, fitLayout, placeCityTile } from "../src/defend/layout.ts
 import { CellType, generateCity } from "../src/defend/citygen.ts";
 import { CELLS_W, cellIndex, rng } from "../src/defend/grid.ts";
 import { Fences } from "../src/defend/fences.ts";
-import { LIVESTOCK, Livestock, type Animal } from "../src/defend/livestock.ts";
+import { HERDS, LIVESTOCK, Livestock, SPECIES, type Animal } from "../src/defend/livestock.ts";
+import { parkClimateOf, setParkClimate, wetAt } from "../src/defend/park-look.ts";
+import { parkTreeSource } from "../src/defend/park-art.ts";
+import { groundArt } from "../src/defend/ground-art.ts";
 import { POSES, beastPixels, beastSize, poseOf, turned } from "../src/defend/livestock-art.ts";
 import { artPieces } from "../src/defend/art-export.ts";
 
@@ -105,7 +108,7 @@ test("any hit kills: an enemy walking into one, or a blast; the body fades away"
 });
 
 test("tiny top-down sprites: every beast, coat and pose, turned four ways, legs moving", () => {
-  for (const species of ["cow", "sheep", "goat"] as const)
+  for (const species of SPECIES)
     for (const baby of [false, true]) {
       const { w, h } = beastSize(species, baby);
       const stand = beastPixels(species, baby, 0, "stand");
@@ -121,9 +124,40 @@ test("tiny top-down sprites: every beast, coat and pose, turned four ways, legs 
       for (const pose of POSES) assert.ok(beastPixels(species, baby, 1, pose).some((v) => v), `${species} coat 1 ${pose}`);
     }
   const names = artPieces().map((p) => p.name).filter((n) => n.startsWith("livestock/"));
-  assert.equal(names.length, 3 * 2 * 2 * POSES.length);
+  assert.equal(names.length, 6 * 2 * 2 * POSES.length);
   const a = { state: "walk", vx: 0.2, vy: 0, stride: 0, baby: false } as Animal;
   assert.equal(poseOf(a, 0), "walk0");
   a.stride = 0.1;
   assert.equal(poseOf(a, 0), "walk1");
+});
+
+test("in the Amber Desert the parks are oases: sand, green by the water, palms, and desert beasts", () => {
+  assert.equal(parkClimateOf("desert"), "oasis");
+  assert.equal(parkClimateOf("moss"), "meadow");
+  const { map, fences, stock } = farm();
+  const meadowGround = groundArt(map);
+  assert.ok(stock.animals.every((a) => HERDS.meadow.includes(a.species)));
+  try {
+    setParkClimate("oasis");
+    // Its own ground art, and the beasts change with the look.
+    assert.notEqual(groundArt(map), meadowGround);
+    stock.sync(map, fences.sections);
+    assert.ok(stock.animals.length >= 6);
+    assert.ok(stock.animals.every((a) => HERDS.oasis.includes(a.species)));
+    assert.ok(new Set(stock.animals.map((a) => a.species)).size >= 2);
+    for (let t = 0; t < 300; t++) stock.update(0.1, calm);
+    // Green only near the water: right by a pond, not far from any.
+    const water = map.type.findIndex((t) => t === CellType.WATER);
+    const wx = (water % CELLS_W) + 0.5, wy = Math.floor(water / CELLS_W) + 0.5;
+    const far = map.type.findIndex((t, i) => t === CellType.PARK && !map.type.some((u, j) => u === CellType.WATER && Math.abs((j % CELLS_W) - (i % CELLS_W)) < 5 && Math.abs(Math.floor(j / CELLS_W) - Math.floor(i / CELLS_W)) < 5));
+    assert.ok(water >= 0 && far >= 0);
+    assert.equal(wetAt(map, wx, wy), true);
+    assert.equal(wetAt(map, (far % CELLS_W) + 0.5, Math.floor(far / CELLS_W) + 0.5), false);
+    // Palms, not leafy canopies.
+    assert.match(parkTreeSource(10, 10).name, /park-palm-/);
+  } finally {
+    setParkClimate("meadow");
+  }
+  assert.match(parkTreeSource(10, 10).name, /park-tree-/);
+  assert.equal(wetAt(map, 1.5, 1.5), true, "a meadow is green all over");
 });

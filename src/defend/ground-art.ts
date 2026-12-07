@@ -13,6 +13,7 @@
  * bare patches, with `bare` marking the park pixels gone to dirt (the
  * live grass keeps off them) and `turf` the street pixels grassed over
  * (the live grass grows on them too). Presentation only. */
+import { MEADOW, parkLookKey, patchOf, soilAt, type Soil } from "./park-look.ts";
 import { CELL_COUNT, CELLS_H, CELLS_W, cellInBounds, cellIndex, hash, hash01 } from "./grid.ts";
 import { editedFrom, grow } from "./map-change.ts";
 import { CellType, type CityMap } from "./citygen.ts";
@@ -27,10 +28,6 @@ export const grassPatch = (cx: number, cy: number) => GRASS.patch[hash01(Math.fl
 
 /** Dirt, darkest first: pebble, kerb shade, the two blotch browns, worn. */
 const DIRT = [0x463a2e, 0x55483a, 0x62523f, 0x6a5944, 0x786650];
-/** Worn grass: half dirt, half turf, between the two. */
-const WORN = [0x4f5434, 0x58603a];
-const hex = (s: string) => parseInt(s.slice(1), 16);
-const TURF = { patch: GRASS.patch.map(hex), dark: hex(GRASS.dark), light: hex(GRASS.light) };
 
 export type GroundArt = {
   /** The art's pixels, kept to patch the next city's from (`patch`). */
@@ -43,14 +40,17 @@ export type GroundArt = {
   turf: Uint8Array;
 };
 
-const cache = new WeakMap<CityMap, GroundArt>(), grassyCache = new WeakMap<CityMap, GroundArt>();
+/** Baked art by look (`park-look.ts`) and grassiness. */
+const caches = new Map<string, WeakMap<CityMap, GroundArt>>();
 
 /** `map`'s street art, baked on first use. `grassy` where the open ground
  * outside the walls is grass (the forest's), so the grass there, and under
  * an outpost's wooden fence, creeps out over the roads beside it as a
  * park's does. */
 export function groundArt(map: CityMap, grassy = false): GroundArt {
-  const store = grassy ? grassyCache : cache;
+  const key = `${grassy}:${parkLookKey()}`;
+  let store = caches.get(key);
+  if (!store) caches.set(key, (store = new WeakMap()));
   let art = store.get(map);
   if (art) return art;
   // A city regenerated after an edit: patched round the change.
@@ -83,6 +83,8 @@ type Ground = {
   road: (i: number) => boolean;
   /** Where grass gives way to dirt at art pixel (x, y), against grass cell `i`. */
   edge: (i: number, x: number, y: number) => number;
+  /** The park's soil at art pixel (x, y) (`park-look.ts`). */
+  soil: (x: number, y: number) => Soil;
 };
 
 /** Grass: the parks and their ponds, and with `grassy` the open ground and
@@ -111,6 +113,7 @@ function ground(map: CityMap, grassy: boolean): Ground {
     },
     road: (i) => roadside(map, i),
     edge: (i, x, y) => (grassy && map.type[i] === CellType.OUT ? wildEdge(x, y) : edge(x, y)),
+    soil: (x, y) => (grassy ? MEADOW : soilAt(map, (x + 0.5) / ART, (y + 0.5) / ART)),
   };
 }
 
@@ -237,21 +240,22 @@ function paintStreet(g: Ground, px: Uint32Array, turf: Uint8Array, cx: number, c
       const park = nearest(cx, cy, mx, my, g.grass);
       const e = park.d - g.edge(cellIndex(park.cx, park.cy), x, y);
       const k = y * W + x;
+      const soil = g.soil(x, y);
       if (e < 0) {
-        // Turf: the park's own patch green, flecked dark and light.
+        // Turf: the park's own patch green (or sand), flecked dark and light.
         const h = hash01(x, y, 410);
-        px[k] = rgba(h < 0.12 ? TURF.dark : h > 0.92 ? TURF.light : grassPatch(park.cx, park.cy) === GRASS.patch[0] ? TURF.patch[0] : TURF.patch[1]);
+        px[k] = rgba(h < 0.12 ? soil.dark : h > 0.92 ? soil.light : patchOf(soil, park.cx, park.cy));
         turf[k] = 1;
         continue;
       }
       if (e < WORN_BAND && ((x + y) & 1) === 0) {
-        px[k] = rgba(WORN[hash(x, y, 411) & 1]);
+        px[k] = rgba(soil.worn[hash(x, y, 411) & 1]);
         continue;
       }
       // A stray tuft or two further out, thinning with distance.
       if (park.d < 9 && hash01(x, y, 412) < 0.05 * (1 - park.d / 9)) {
-        px[k] = rgba(TURF.light);
-        if (j + 1 < ART) px[k + W] = rgba(TURF.dark);
+        px[k] = rgba(soil.light);
+        if (j + 1 < ART) px[k + W] = rgba(soil.dark);
         continue;
       }
       if (px[k]) continue; // The foot of a tuft above.
@@ -300,15 +304,16 @@ function paintBare(g: Ground, px: Uint32Array, bare: Uint8Array, cx: number, cy:
       if (road > ART) continue;
       // How far past the edge, on its dirt side (negative: still grass).
       const e = -g.edge(cellIndex(cx, cy), x, y) - road;
+      const soil = g.soil(x, y);
       if (e < 0) {
         if (under && road < UNDERLAY) {
           const h = hash01(x, y, 410);
-          px[y * W + x] = rgba(h < 0.12 ? TURF.dark : h > 0.92 ? TURF.light : grassPatch(cx, cy) === GRASS.patch[0] ? TURF.patch[0] : TURF.patch[1]);
+          px[y * W + x] = rgba(h < 0.12 ? soil.dark : h > 0.92 ? soil.light : patchOf(soil, cx, cy));
         }
         continue;
       }
       const k = y * W + x;
       bare[k] = 1;
-      px[k] = rgba(e < WORN_BAND && ((x + y) & 1) === 0 ? WORN[hash(x, y, 432) & 1] : DIRT[hash01(x, y, 433) < 0.15 ? 1 : 2]);
+      px[k] = rgba(e < WORN_BAND && ((x + y) & 1) === 0 ? soil.worn[hash(x, y, 432) & 1] : DIRT[hash01(x, y, 433) < 0.15 ? 1 : 2]);
     }
 }

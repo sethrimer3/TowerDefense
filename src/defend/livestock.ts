@@ -14,13 +14,16 @@
  *   they bolt out through the gaps and roam loose about the city;
  * - **dead:** any hit kills them outright: an enemy walking into one, or a
  *   blast reaching it. The body lies a while, then fades. */
+import { parkClimate, type ParkClimate } from "./park-look.ts";
 import { CellType, type CityMap } from "./citygen.ts";
 import { CELLS_H, CELLS_W, cellInBounds, cellIndex, hash01 } from "./grid.ts";
 import { segDist, type FenceSection } from "./fences.ts";
 import { hasTree, pondDisc, pondField, treeCanopy } from "./park-geometry.ts";
 
-export type Species = "cow" | "sheep" | "goat";
-export const SPECIES: readonly Species[] = ["cow", "sheep", "goat"];
+export type Species = "cow" | "sheep" | "goat" | "camel" | "gazelle" | "ostrich";
+/** Every beast, and the herds of each park look (`park-look.ts`). */
+export const SPECIES: readonly Species[] = ["cow", "sheep", "goat", "camel", "gazelle", "ostrich"];
+export const HERDS: Record<ParkClimate, readonly Species[]> = { meadow: ["cow", "sheep", "goat"], oasis: ["camel", "gazelle", "ostrich"] };
 export type LivestockState = "graze" | "stand" | "walk" | "follow" | "frolic" | "rest" | "flee" | "dead";
 export type Animal = {
   id: number;
@@ -60,7 +63,7 @@ export const LIVESTOCK = {
 /** How far from its centre an animal is touched, and keeps off a fence (cells). */
 export const RADIUS = { adult: 0.17, baby: 0.1 } as const;
 /** How far an animal's centre keeps from a standing fence: about half its length (cells). */
-const CLEARANCE = { adult: 0.3, baby: 0.21 } as const;
+const CLEARANCE = { adult: 0.3, baby: 0.21, camel: 0.38 } as const;
 
 /** Someone the animals fear: where, and how wide. */
 export type Threat = { x: number; y: number; size: number; flying?: boolean };
@@ -86,6 +89,7 @@ export class Livestock {
   /** Fence sections by every cell of the 3 × 3 block round their middle. */
   private byCell = new Map<number, FenceSection[]>();
   private nextId = 1;
+  private look: ParkClimate = "meadow";
   private rand: () => number;
 
   constructor(rand: () => number = Math.random) {
@@ -96,7 +100,10 @@ export class Livestock {
    * renderer keeps them, broken or not). Parks an edit left alone keep
    * their animals where they are. */
   sync(map: CityMap, fences: readonly FenceSection[]) {
-    if (map === this.map && fences === this.fences) return;
+    if (map === this.map && fences === this.fences && this.look === parkClimate()) return;
+    // Another look: other beasts.
+    if (this.look !== parkClimate()) this.animals = [];
+    this.look = parkClimate();
     this.map = map;
     this.fences = fences;
     this.parkOf = new Int32Array(map.type.length).fill(-1);
@@ -145,7 +152,7 @@ export class Livestock {
    * grass or so (one or two), most with a young one or two at foot. */
   private herd(park: Park) {
     if (park.grass.length < 6) return;
-    const species = SPECIES[Math.floor(hash01(park.id, 801) * SPECIES.length)];
+    const kinds = HERDS[this.look], species = kinds[Math.floor(hash01(park.id, 801) * kinds.length)];
     const mothers = Math.max(1, Math.min(2, Math.floor(park.grass.length / 9)));
     for (let m = 0; m < mothers; m++) {
       if (this.animals.length >= LIVESTOCK.max) return;
@@ -221,7 +228,7 @@ export class Livestock {
     if (!this.dry(x, y, 0.06)) return false;
     // Kept off a standing fence by half its length, so no part of it
     // stands over the rails.
-    const r = a.baby ? CLEARANCE.baby : CLEARANCE.adult;
+    const r = a.baby ? CLEARANCE.baby : a.species === "camel" ? CLEARANCE.camel : CLEARANCE.adult;
     for (const s of this.byCell.get(i) ?? []) if (!s.broken && segDist(s, x, y) < r) return false;
     return true;
   }
@@ -409,10 +416,12 @@ export class Livestock {
 }
 
 /** Which coat an animal of `species` wears in park `id` (mother `m`): cows
- * black-and-white or brown, now and then a black sheep, brown or white goats. */
+ * black-and-white or brown, now and then a black sheep, brown or white goats;
+ * tawny or pale camels and gazelles, ostrich hens grey-brown, a second
+ * mother a black-and-white cock. */
 function coatOf(species: Species, id: number, m: number) {
   const r = hash01(id, m, 805);
-  return species === "sheep" ? (r < 0.15 ? 1 : 0) : r < 0.5 ? 0 : 1;
+  return species === "sheep" ? (r < 0.15 ? 1 : 0) : species === "ostrich" ? (m === 0 ? 0 : 1) : r < 0.5 ? 0 : 1;
 }
 
 /** The city's parks (grass and ponds together) that are fenced, each

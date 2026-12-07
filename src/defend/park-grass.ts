@@ -19,12 +19,13 @@ import { CellType, type CityMap } from "./citygen.ts";
 import { hasTree, pondDisc, pondField, treeCanopy } from "./park-geometry.ts";
 import { bareAt, groundArt, turfAt, type GroundArt } from "./ground-art.ts";
 import { editedFrom, grow } from "./map-change.ts";
+import { parkClimate, parkLookKey, wetAt } from "./park-look.ts";
 import { windInCell } from "./scenery-looks.ts";
 import { mergeRects, type Rect } from "./clip-rects.ts";
 
 /** Blade pixels per cell. */
 const ART = 8;
-export type Blade = { i: number; j: number; h: number; color: number; phase: number; flower: number; splay: number };
+export type Blade = { i: number; j: number; h: number; color: number; phase: number; flower: number; splay: number; dry?: boolean };
 /** Dark root to bright tip, matched to the painted park grass. */
 const COLORS = ["#2a4322", "#335226", "#3f652e", "#4d7837", "#5f8e46", "#76a85a"];
 const FLOWERS = ["#e8d57a", "#e6e1d6", "#c96a5a", "#b7a3d6"];
@@ -37,6 +38,12 @@ export const PALETTE32 = Uint32Array.from([...PALETTE.map((hex) => [hex, 1] as c
   return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
 });
 export const DEAD_PALETTE32 = PALETTE32.map(witherColor);
+/** An oasis's sand grass (`park-look.ts`): dry, pale and sparse away from the water. */
+const DRY = ["#6a5a32", "#7d6c3c", "#93814a", "#a8955a", "#bba66a", "#cdb97c"];
+export const DRY_PALETTE32 = Uint32Array.from([...[...DRY, ...FLOWERS].map((hex) => [hex, 1] as const), ...[...DRY, ...FLOWERS].map((hex) => [hex, 0.6] as const)], ([hex, k]) => {
+  const v = parseInt(hex.slice(1), 16), r = Math.round((v >> 16) * k), g = Math.round(((v >> 8) & 0xff) * k), b = Math.round((v & 0xff) * k);
+  return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
+});
 /** Blade bend by height: CURVE[h][k] = (k / h)^1.5. */
 export const CURVE = Array.from({ length: 8 }, (_, h) => Float32Array.from({ length: h + 1 }, (_, k) => (h ? Math.pow(k / h, 1.5) : 0)));
 /** How hard the wind blows, in pixels of lean at a blade's tip. */
@@ -59,6 +66,7 @@ export type GrassFrame = {
 
 export class ParkGrass {
   private map: CityMap | null = null;
+  private look = "";
   private plans: (Blade[] | null)[] = [];
   private area: { x0: number; x1: number; y0: number; y1: number } | null = null;
   /** Recent disturbance per cell (0..1), for the wobble after someone passes. */
@@ -79,7 +87,9 @@ export class ParkGrass {
 
   /** Plans the blades for `map` (once per city). */
   sync(map: CityMap) {
-    if (map === this.map) return;
+    if (map === this.map && this.look === parkLookKey()) return;
+    if (this.look !== parkLookKey()) this.plans = [];
+    this.look = parkLookKey();
     // A city regenerated after an edit: a cell's blades read the cells two
     // round it and the street art (itself redone two round the change), so
     // only the cells within four of a change are planned again.
@@ -172,6 +182,7 @@ export class ParkGrass {
   private paint(buf: NonNullable<ParkGrass["buffer"]>, ox: number, oy: number, f: GrassFrame) {
     const { px, img } = buf, W = img.width, H = img.height, covered = this.covered, cw = this.coveredW;
     px.fill(0);
+    const oasis = parkClimate() === "oasis";
     let palette = PALETTE32, spilled = false;
     const put = (color: number, x: number, y: number, h: number) => {
       const bx = x - ox;
@@ -191,7 +202,7 @@ export class ParkGrass {
       const stir = this.stir.get(i) ?? 0, walkers = near.get(i), blow = wind * windInCell(i);
       for (const b of list) {
         const gx = cx * ART + b.i, gy = cy * ART + b.j;
-        palette = (f.blight?.at(gx / ART, gy / ART) ?? 0) >= BLIGHT_TRAIL.grass ? DEAD_PALETTE32 : PALETTE32;
+        palette = (f.blight?.at(gx / ART, gy / ART) ?? 0) >= BLIGHT_TRAIL.grass ? DEAD_PALETTE32 : oasis && b.dry ? DRY_PALETTE32 : PALETTE32;
         paintBlade(put, b, gx, gy, t, blow, stir, walkers, f.reduceMotion, 0);
       }
     }
@@ -302,9 +313,12 @@ function plan(map: CityMap, cx: number, cy: number): Blade[] | null {
   if (street && !besidePark(map, cx, cy)) return null;
   const blocked = covers(map, cx, cy);
   const out: Blade[] = [];
-  const clumps = 2 + Math.floor(r(0) * 3);
+  const clumps = 2 + Math.floor(r(0) * 3), oasis = parkClimate() === "oasis";
   for (let k = 1; k <= clumps; k++) {
     const i = 1 + Math.floor(r(k) * 6), j = 3 + Math.floor(r(k + 20) * 5);
+    // On an oasis's sand only one clump in four or so takes, dry and pale.
+    const dry = oasis && !wetAt(map, cx + (i + 0.5) / ART, cy + (j + 0.5) / ART);
+    if (dry && r(k + 160) > 0.28) continue;
     const tall = 2 + Math.floor(r(k + 40) * 3), color = Math.floor(r(k + 60) * 4), phase = r(k + 80) * Math.PI * 2;
     const n = 2 + Math.floor(r(k + 100) * 3);
     for (let q = 0; q < n; q++) {
@@ -317,7 +331,8 @@ function plan(map: CityMap, cx: number, cy: number): Blade[] | null {
       if (blocked(cx + bi / ART, cy + j / ART) || blocked(cx + bi / ART, cy + (j - h) / ART)) continue;
       out.push({
         i: bi, j, h, color: Math.max(0, color - (q % 2)), phase: phase + q * 0.35, splay: side * 0.9,
-        flower: q === 0 && r(k + 120) < 0.12 ? 1 + Math.floor(r(k + 140) * FLOWERS.length) : 0,
+        flower: !dry && q === 0 && r(k + 120) < 0.12 ? 1 + Math.floor(r(k + 140) * FLOWERS.length) : 0,
+        ...(dry ? { dry } : {}),
       });
     }
   }

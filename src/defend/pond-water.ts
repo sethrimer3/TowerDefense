@@ -77,7 +77,7 @@ export class PondWater {
   private rectsKey = "";
 
   sync(map: CityMap) {
-    if (map === this.map) return;
+    if (map === this.map && parkArt(map) === this.art) return;
     // Parks left alone by an edit share their art: the ducks swim on.
     if (this.map && this.art && parkArt(map) === this.art) { this.map = map; return; }
     this.map = map;

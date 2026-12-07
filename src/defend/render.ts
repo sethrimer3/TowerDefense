@@ -40,6 +40,7 @@ import type { DefendSim } from "./sim.ts";
 import { DefendLighting, MASK, type CellBox, type LightFrame } from "./lighting.ts";
 import { Fences } from "./fences.ts";
 import { Livestock } from "./livestock.ts";
+import { parkClimateOf, setParkClimate } from "./park-look.ts";
 import { Festivities } from "./festivities.ts";
 import { drawFestivities } from "./festivity-art.ts";
 import { drawLivestock } from "./livestock-art.ts";
@@ -552,6 +553,7 @@ export class DefendRenderer {
       this.areaChangedAt = opts.now;
       this.previousKey = "";
     }
+    setParkClimate(parkClimateOf(this.area));
     this.areaMix = this.previousArea ? areaFade(opts.now - this.areaChangedAt, opts.reduceMotion) : 1;
     if (!sim) { this.areaMix = 1; this.previousArea = null; }
     if (sim) { this.warm = null; this.prepareNext(map, sim, opts); }

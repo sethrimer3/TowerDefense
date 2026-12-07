@@ -14,15 +14,19 @@ export const LIVESTOCK_PX = ART * 2;
 export type Pose = "stand" | "walk0" | "walk1" | "graze" | "rest" | "dead";
 export const POSES: readonly Pose[] = ["stand", "walk0", "walk1", "graze", "rest", "dead"];
 /** What each beast is called, grown and young. */
-export const BEASTS = { cow: ["cow", "calf"], sheep: ["sheep", "lamb"], goat: ["goat", "kid"] } as const;
-export const COATS: Record<Species, number> = { cow: 2, sheep: 2, goat: 2 };
+export const BEASTS = {
+  cow: ["cow", "calf"], sheep: ["sheep", "lamb"], goat: ["goat", "kid"],
+  camel: ["camel", "camel-calf"], gazelle: ["gazelle", "fawn"], ostrich: ["ostrich", "chick"],
+} as const;
+export const COATS: Record<Species, number> = { cow: 2, sheep: 2, goat: 2, camel: 2, gazelle: 2, ostrich: 2 };
+type Beast = (typeof BEASTS)[Species][number];
 
 /** Facing east, head on the right. Letters: body `b`/`w`/`g`, its patches or
  * markings `p`/`W`/`G`, head `h`, muzzle `m`, ears or horns `e`, a dark face
  * `k`, tail `t`, legs `l`. The rows above and below the body are kept clear
  * for the legs that show while walking. */
 type Rows = readonly string[];
-const SHAPES: Record<"cow" | "calf" | "sheep" | "lamb" | "goat" | "kid", Record<Exclude<Pose, "walk0" | "walk1">, Rows>> = {
+const SHAPES: Record<Beast, Record<Exclude<Pose, "walk0" | "walk1">, Rows>> = {
   cow: {
     stand: ["...........", ".bbppbbbe..", "tbpppbbphhm", ".bbpbbpphhm", ".bbbbbppe..", "..........."],
     graze: ["...........", ".bbppbbbe..", "tbpppbbphm.", ".bbpbbpphm.", ".bbbbbppe..", "..........."],
@@ -59,6 +63,46 @@ const SHAPES: Record<"cow" | "calf" | "sheep" | "lamb" | "goat" | "kid", Record<
     rest: ["....hm..", ".gggg...", "tgGGgg..", ".gggg...", "........"],
     dead: ["........", ".gggg.e.", "tgGGgghm", ".gggg...", "..l.l..."],
   },
+  // The oasis's beasts: a camel's hump `H` and long neck `n`; a gazelle's
+  // fawn back `f`, dark flank stripes `s`, white rump `r` and swept-back
+  // horns `e`, its fawn dappled `W`; an ostrich's plumage `o`, white wing
+  // plumes `O` and tail `T`, its chick striped `c`/`C`.
+  camel: {
+    stand: ["............", "..bbHbb.....", "tbbHUUHbnnhe", ".bbHUUHb..hm", "..bbHbb.....", "............"],
+    graze: ["............", "..bbHbb.....", "tbbHUUHbn...", ".bbHUUHbnnhe", "..bbHbb...hm", "............"],
+    rest: ["............", "..bbHbb.....", "tbbHUUHbn...", ".bbHUUHbnhe.", "..bbHbb.hm..", "............"],
+    dead: ["............", "..bbHbb.....", "tbbHUUHbnnhe", ".bbHUUHb..hm", "..bbHbb.....", "..l.l..l.l.."],
+  },
+  "camel-calf": {
+    stand: [".........", "..bHbb...", "tbHUbbnhe", ".bbHbb.hm", "........."],
+    graze: [".........", "..bHbb...", "tbHUbbnn.", ".bbHbb.hm", "........."],
+    rest: [".........", "..bHbbhe.", "tbHUbbbm.", ".bbHbb...", "........."],
+    dead: [".........", "..bHbb...", "tbHUbbnhe", ".bbHbb.hm", "..l.l.l.."],
+  },
+  gazelle: {
+    stand: ["..........", ".rsssss.e.", "tfffffffhm", ".rsssss.e.", ".........."],
+    graze: ["..........", ".rsssss...", "tffffffe..", ".rsssssfhm", ".........."],
+    rest: ["......hm..", ".rssssse..", "tffffff...", ".rsssss...", ".........."],
+    dead: ["..........", ".rsssss.e.", "tfffffffhm", ".rsssss...", "..l.l.l.l."],
+  },
+  fawn: {
+    stand: ["........", ".sfWff..", "tfffffhm", ".sffWf..", "........"],
+    graze: ["........", ".sfWff..", "tfffff..", ".sffWfhm", "........"],
+    rest: ["....hm..", ".sfWff..", "tfffff..", ".sffWf..", "........"],
+    dead: ["........", ".sfWff..", "tfffffhm", ".sffWf..", "..l.l..."],
+  },
+  ostrich: {
+    stand: ["..........", ".oOooo....", "TooooOnnhm", ".oOooo....", ".........."],
+    graze: ["..........", ".oOooo....", "TooooOn...", ".oOooo.nhm", ".........."],
+    rest: ["..........", ".oOooonhm.", "TooooO....", ".oOooo....", ".........."],
+    dead: ["..........", ".oOooo....", "TooooOnnhm", ".oOooo....", "..l..l...."],
+  },
+  chick: {
+    stand: ["......", ".cCc..", "cCcCch", ".cCc..", "......"],
+    graze: ["......", ".cCc..", "cCcCc.", ".cCch.", "......"],
+    rest: ["......", ".cCch.", "cCcCc.", ".cCc..", "......"],
+    dead: ["......", ".cCc..", "cCcCch", ".cCc..", "..l.l."],
+  },
 };
 
 const LEG = 0x2b2118;
@@ -76,8 +120,20 @@ const PALETTES: Record<Species, readonly Record<string, number>[]> = {
     { g: 0xa08668, G: 0x6e5843, h: 0x8f7659, m: 0x3a2e26, e: 0xd8cbb0, t: 0x6e5843, l: LEG },
     { g: 0xdcd5c6, G: 0xb8ad98, h: 0xcfc7b6, m: 0x8a6f63, e: 0x9b8f7c, t: 0xb8ad98, l: LEG },
   ],
+  camel: [
+    { b: 0x8f5f35, H: 0xae7745, U: 0xd09a5e, n: 0x8f6036, h: 0x8f6036, e: 0x6a482a, m: 0x4e3420, t: 0x5e3f26, l: LEG },
+    { b: 0xc4ab82, H: 0xd9c49c, U: 0xf2e6c8, n: 0xd5c6a6, h: 0xd5c6a6, e: 0xa38c66, m: 0x7a6450, t: 0xa38c66, l: LEG },
+  ],
+  gazelle: [
+    { f: 0xb3743c, s: 0x4a2e1a, r: 0xeee6d6, W: 0xf0e8d8, h: 0xb07c44, m: 0x2e2420, e: 0x7d6a54, t: 0x2a221c, l: LEG },
+    { f: 0xc58c4e, s: 0x5a3820, r: 0xf2ecdf, W: 0xf4eee2, h: 0xc4965a, m: 0x34281f, e: 0x8a765e, t: 0x30261e, l: LEG },
+  ],
+  ostrich: [
+    { o: 0x7b6f63, O: 0xb3a898, T: 0xc9c0b2, n: 0xc9a8a0, h: 0xc9a8a0, m: 0xe0c080, l: 0xb59a8e, c: 0xb59a6c, C: 0x6e5a3e },
+    { o: 0x262322, O: 0xeeeae4, T: 0xf2efe9, n: 0xd99a8c, h: 0xd99a8c, m: 0xe0c080, l: 0xd99a8c, c: 0xb59a6c, C: 0x6e5a3e },
+  ],
 };
-const BODY = new Set(["b", "p", "w", "W", "g", "G"]);
+const BODY = new Set(["b", "p", "w", "W", "g", "G", "H", "f", "s", "r", "o", "O", "c", "C", "U"]);
 
 /** The east-facing rows of a pose, with walking legs added: a hind and a
  * fore leg on opposite sides, swapping each step. */
