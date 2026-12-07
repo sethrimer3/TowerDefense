@@ -20,6 +20,7 @@ import { hasTree, pondDisc, pondField, treeCanopy } from "./park-geometry.ts";
 import { bareAt, groundArt, turfAt, type GroundArt } from "./ground-art.ts";
 import { editedFrom, grow } from "./map-change.ts";
 import { windInCell } from "./scenery-looks.ts";
+import { mergeRects, type Rect } from "./clip-rects.ts";
 
 /** Blade pixels per cell. */
 const ART = 8;
@@ -66,6 +67,15 @@ export class ParkGrass {
   private builtAt = -Infinity;
   private blight: BlightTrail | undefined;
   private blightVersion = -1;
+  /** The boxes round the parks' blades in the buffer (art pixels), and
+   * which of its cells they cover: only they are copied into its canvas,
+   * unless a blade leaned out of them. */
+  private rects: Rect[] = [];
+  private covered: Uint8Array = new Uint8Array(0);
+  private coveredW = 0;
+  /** Whether the next copy must be whole: the boxes are new, or a blade
+   * leaned out of them last time and must be cleared. */
+  private wide = true;
 
   /** Plans the blades for `map` (once per city). */
   sync(map: CityMap) {
@@ -85,6 +95,32 @@ export class ParkGrass {
       x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
     });
     this.area = x0 === Infinity ? null : { x0, x1, y0, y1 };
+    this.planRects();
+  }
+
+  /** Blocks of `BLOCK` cells holding blades, a cell round each, merged. */
+  private planRects() {
+    this.rects = [];
+    this.wide = true;
+    const area = this.area;
+    if (!area) return;
+    const cw = area.x1 - area.x0 + 3, ch = area.y1 - area.y0 + 2, BLOCK = 4;
+    const marked = new Set<number>(), blocks: Rect[] = [];
+    this.plans.forEach((b, i) => {
+      if (!b?.length) return;
+      const bx = Math.floor((i % CELLS_W - area.x0 + 1) / BLOCK), by = Math.floor((Math.floor(i / CELLS_W) - area.y0 + 1) / BLOCK);
+      const k = by * 1024 + bx;
+      if (marked.has(k)) return;
+      marked.add(k);
+      const x0 = Math.max(0, bx * BLOCK - 1), y0 = Math.max(0, by * BLOCK - 1);
+      const x1 = Math.min(cw, bx * BLOCK + BLOCK + 1), y1 = Math.min(ch, by * BLOCK + BLOCK + 1);
+      blocks.push({ x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    });
+    const cells = mergeRects(blocks, 1);
+    this.coveredW = cw;
+    this.covered = new Uint8Array(cw * ch);
+    for (const r of cells) for (let y = r.y; y < r.y + r.h; y++) this.covered.fill(1, y * cw + r.x, y * cw + r.x + r.w);
+    this.rects = cells.map((r) => ({ x: r.x * ART, y: r.y * ART, w: r.w * ART, h: r.h * ART }));
   }
 
   /** How many blades the parks hold (tests, tuning). */
@@ -103,8 +139,12 @@ export class ParkGrass {
     if (changed || (f.reduceMotion ? this.builtAt === -Infinity : f.now - this.builtAt >= 1000 / 30)) {
       this.blight = f.blight; this.blightVersion = f.blight?.version ?? -1;
       this.builtAt = f.now;
-      this.paint(buf, ox, oy, f);
-      buf.ctx.putImageData(buf.img, 0, 0);
+      const spilled = this.paint(buf, ox, oy, f);
+      // Outside the boxes the buffer is empty: only the boxes change, unless
+      // a blade leaned out of them now or before.
+      if (spilled || this.wide) buf.ctx.putImageData(buf.img, 0, 0);
+      else for (const r of this.rects) buf.ctx.putImageData(buf.img, 0, 0, r.x, r.y, r.w, r.h);
+      this.wide = spilled;
     }
     const c = f.c;
     c.save();
@@ -128,14 +168,19 @@ export class ParkGrass {
     }
   }
 
+  /** Paints the blades into the buffer; true if any pixel fell outside the boxes. */
   private paint(buf: NonNullable<ParkGrass["buffer"]>, ox: number, oy: number, f: GrassFrame) {
-    const { px, img } = buf, W = img.width, H = img.height;
+    const { px, img } = buf, W = img.width, H = img.height, covered = this.covered, cw = this.coveredW;
     px.fill(0);
-    let palette = PALETTE32;
+    let palette = PALETTE32, spilled = false;
     const put = (color: number, x: number, y: number, h: number) => {
       const bx = x - ox;
       if (bx < 0 || bx >= W) return;
-      for (let yy = Math.max(0, y - oy), end = Math.min(H, y - oy + h); yy < end; yy++) px[yy * W + bx] = palette[color];
+      const cx = Math.floor(bx / ART);
+      for (let yy = Math.max(0, y - oy), end = Math.min(H, y - oy + h); yy < end; yy++) {
+        px[yy * W + bx] = palette[color];
+        if (!covered[Math.floor(yy / ART) * cw + cx]) spilled = true;
+      }
     };
     const near = nearbyWalkers(f.walkers, this.plans);
     const t = f.now / 1000, wind = WIND[f.wind];
@@ -150,6 +195,7 @@ export class ParkGrass {
         paintBlade(put, b, gx, gy, t, blow, stir, walkers, f.reduceMotion, 0);
       }
     }
+    return spilled;
   }
 
   private pixelBuffer(w: number, h: number) {
@@ -163,6 +209,7 @@ export class ParkGrass {
       const img = ctx.createImageData(w, h);
       this.buffer = { canvas, ctx, img, px: new Uint32Array(img.data.buffer) };
       this.builtAt = -Infinity;
+      this.wide = true;
     }
     return this.buffer;
   }

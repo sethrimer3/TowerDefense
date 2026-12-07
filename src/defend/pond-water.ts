@@ -16,6 +16,7 @@ import { CellType, type CityMap } from "./citygen.ts";
 import { POND, POND_WATER } from "./park-geometry.ts";
 import { ART, openAt, parkArt, type ParkArt } from "./park-art.ts";
 import { Ducks, type Walker } from "./pond-ducks.ts";
+import { drawInRects, mergeRects, type Rect } from "./clip-rects.ts";
 
 /** Rain rings: how long one spreads (s), how fast (cells a second), how
  * many fall a second on each cell of water, and how strongly they show. */
@@ -71,6 +72,9 @@ export class PondWater {
   private tracks = new Map<number, { x: number; y: number; t: number }>();
   private frozen: HTMLCanvasElement | null = null;
   private thawCount = 0;
+  /** Each pond's own box (merged where they meet) within the box round them all. */
+  private rects: Rect[] = [];
+  private rectsKey = "";
 
   sync(map: CityMap) {
     if (map === this.map) return;
@@ -208,10 +212,14 @@ export class PondWater {
       this.paintMirror(f, box);
       this.compose(f, box, mask, f.reduceMotion ? 0 : tick / 10, waves);
     }
-    const c = f.c;
+    // Only the ponds' own boxes hold any pixels: copy those, not the
+    // whole span of the city between them.
+    // Only the ponds' own boxes hold any pixels: the image is drawn whole,
+    // as before, but clipped to them, skipping the city between.
+    const c = f.c, out = this.out!;
     c.save();
     c.globalAlpha = REFLECTION.alpha;
-    c.drawImage(this.out!, box.x, box.y, box.w, box.h);
+    drawInRects(c, box.rects.map((r) => ({ x: box.x + r.x, y: box.y + r.y, w: r.w, h: r.h })), () => c.drawImage(out, box.x, box.y, box.w, box.h));
     c.restore();
   }
 
@@ -222,7 +230,15 @@ export class PondWater {
     const y0 = Math.min(...this.ponds.map((p) => p.y0)) - 1, y1 = Math.max(...this.ponds.map((p) => p.y1)) + 2;
     const x = Math.floor(x0 * px), y = Math.floor(y0 * px);
     const w = Math.ceil(x1 * px) - x, h = Math.ceil(y1 * px) - y;
-    return { x, y, w, h, key: `${x},${y},${w},${h}` };
+    const key = `${x},${y},${w},${h}`;
+    if (this.rectsKey !== `${key}|${px}`) {
+      this.rectsKey = `${key}|${px}`;
+      this.rects = pondRects(this.ponds, px, x, y);
+      // Fresh rects: nothing outside them may linger in the buffers.
+      this.mirror?.getContext("2d")!.clearRect(0, 0, this.mirror.width, this.mirror.height);
+      this.out?.getContext("2d")!.clearRect(0, 0, this.out.width, this.out.height);
+    }
+    return { x, y, w, h, key, rects: this.rects };
   }
 
   /** Opaque where there is open water: the pixel art's own mask, cut to the box. */
@@ -240,7 +256,7 @@ export class PondWater {
   }
 
   /** What stands above each column's shoreline, flipped down into the water. */
-  private paintMirror(f: WaterFrame, box: { x: number; y: number; w: number; h: number }) {
+  private paintMirror(f: WaterFrame, box: { x: number; y: number; w: number; h: number; rects: Rect[] }) {
     const mirror = (this.mirror ??= document.createElement("canvas"));
     if (mirror.width !== box.w || mirror.height !== box.h) {
       mirror.width = box.w;
@@ -248,7 +264,7 @@ export class PondWater {
     }
     const m = mirror.getContext("2d")!, { px, layer, layerScale: k } = f;
     m.setTransform(1, 0, 0, 1, 0, 0);
-    m.clearRect(0, 0, box.w, box.h);
+    for (const r of box.rects) m.clearRect(r.x, r.y, r.w, r.h);
     m.imageSmoothingEnabled = false;
     const reach = REFLECTION.reach * px, fade = reachFade(m, reach, REFLECTION.fade);
     for (const pond of this.ponds)
@@ -278,7 +294,7 @@ export class PondWater {
 
   /** The mirror copied back in thin rows, each shifted by the shimmer and
    * the rings passing through it, then tinted and masked to the water. */
-  private compose(f: WaterFrame, box: { x: number; y: number; w: number; h: number }, mask: HTMLCanvasElement, time: number, waves: Wave[]) {
+  private compose(f: WaterFrame, box: { x: number; y: number; w: number; h: number; rects: Rect[] }, mask: HTMLCanvasElement, time: number, waves: Wave[]) {
     const out = (this.out ??= document.createElement("canvas"));
     if (out.width !== box.w || out.height !== box.h) {
       out.width = box.w;
@@ -286,12 +302,15 @@ export class PondWater {
     }
     const o = out.getContext("2d")!, { px } = f;
     o.globalCompositeOperation = "source-over";
-    o.clearRect(0, 0, box.w, box.h);
     o.imageSmoothingEnabled = false;
     const strip = Math.max(1, Math.round(px / 8));
-    for (let y = 0; y < box.h; y += strip) {
+    // Each row's shift, on the strips of the whole box.
+    const shifts = new Map<number, number>();
+    const shiftAt = (y: number) => {
+      let shift = shifts.get(y);
+      if (shift !== undefined) return shift;
       const cy = (box.y + y + strip / 2) / px;
-      let shift = time ? Math.sin(time * 2.3 + cy * 5.1) * REFLECTION.shimmer + Math.sin(time * 3.7 + cy * 9.3) * REFLECTION.shimmer * 0.5 : 0;
+      shift = time ? Math.sin(time * 2.3 + cy * 5.1) * REFLECTION.shimmer + Math.sin(time * 3.7 + cy * 9.3) * REFLECTION.shimmer * 0.5 : 0;
       for (const w of waves) {
         const dy = Math.abs(cy - w.y);
         if (dy > w.r + REFLECTION.rippleWidth) continue;
@@ -301,18 +320,41 @@ export class PondWater {
         const k = Math.max(0, 1 - Math.abs(dy - w.r) / REFLECTION.rippleWidth) + (half > 0 ? 0.3 : 0);
         shift += Math.sin((w.r - dy) * 18) * REFLECTION.rippleShift * w.fade * Math.min(1, k);
       }
-      o.drawImage(this.mirror!, 0, y, box.w, strip, Math.round(shift * px), y, box.w, strip);
+      shifts.set(y, shift);
+      return shift;
+    };
+    // Only the ponds' boxes, which never overlap: outside them the mirror
+    // and the mask are empty.
+    for (const r of box.rects) {
+      o.save();
+      o.beginPath();
+      o.rect(r.x, r.y, r.w, r.h);
+      o.clip();
+      o.clearRect(r.x, r.y, r.w, r.h);
+      for (let y = Math.floor(r.y / strip) * strip; y < r.y + r.h; y += strip)
+        o.drawImage(this.mirror!, 0, y, box.w, strip, Math.round(shiftAt(y) * px), y, box.w, strip);
+      o.globalCompositeOperation = "source-atop";
+      o.globalAlpha = REFLECTION.tint;
+      o.fillStyle = POND_WATER;
+      o.fillRect(r.x, r.y, r.w, r.h);
+      o.globalAlpha = 1;
+      o.globalCompositeOperation = "destination-in";
+      o.drawImage(mask, 0, 0);
+      o.restore();
     }
-    o.globalCompositeOperation = "source-atop";
-    o.globalAlpha = REFLECTION.tint;
-    o.fillStyle = POND_WATER;
-    o.fillRect(0, 0, box.w, box.h);
-    o.globalAlpha = 1;
-    o.globalCompositeOperation = "destination-in";
-    o.drawImage(mask, 0, 0);
     o.globalCompositeOperation = "source-over";
   }
 
+}
+
+/** Each pond's box in canvas pixels (a cell round its water, as the box
+ * round them all), relative to that box at (`ox`, `oy`), merged until none
+ * overlap or come within a cell of another. */
+export function pondRects(ponds: readonly Pond[], px: number, ox: number, oy: number): Rect[] {
+  return mergeRects(ponds.map((p) => {
+    const x = Math.floor((p.x0 - 1) * px), y = Math.floor((p.y0 - 1) * px);
+    return { x: x - ox, y: y - oy, w: Math.ceil((p.x1 + 2) * px) - x, h: Math.ceil((p.y1 + 2) * px) - y };
+  }), Math.ceil(px));
 }
 
 /** The city's ponds: each connected group of water cells. */
