@@ -4,9 +4,12 @@ import "./loading.css";
 import { LoadingScreen } from "./ui/loading-screen.ts";
 import { within, mayAutoReload } from "./ui/boot-guard.ts";
 import { watchLandscape } from "./ui/landscape.ts";
+import { reloadOnCanvasLoss } from "./ui/canvas-loss.ts";
 
 // The layout follows the window's shape before anything else lays out.
 watchLandscape();
+// Watch canvases from the first one made, so a background GPU loss rebuilds the board.
+reloadOnCanvasLoss();
 
 // Read only the two visual preferences needed before the save module loads.
 try {

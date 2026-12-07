@@ -14,12 +14,12 @@ const RETRY_KEY = "towerdefense.bootRetry";
 export const RETRY_GAP_MS = 60_000;
 
 /** Whether a stalled or failed start may reload by itself now; records the attempt. */
-export function mayAutoReload(storage: Pick<Storage, "getItem" | "setItem"> | null, now: number): boolean {
+export function mayAutoReload(storage: Pick<Storage, "getItem" | "setItem"> | null, now: number, key = RETRY_KEY): boolean {
   try {
     if (!storage) return false;
-    const last = Number(storage.getItem(RETRY_KEY));
+    const last = Number(storage.getItem(key));
     if (Number.isFinite(last) && last > 0 && now - last < RETRY_GAP_MS) return false;
-    storage.setItem(RETRY_KEY, String(now));
+    storage.setItem(key, String(now));
     return true;
   } catch {
     return false;
