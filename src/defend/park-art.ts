@@ -1,5 +1,5 @@
 import { ART_NAMES } from "./art-overrides.ts";
-import { parkClimate, parkLookKey, type ParkClimate } from "./park-look.ts";
+import { LOOKS, PARK_LOOKS, parkClimate, parkLookKey, type ParkClimate, type TreeLook } from "./park-look.ts";
 import { sourcePixels, type ArtPiece } from "./sprite-source.ts";
 import { outlinePixels, spriteCanvas } from "./damage-art.ts";
 import { onPixelArt } from "./pixel-sprites.ts";
@@ -234,19 +234,133 @@ function put(px: Uint32Array, open: Uint8Array, x: number, y: number, c: number)
 /** One park canopy's unpadded source box. Seeded shapes share a named
  * artist variant by palette and dimensions, as seeded roofs do. */
 export function parkTreeSource(cx: number, cy: number, look: ParkClimate = parkClimate()) {
-  if (look === "oasis") return palmSource(cx, cy);
+  const tree = LOOKS[look].tree;
+  if (tree.kind === "palm") return palmSource(cx, cy);
+  if (tree.kind === "crystal") return crystalSource(cx, cy, look, tree);
+  if (tree.kind === "pine") return pineSource(cx, cy);
+  if (tree.kind === "toadstool") return toadstoolSource(cx, cy, look, tree);
+  if (tree.kind === "thorn") return thornSource(cx, cy, tree);
+  const pal = look === "meadow" ? TREE : tree;
   const dark = hash01(cx,cy,22)<.5 ? 0 : 1, own: [number,number,number][]=[];
   treePixels(cx,cy,(x,y,part,light)=>{
     if(part === "edge") return;
     const v=light+((x+y)&1)*.12-.06;
-    own.push([x,y,v>.55?TREE.top[dark]:v>.12?TREE.light[dark]:v>-.35?TREE.mid[dark]:TREE.dark[dark]]);
+    // Some looks' trees bear fruit or blossom: a dot here and there.
+    const fruit = tree.fruit && v > -0.5 && hash01(x, y, 23) < 0.07 ? tree.fruit[hash(x, y, 24) % tree.fruit.length] : 0;
+    own.push([x,y,fruit || (v>.55?pal.top[dark]:v>.12?pal.light[dark]:v>-.35?pal.mid[dark]:pal.dark[dark])]);
   });
   const x0=Math.min(...own.map(p=>p[0])),y0=Math.min(...own.map(p=>p[1]));
   const w=Math.max(...own.map(p=>p[0]))-x0+1,h=Math.max(...own.map(p=>p[1]))-y0+1;
   const data=new Uint32Array(w*h);
   for(const [x,y,c] of own)data[(y-y0)*w+x-x0]=rgba(c);
-  const name=ART_NAMES.scenery(`park-tree-${dark}-${w}x${h}`);
+  const name=ART_NAMES.scenery(look === "meadow" ? `park-tree-${dark}-${w}x${h}` : `park-${look}-tree-${dark}-${w}x${h}`);
   return {x:x0,y:y0,w,h,name,data:sourcePixels(name,w,h,()=>data)};
+}
+
+/** Pixels gathered by key `y * 4096 + x`, cropped to their box and named. */
+function cropped(own: Map<number, [number, number, number]>, stem: string) {
+  const pts = [...own.values()];
+  const x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1]));
+  const w = Math.max(...pts.map((p) => p[0])) - x0 + 1, h = Math.max(...pts.map((p) => p[1])) - y0 + 1;
+  const data = new Uint32Array(w * h);
+  for (const [x, y, c] of pts) data[(y - y0) * w + x - x0] = rgba(c);
+  const name = ART_NAMES.scenery(`${stem}-${w}x${h}`);
+  return { x: x0, y: y0, w, h, name, data: sourcePixels(name, w, h, () => data) };
+}
+const gather = () => {
+  const own = new Map<number, [number, number, number]>();
+  const put = (x: number, y: number, c: number, over = true) => {
+    const X = Math.floor(x), Y = Math.floor(y);
+    if (X < 0 || Y < 0 || X >= W || Y >= H) return;
+    if (over || !own.has(Y * 4096 + X)) own.set(Y * 4096 + X, [X, Y, c]);
+  };
+  return { own, put };
+};
+/** How squarely a direction (ux, uy) faces the light from the upper left. */
+const litBy = (ux: number, uy: number) => -ux * 0.6 - uy * 0.8;
+
+/** A cluster of crystal spires seen from above, for a grotto or a geode:
+ * four to six shards splaying from a dark root, each lit along the facet
+ * that faces the light, shaded on the other, its point bright. */
+function crystalSource(cx: number, cy: number, look: ParkClimate, tree: Extract<TreeLook, { kind: "crystal" }>) {
+  const t = treeCanopy(cx, cy), ox = t.x * ART, oy = t.y * ART, R = Math.max(4, t.r * ART * 1.25);
+  const [deep, mid, lit, tip] = tree.tones, n = 4 + (hash(cx, cy, 27) % 3), phase = hash01(cx, cy, 26) * 6.28;
+  const { own, put } = gather();
+  // Shorter shards first, so the long ones lie over them.
+  const shards = Array.from({ length: n }, (_, k) => ({
+    a: phase + (k / n) * Math.PI * 2 + (hash01(cx, cy, 28, k) - 0.5) * 0.7, len: R * (0.55 + hash01(cx, cy, 29, k) * 0.5),
+  })).sort((p, q) => p.len - q.len);
+  for (const { a, len } of shards) {
+    const ux = Math.cos(a), uy = Math.sin(a), nx = -uy, ny = ux, half = 1.3 + len * 0.12;
+    for (let s = 0; s <= len; s += 0.4) {
+      const hw = half * (1 - s / len) + 0.35;
+      for (let o = -hw; o <= hw; o += 0.4) {
+        const c = s > len - 1.3 ? tip : s < 1.2 ? deep : Math.abs(o) < 0.45 ? lit : litBy(nx, ny) * Math.sign(o) > 0 ? lit : mid;
+        put(ox + ux * s + nx * o, oy + uy * s + ny * o, c);
+      }
+    }
+  }
+  for (let y = -1; y <= 0; y++) for (let x = -1; x <= 0; x++) put(ox + x, oy + y, deep);
+  return cropped(own, `park-${look}-crystal`);
+}
+
+/** A snowy pine from above: a star of needled boughs, tier on tier, dark
+ * green deepening to its rim, snow lying on the lit side of each tier. */
+const PINE = { dark: 0x1a3122, mid: 0x234430, light: 0x2f5a3c, top: 0x3f6e4a, snow: 0xe6eef4, snowShade: 0xb8c8d6 };
+function pineSource(cx: number, cy: number) {
+  const t = treeCanopy(cx, cy), ox = t.x * ART, oy = t.y * ART, R = Math.max(3, t.r * ART * 1.05);
+  const points = 7 + (hash(cx, cy, 27) % 3), phase = hash01(cx, cy, 26) * 6.28;
+  const { own, put } = gather();
+  for (let y = Math.floor(oy - R - 1); y <= oy + R + 1; y++)
+    for (let x = Math.floor(ox - R - 1); x <= ox + R + 1; x++) {
+      const dx = x + 0.5 - ox, dy = y + 0.5 - oy, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+      if (d > R * (0.8 + 0.2 * Math.abs(Math.cos((a * points + phase) / 2)))) continue;
+      const k = d / R, tier = (k * 3) % 1, light = litBy(dx / (d || 1), dy / (d || 1)) * k + (1 - k) * 0.5;
+      const v = light + ((x + y) & 1) * 0.1 - tier * 0.35;
+      const snow = v > 0.3 && hash01(x, y, 25) < 0.75 ? (v > 0.42 ? PINE.snow : PINE.snowShade) : 0;
+      put(x, y, snow || (v > 0.25 ? PINE.top : v > -0.05 ? PINE.light : v > -0.4 ? PINE.mid : PINE.dark));
+    }
+  return cropped(own, "park-pine");
+}
+
+/** A giant toadstool from above: a round cap, its rim darker, lit toward
+ * the upper left, with pale spots. */
+function toadstoolSource(cx: number, cy: number, look: ParkClimate, tree: Extract<TreeLook, { kind: "toadstool" }>) {
+  const t = treeCanopy(cx, cy), ox = t.x * ART, oy = t.y * ART, R = Math.max(3, t.r * ART);
+  const { own, put } = gather();
+  const spots = Array.from({ length: 3 + (hash(cx, cy, 27) % 4) }, (_, k) => {
+    const a = hash01(cx, cy, 28, k) * 6.28, d = hash01(cx, cy, 29, k) * R * 0.7;
+    return { x: ox + Math.cos(a) * d, y: oy + Math.sin(a) * d, r: 0.55 + hash01(cx, cy, 30, k) * 0.5 };
+  });
+  for (let y = Math.floor(oy - R - 1); y <= oy + R + 1; y++)
+    for (let x = Math.floor(ox - R - 1); x <= ox + R + 1; x++) {
+      const dx = x + 0.5 - ox, dy = y + 0.5 - oy, d = Math.hypot(dx, dy);
+      if (d > R) continue;
+      const spot = spots.some((s) => Math.hypot(x + 0.5 - s.x, y + 0.5 - s.y) < s.r);
+      const v = litBy(dx, dy) / R + ((x + y) & 1) * 0.08;
+      put(x, y, spot && d < R - 1 ? tree.spot : d > R - 1.2 ? tree.cap[0] : v > 0.25 ? tree.cap[2] : tree.cap[1]);
+    }
+  return cropped(own, `park-${look}-toadstool`);
+}
+
+/** A dead thorn tree from above: bare branches wandering out from the
+ * trunk and forking, lit along their upper sides, their tips red. */
+function thornSource(cx: number, cy: number, tree: Extract<TreeLook, { kind: "thorn" }>) {
+  const t = treeCanopy(cx, cy), ox = t.x * ART, oy = t.y * ART, R = Math.max(4, t.r * ART * 1.15);
+  const n = 5 + (hash(cx, cy, 27) % 3), phase = hash01(cx, cy, 26) * 6.28;
+  const { own, put } = gather();
+  const branch = (x: number, y: number, a: number, len: number, seed: number, depth: number) => {
+    for (let s = 0; s <= len; s += 0.5) {
+      const bend = Math.sin(s * 0.6 + seed) * 0.25, ux = Math.cos(a + bend), uy = Math.sin(a + bend);
+      x += ux * 0.5;
+      y += uy * 0.5;
+      put(x, y, s > len - 1 ? tree.tip : litBy(-uy, ux) > 0 ? tree.bark[1] : tree.bark[0]);
+      if (depth < 1 && Math.abs(s - len * 0.5) < 0.25) branch(x, y, a + (hash01(cx, cy, 31, seed) < 0.5 ? -0.8 : 0.8), len * 0.45, seed + 1.7, depth + 1);
+    }
+  };
+  for (let k = 0; k < n; k++) branch(ox, oy, phase + (k / n) * 6.28 + (hash01(cx, cy, 28, k) - 0.5) * 0.6, R * (0.6 + hash01(cx, cy, 29, k) * 0.4), k * 2.3, 0);
+  for (let y = -1; y <= 0; y++) for (let x = -1; x <= 0; x++) put(ox + x, oy + y, tree.bark[0]);
+  return cropped(own, "park-thorn");
 }
 function paintTrees(map: CityMap, px: Uint32Array, open: Uint8Array): TreeSprite[] {
   const out: TreeSprite[]=[];
@@ -263,10 +377,10 @@ function paintTrees(map: CityMap, px: Uint32Array, open: Uint8Array): TreeSprite
 }
 export function parkTreePieces(): ArtPiece[] {
   const out: ArtPiece[]=[],seen=new Set<string>();
-  for(const look of ["meadow","oasis"] as const)
+  for(const look of PARK_LOOKS)
   for(let cy=1;cy<CELLS_H-1;cy++)for(let cx=1;cx<CELLS_W-1;cx++){
     const p=parkTreeSource(cx,cy,look);if(seen.has(p.name))continue;seen.add(p.name);
-    out.push({name:p.name,w:p.w,h:p.h,about:look==="oasis"?`Oasis date palm ${p.w} × ${p.h}`:`Park canopy ${p.w} × ${p.h}`,pixels:()=>parkTreeSource(cx,cy,look).data});
+    out.push({name:p.name,w:p.w,h:p.h,about:look==="meadow"?`Park canopy ${p.w} × ${p.h}`:`${look[0].toUpperCase()}${look.slice(1)} park tree (${LOOKS[look].tree.kind}) ${p.w} × ${p.h}`,pixels:()=>parkTreeSource(cx,cy,look).data});
   }
   return out;
 }

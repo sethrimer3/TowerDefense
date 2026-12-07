@@ -7,7 +7,7 @@ import { ART_NAMES, artOverride } from "./art-overrides.ts";
 import { OUTLINE, drawSprite, rgba, shade, sprite } from "./damage-art.ts";
 import { hash01 } from "./grid.ts";
 import type { Animal, Species } from "./livestock.ts";
-import { LIVESTOCK } from "./livestock.ts";
+import { LIVESTOCK, SPECIES } from "./livestock.ts";
 
 /** Livestock pixels a cell: twice the world's art scale. */
 export const LIVESTOCK_PX = ART * 2;
@@ -17,8 +17,13 @@ export const POSES: readonly Pose[] = ["stand", "walk0", "walk1", "graze", "rest
 export const BEASTS = {
   cow: ["cow", "calf"], sheep: ["sheep", "lamb"], goat: ["goat", "kid"],
   camel: ["camel", "camel-calf"], gazelle: ["gazelle", "fawn"], ostrich: ["ostrich", "chick"],
-} as const;
-export const COATS: Record<Species, number> = { cow: 2, sheep: 2, goat: 2, camel: 2, gazelle: 2, ostrich: 2 };
+  salamander: ["salamander", "eft"], crab: ["crab", "crablet"], boar: ["boar", "boarlet"], lizard: ["lizard", "hatchling"],
+  yak: ["yak", "yak-calf"], reindeer: ["reindeer", "reindeer-calf"], deer: ["deer", "deer-fawn"], frog: ["frog", "froglet"],
+  tortoise: ["tortoise", "tortoise-hatchling"], beetle: ["beetle", "grub"], peacock: ["peacock", "peachick"],
+  rabbit: ["rabbit", "kit"], rat: ["rat", "rat-pup"], crow: ["crow", "crow-chick"], unicorn: ["unicorn", "foal"],
+} as const satisfies Record<Species, readonly [string, string]>;
+/** How many coats each beast comes in. */
+export const COATS = Object.fromEntries(SPECIES.map((s) => [s, s === "rabbit" ? 3 : 2])) as Record<Species, number>;
 type Beast = (typeof BEASTS)[Species][number];
 
 /** Facing east, head on the right. Letters: body `b`/`w`/`g`, its patches or
@@ -26,7 +31,8 @@ type Beast = (typeof BEASTS)[Species][number];
  * `k`, tail `t`, legs `l`. The rows above and below the body are kept clear
  * for the legs that show while walking. */
 type Rows = readonly string[];
-const SHAPES: Record<Beast, Record<Exclude<Pose, "walk0" | "walk1">, Rows>> = {
+type Shapes = Record<Exclude<Pose, "walk0" | "walk1">, Rows>;
+const DRAWN: Partial<Record<Beast, Shapes>> = {
   cow: {
     stand: ["...........", ".bbppbbbe..", "tbpppbbphhm", ".bbpbbpphhm", ".bbbbbppe..", "..........."],
     graze: ["...........", ".bbppbbbe..", "tbpppbbphm.", ".bbpbbpphm.", ".bbbbbppe..", "..........."],
@@ -105,6 +111,63 @@ const SHAPES: Record<Beast, Record<Exclude<Pose, "walk0" | "walk1">, Rows>> = {
   },
 };
 
+/** The other zones' beasts, standing; their other poses follow from it
+ * (`derived`). Extra letters: feet or eyes `k`, a crab's claws `c` and
+ * shell `B`, a boar's bristles `B` and its young's stripes `S`, antlers
+ * `e`, a deer's spots `F`, a tortoise's shell plates `S`, a grub `g`/`G`,
+ * a peacock's train `T` and its eyes `E`, a mane `n`, a horn `x`. */
+const STANDING: Partial<Record<Beast, Rows>> = {
+  salamander: ["...........", "....k...k..", "ttbbpbbpbhh", "....k...k..", "..........."],
+  eft: [".......", "..k..k.", "ttbpbbh", "..k..k.", "......."],
+  crab: ["........", "......cc", "..bbbb.c", ".bbBBbbe", ".bbBBbbe", "..bbbb.c", "......cc", "........"],
+  crablet: ["......", "....c.", ".bbb.c", ".bBbbe", ".bbb.c", "....c.", "......"],
+  boar: ["...........", ".bbbbbbe...", "tbBBBBBbhhm", ".bbBBBBbhhm", ".bbbbbbe...", "..........."],
+  boarlet: ["........", ".bSbSbe.", "tSbSbShm", ".bSbSbe.", "........"],
+  yak: ["...........", ".wwwwwwe...", "twWWWWwwhhm", "twWWWWwwhhm", ".wwwwwwe...", "..........."],
+  "yak-calf": ["........", ".wwwwe..", "twWWwwhm", ".wwwwe..", "........"],
+  reindeer: ["........ee.", ".rffffff.e.", "tfFFFFfffhm", ".rffffff.e.", "........ee."],
+  "reindeer-calf": ["........", ".rfff.e.", "tfFFffhm", ".rfff.e.", "........"],
+  deer: ["........e.", ".ffffff.e.", "tfFfFfffhm", ".ffFfFf.e.", "........e."],
+  "deer-fawn": ["........", ".fFff...", "tfFfFfhm", ".ffFf...", "........"],
+  frog: [".......", "l.bbb.k", ".bBBBbb", ".bBBBbb", "l.bbb.k", "......."],
+  froglet: [".....", ".bbk.", "bBbbb", ".bbk.", "....."],
+  tortoise: [".........", "..ssss...", ".sSSSSs..", "tsSSSSshh", ".sSSSSs..", "..ssss...", "........."],
+  "tortoise-hatchling": [".......", "..ss...", ".sSSshh", "..ss...", "......."],
+  beetle: ["........", ".bbbbb..", ".bBBBBhk", ".bkkkkhk", ".bBBBBhk", ".bbbbb..", "........"],
+  grub: [".......", ".gGgGh.", "gGgGghk", "......."],
+  peacock: ["............", "TET.ooo.....", "TTTTooooonnh", "TET.ooo.....", "............"],
+  peachick: [".......", ".cCc...", "cCcCcch", ".cCc...", "......."],
+  rabbit: ["........", "..bbb.e.", "tbbbbbhh", "..bbb.e.", "........"],
+  kit: ["......", ".bbbe.", "tbbbbh", ".bbbe.", "......"],
+  rat: ["..........", "..bbbb.e..", "tttbbbbbhm", "..bbbb.e..", ".........."],
+  "rat-pup": ["......", ".bbb..", "ttbbbh", ".bbb..", "......"],
+  crow: ["........", "..bbb...", "tbbbbbhm", "..bbb...", "........"],
+  "crow-chick": [".....", ".bbb.", "bbbbm", ".bbb.", "....."],
+  unicorn: ["............", ".wwwwww.n...", "twwwwwwwnnhx", ".wwwwww.n...", "............"],
+  foal: ["........", ".wwww...", "twwwwnhm", ".wwww...", "........"],
+};
+STANDING.lizard = STANDING.salamander;
+STANDING.hatchling = STANDING.eft;
+
+/** A beast's poses from its standing shape: grazing drops its head (the
+ * front column goes, a head pixel beside it becomes muzzle), resting
+ * tucks it in and curls the tail away, dead lies with legs stuck out. */
+function derived(stand: Rows): Shapes {
+  const w = stand[0].length;
+  let front = 0;
+  for (const row of stand) for (let x = 0; x < w; x++) if (row[x] !== ".") front = Math.max(front, x);
+  const cut = (row: string) => row.slice(0, front) + "." + row.slice(front + 1);
+  const graze = stand.map((row) => {
+    const r = cut(row);
+    return r[front - 1] === "h" ? r.slice(0, front - 1) + "m" + r.slice(front) : r;
+  });
+  const rest = stand.map((row) => cut(row).replace(/t/g, "."));
+  const last = stand.length - 1;
+  let legs = 0;
+  const bottom = [...stand[last]].map((ch, x) => (ch === "." && x % 2 === 0 && BODY.has(stand[last - 1][x]) && legs++ < 4 ? "l" : ch)).join("");
+  return { stand, graze, rest, dead: [...stand.slice(0, last), bottom] };
+}
+
 const LEG = 0x2b2118;
 /** Each coat's colours, by letter. */
 const PALETTES: Record<Species, readonly Record<string, number>[]> = {
@@ -132,8 +195,80 @@ const PALETTES: Record<Species, readonly Record<string, number>[]> = {
     { o: 0x7b6f63, O: 0xb3a898, T: 0xc9c0b2, n: 0xc9a8a0, h: 0xc9a8a0, m: 0xe0c080, l: 0xb59a8e, c: 0xb59a6c, C: 0x6e5a3e },
     { o: 0x262322, O: 0xeeeae4, T: 0xf2efe9, n: 0xd99a8c, h: 0xd99a8c, m: 0xe0c080, l: 0xd99a8c, c: 0xb59a6c, C: 0x6e5a3e },
   ],
+  // Grotto: a black-and-gold cave salamander or a pale axolotl; blue or red crabs.
+  salamander: [
+    { b: 0x2c2834, p: 0xe8c040, h: 0x2c2834, k: 0x1c1820, t: 0x2c2834, l: 0x1c1820 },
+    { b: 0xe4b0bc, p: 0xd08ea2, h: 0xecbcc8, k: 0xc07a90, t: 0xd8a4b2, l: 0xc07a90 },
+  ],
+  crab: [
+    { b: 0x3a6a8a, B: 0x6aa8c8, c: 0x2a5070, e: 0x101820, l: 0x2a5070 },
+    { b: 0xb04a2a, B: 0xd87a4a, c: 0x8a3420, e: 0x1a1010, l: 0x8a3420 },
+  ],
+  // Ashland: dark or ember-red boars, their young striped; fire lizards.
+  boar: [
+    { b: 0x4a3a30, B: 0x2e241e, S: 0x8a6e52, h: 0x43352b, m: 0x8a6a5a, e: 0x2e241e, t: 0x2e241e, l: LEG },
+    { b: 0x6a2e22, B: 0x3e1812, S: 0xb06a40, h: 0x5e281e, m: 0x9a6050, e: 0x3e1812, t: 0x3e1812, l: LEG },
+  ],
+  lizard: [
+    { b: 0x8a3a1c, p: 0xf08a2a, h: 0x8a3a1c, k: 0x3a1a10, t: 0x6a2a14, l: 0x3a1a10 },
+    { b: 0x2e2828, p: 0xe8562a, h: 0x2e2828, k: 0x1a1414, t: 0x2a2222, l: 0x1a1414 },
+  ],
+  // Tundra: shaggy dark or white yaks; reindeer.
+  yak: [
+    { w: 0x3e3028, W: 0x2a1f1a, e: 0xd8ccb0, h: 0x30241e, m: 0x5a4a40, t: 0x2a1f1a, l: LEG },
+    { w: 0xe0dcd4, W: 0xc4beb2, e: 0x5a4a3e, h: 0xd4cec4, m: 0x8a7a6e, t: 0xc4beb2, l: LEG },
+  ],
+  reindeer: [
+    { r: 0xe8e0d0, f: 0x7a5e44, F: 0x5e4632, e: 0xb8a07c, h: 0x6a503a, m: 0x2a201a, t: 0xe8e0d0, l: LEG },
+    { r: 0xf4f0e8, f: 0xb8a890, F: 0x9a8a72, e: 0x8a7458, h: 0xa8987e, m: 0x3a302a, t: 0xf4f0e8, l: LEG },
+  ],
+  // Mire: red deer and frogs; the starfield's deer are white stags with gold antlers.
+  deer: [
+    { f: 0x9a6234, F: 0xd8c4a0, e: 0x6a5038, h: 0x8e5a30, m: 0x2a201a, t: 0xf0e8dc, l: LEG },
+    { f: 0xe8ecf0, F: 0xc8d4e2, e: 0xf0d878, h: 0xe4e8ee, m: 0x7a7a8a, t: 0xffffff, l: 0xa8b0c0 },
+  ],
+  frog: [
+    { b: 0x4a7a3a, B: 0x6e9e4a, k: 0xd8c840, l: 0x3a6a2c },
+    { b: 0x6a5a3e, B: 0x8e7e52, k: 0xe8a020, l: 0x5a4a30 },
+  ],
+  // Geode: tortoises with amethyst or teal crystal shells; jewel beetles and pale grubs.
+  tortoise: [
+    { s: 0x4a3a2a, S: 0xa070d8, h: 0x7a6a50, t: 0x6a5a40, l: 0x5a4a38 },
+    { s: 0x3a3a2e, S: 0x5ac0d0, h: 0x6a6a50, t: 0x5a5a40, l: 0x4a4a38 },
+  ],
+  beetle: [
+    { b: 0x3a2a5a, B: 0x9060c8, k: 0x1a1424, h: 0x2a2040, g: 0xe8dcc0, G: 0xc8b89a, l: 0x1a1424 },
+    { b: 0x1f4a3a, B: 0x4ab08a, k: 0x101c18, h: 0x183a2e, g: 0xe8e4c8, G: 0xc4c0a0, l: 0x101c18 },
+  ],
+  // Garden: blue or white peacocks, rabbits.
+  peacock: [
+    { o: 0x2a5ab0, T: 0x2a7a5a, E: 0xd8b840, n: 0x2a6ac8, h: 0x3a7ad8, c: 0xa08060, C: 0x6a5038, l: 0x8a7a6a },
+    { o: 0xeeeef2, T: 0xdcdce6, E: 0xc4c4d2, n: 0xf4f4f8, h: 0xffffff, c: 0xe8e4dc, C: 0xc8c0b4, l: 0xb8b0a8 },
+  ],
+  rabbit: [
+    { b: 0x8a6a4a, e: 0x6a4e36, h: 0x7a5c40, t: 0xf0ece4, l: 0x5a4632 },
+    { b: 0xf0ece8, e: 0xe4c4c8, h: 0xe8e4e0, t: 0xffffff, l: 0xc0b8b0 },
+    { b: 0x2c2828, e: 0x3e3434, h: 0x262222, t: 0xe8e4e0, l: 0x1a1616 },
+  ],
+  // Blight: grey or sickly red rats, and crows.
+  rat: [
+    { b: 0x4a4242, h: 0x403838, m: 0xc08a90, e: 0xb07a80, t: 0xb08088, l: 0xa07a80 },
+    { b: 0x5a3434, h: 0x4e2c2c, m: 0xc87a7a, e: 0xa86060, t: 0xa87070, l: 0x986060 },
+  ],
+  crow: [
+    { b: 0x1e1c24, h: 0x24222c, m: 0x4a4650, t: 0x16141a, l: 0x3a3a40 },
+    { b: 0x2a1a1e, h: 0x301e22, m: 0x9a2a2e, t: 0x1e1214, l: 0x3a2a2e },
+  ],
+  // Clover: unicorns with a lilac or sky-blue mane and a golden horn.
+  unicorn: [
+    { w: 0xf4f2f8, n: 0xd0a0e8, h: 0xf0eef6, x: 0xf0d070, m: 0xd8c8d8, t: 0xd0a0e8, l: 0xb8b0c8 },
+    { w: 0xf2f4f8, n: 0x88c8f0, h: 0xeef0f6, x: 0xf0d070, m: 0xc8d0d8, t: 0x88c8f0, l: 0xb0b8c8 },
+  ],
 };
-const BODY = new Set(["b", "p", "w", "W", "g", "G", "H", "f", "s", "r", "o", "O", "c", "C", "U"]);
+const BODY = new Set(["b", "p", "w", "W", "g", "G", "H", "f", "s", "r", "o", "O", "c", "C", "U", "B", "S", "F"]);
+const SHAPES = Object.fromEntries(
+  Object.values(BEASTS).flat().map((name) => [name, DRAWN[name] ?? derived(STANDING[name]!)]),
+) as Record<Beast, Shapes>;
 
 /** The east-facing rows of a pose, with walking legs added: a hind and a
  * fore leg on opposite sides, swapping each step. */

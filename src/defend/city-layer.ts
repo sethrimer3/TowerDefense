@@ -18,7 +18,7 @@ import { paintBridges } from "./bridge-art.ts";
 import { damageStage, drawSprite, maskMode, shade, sprite, spriteCanvas, wallDamagePixels, wallRubblePixels, withMask, type MaskMode } from "./damage-art.ts";
 import { mooringPixels } from "./sky-palace-art.ts";
 import { GRASS, grassPatch, groundArt } from "./ground-art.ts";
-import { MEADOW, SAND, SAND_SPECKS, parkClimate, patchOf, wetAt } from "./park-look.ts";
+import { parkClimate, parkLook, patchOf, wetAt } from "./park-look.ts";
 import { heights, paintShadows, shadowMask, type Footprint } from "./shadow-art.ts";
 import { GATE_FRAMES, TOWER as GATE_TOWER, gatePixels, gateRubblePixels } from "./gate-art.ts";
 import { WOOD_GATE, gateArtRect, woodGatePixels, woodGateRubblePixels } from "./wood-gate-art.ts";
@@ -370,7 +370,7 @@ function paintRoadStones({ c, px, within }: Paint, stones: readonly Stone[]) {
 
 /** Park grass: two greens in soft patches, tufts and the odd flower. */
 function paintGrass(p: Paint, cx: number, cy: number) {
-  if (parkClimate() === "oasis") return paintSand(p, cx, cy);
+  if (parkClimate() !== "meadow") return paintLookGround(p, cx, cy);
   const { c, px } = p;
   const x = Math.round(cx * px),
     y = Math.round(cy * px),
@@ -395,28 +395,29 @@ const css = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 
 /** An oasis park cell (`park-look.ts`): sand, wind-rippled and flecked, and
  * green only where it lies near the water, art pixel by art pixel. */
-function paintSand({ c, px, map }: Paint, cx: number, cy: number) {
-  const a = px / ART;
+function paintLookGround({ c, px, map }: Paint, cx: number, cy: number) {
+  const a = px / ART, look = parkLook();
   const X = (i: number) => Math.round((cx + i / ART) * px);
   const Y = (j: number) => Math.round((cy + j / ART) * px);
   for (let j = 0; j < ART; j++)
     for (let i = 0; i < ART; i++) {
       const gx = cx * ART + i, gy = cy * ART + j;
-      const wet = wetAt(map, (gx + 0.5) / ART, (gy + 0.5) / ART);
-      const soil = wet ? MEADOW : SAND, h = hash01(gx, gy, 57);
-      // Low ripples the wind leaves across the sand: a lighter crest on a
-      // shaded trough, running a little off the diagonal.
-      const ripple = wet ? 0 : Math.sin(gy * 1.25 + Math.sin(gx * 0.37) * 1.6 + Math.sin(gx * 0.11 + gy * 0.05) * 2.4);
+      const wet = look.wet !== null && wetAt(map, (gx + 0.5) / ART, (gy + 0.5) / ART);
+      const soil = wet ? look.wet! : look.base, h = hash01(gx, gy, 57);
+      // Low ripples or drifts the wind leaves across sand or snow: a lighter
+      // crest on a shaded trough, running a little off the diagonal.
+      const ripple = wet || !look.ripple ? 0 : Math.sin(gy * 1.25 + Math.sin(gx * 0.37) * 1.6 + Math.sin(gx * 0.11 + gy * 0.05) * 2.4);
       const base = patchOf(soil, cx, cy);
-      const col = h < 0.05 ? soil.dark : h > 0.96 ? soil.light : ripple > 0.92 ? shade(base, 1.05) : ripple < -0.95 ? shade(base, 0.94) : base;
+      const col = h < 0.05 ? soil.dark : h > 0.96 ? soil.light : ripple > 0.92 ? shade(base, 1 + 0.05 * look.ripple) : ripple < -0.95 ? shade(base, 1 - 0.06 * look.ripple) : base;
       c.fillStyle = css(col);
       c.fillRect(X(i), Y(j), X(i + 1) - X(i), Y(j + 1) - Y(j));
     }
-  // Now and then a dry tuft or a pebble on the sand.
-  if (hash01(cx, cy, 53) < 0.3) {
+  // Now and then something on the open ground: a dry tuft, a pebble, an
+  // ember, a petal, a star flower.
+  if (look.specks.length && hash01(cx, cy, 53) < 0.3) {
     const i = 1 + Math.floor(hash01(cx, cy, 55) * 6), j = 1 + Math.floor(hash01(cx, cy, 56) * 6);
-    if (!wetAt(map, cx + (i + 0.5) / ART, cy + (j + 0.5) / ART)) {
-      c.fillStyle = SAND_SPECKS[hash(cx, cy, 54) % SAND_SPECKS.length];
+    if (!look.wet || !wetAt(map, cx + (i + 0.5) / ART, cy + (j + 0.5) / ART)) {
+      c.fillStyle = look.specks[hash(cx, cy, 54) % look.specks.length];
       c.fillRect(X(i), Y(j), Math.max(1, Math.round(a)), Math.max(1, Math.round(a)));
     }
   }

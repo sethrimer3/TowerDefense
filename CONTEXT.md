@@ -402,11 +402,14 @@ How an edit made while building lands: what it replaced dissolves away, and what
 **Park life**:
 The city's live dressing, never part of the battle: grass swaying and parting around walkers, and on the ponds rain rings, reflections and ducks.
 
+**Park look**:
+How the city's parks look in a zone: its ground, the ground by the water, its grass, its trees and its beasts. Mossbound Ruins have the meadow; the others each their own, such as the Amber Desert's oasis, the Highlands' tundra or the Nadir's blight.
+
 **Oasis**:
-How the city's parks look in the Amber Desert: sand, green only in a ring round the water, dry pale grass and date palms in place of the meadow's grass and leafy trees.
+The Amber Desert's park look: sand, green only in a ring round the water, dry pale grass and date palms in place of the meadow's grass and leafy trees.
 
 **Livestock**:
-Cows, sheep and goats (in an oasis, camels, gazelles and ostriches), mothers with their young, grazing in the fenced parks: part of park life, never part of the battle. They run from enemies, held in by their park's fence until it is broken, and any hit kills them.
+Cows, sheep and goats (each other park look its own beasts: camels in an oasis, yaks and reindeer on the tundra, unicorns in clover...), mothers with their young, grazing in the fenced parks: part of park life, never part of the battle. They run from enemies, held in by their park's fence until it is broken, and any hit kills them.
 
 **Wizard tower**:
 A structure alternating a flamethrower (a cone of fire) and an ice wave (a fan of shards that chills what it crosses).

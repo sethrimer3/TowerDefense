@@ -5,10 +5,10 @@ import { CellType, generateCity } from "../src/defend/citygen.ts";
 import { CELLS_W, cellIndex, rng } from "../src/defend/grid.ts";
 import { Fences } from "../src/defend/fences.ts";
 import { HERDS, LIVESTOCK, Livestock, SPECIES, type Animal } from "../src/defend/livestock.ts";
-import { parkClimateOf, setParkClimate, wetAt } from "../src/defend/park-look.ts";
+import { PARK_LOOKS, parkClimateOf, setParkClimate, wetAt } from "../src/defend/park-look.ts";
 import { parkTreeSource } from "../src/defend/park-art.ts";
 import { groundArt } from "../src/defend/ground-art.ts";
-import { POSES, beastPixels, beastSize, poseOf, turned } from "../src/defend/livestock-art.ts";
+import { COATS, POSES, beastPixels, beastSize, poseOf, turned } from "../src/defend/livestock-art.ts";
 import { artPieces } from "../src/defend/art-export.ts";
 
 /** A big city with plenty of fenced parks, its fences and its herds. */
@@ -124,7 +124,8 @@ test("tiny top-down sprites: every beast, coat and pose, turned four ways, legs 
       for (const pose of POSES) assert.ok(beastPixels(species, baby, 1, pose).some((v) => v), `${species} coat 1 ${pose}`);
     }
   const names = artPieces().map((p) => p.name).filter((n) => n.startsWith("livestock/"));
-  assert.equal(names.length, 6 * 2 * 2 * POSES.length);
+  assert.equal(names.length, SPECIES.reduce((n, s) => n + COATS[s], 0) * 2 * POSES.length);
+  assert.equal(new Set(names).size, names.length, "every beast has its own name");
   const a = { state: "walk", vx: 0.2, vy: 0, stride: 0, baby: false } as Animal;
   assert.equal(poseOf(a, 0), "walk0");
   a.stride = 0.1;
@@ -160,4 +161,31 @@ test("in the Amber Desert the parks are oases: sand, green by the water, palms, 
   }
   assert.match(parkTreeSource(10, 10).name, /park-tree-/);
   assert.equal(wetAt(map, 1.5, 1.5), true, "a meadow is green all over");
+});
+
+test("every zone's parks have their own look, trees and beasts", () => {
+  const { map, fences, stock } = farm();
+  const areas = ["moss", "desert", "drowned", "ember", "frozen", "fungal", "crystal", "obsidian", "astral", "nadir", "magic"];
+  assert.deepEqual(new Set(areas.map(parkClimateOf)), new Set(PARK_LOOKS), "each zone a look of its own");
+  const grounds = new Set<unknown>(), trees = new Set<string>(), herds = new Set<string>();
+  try {
+    for (const look of PARK_LOOKS) {
+      setParkClimate(look);
+      grounds.add(groundArt(map));
+      const tree = parkTreeSource(10, 10);
+      assert.ok(tree.data.some((v) => v), `${look} tree`);
+      trees.add(tree.name.replace(/-\d+x\d+$/, "").replace(/-[01]$/, ""));
+      stock.sync(map, fences.sections);
+      assert.ok(stock.animals.length >= 6, `${look} herds`);
+      assert.ok(stock.animals.every((a) => HERDS[look].includes(a.species) && a.coat < COATS[a.species]));
+      for (let t = 0; t < 100; t++) stock.update(0.1, calm);
+      assert.ok(stock.living > 0);
+      herds.add(HERDS[look].join());
+    }
+  } finally {
+    setParkClimate("meadow");
+  }
+  assert.equal(grounds.size, PARK_LOOKS.length);
+  assert.equal(herds.size, PARK_LOOKS.length);
+  assert.ok(trees.size >= 9, [...trees].join());
 });
