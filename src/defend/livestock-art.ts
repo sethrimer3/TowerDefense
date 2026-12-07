@@ -358,7 +358,11 @@ export function drawLivestock(c: CanvasRenderingContext2D, px: number, animals: 
   const s = px / LIVESTOCK_PX;
   c.save();
   c.imageSmoothingEnabled = false;
+  // Beasts (and their blood) wholly off the canvas, two cells to spare, are skipped.
+  const m = c.getTransform(), W = c.canvas.width, H = c.canvas.height, pad = 2 * px * m.a;
   for (const a of [...animals].sort((p, q) => p.y - q.y)) {
+    const X = a.x * px * m.a + m.e, Y = a.y * px * m.d + m.f;
+    if (X < -pad || Y < -pad || X > W + pad || Y > H + pad) continue;
     const pose = poseOf(a, now), { w, h } = beastSize(a.species, a.baby);
     const turn = a.dir & 1 ? { w: h, h: w } : { w, h };
     const cv = sprite(`livestock:${a.species}:${a.baby ? 1 : 0}:${a.coat}:${pose}:${a.dir}`, turn.w, turn.h, () => turned(beastPixels(a.species, a.baby, a.coat, pose), w, h, a.dir).px, { ink: OUTLINE, width: 1 });

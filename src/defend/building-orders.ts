@@ -44,6 +44,13 @@ export function placedBattleOrders(layout: Layout): Pick<Bonuses, "buildingOrder
   for (const s of layout.gates) add(`gate:${s.tx},${s.ty},${s.side}`, s);
   return Object.keys(orders).length ? { buildingOrders: orders } : {};
 }
+/** Whether any building in `layout` has a crosshair order (all that the
+ * build screen draws from the orders). */
+export function anyCrosshair(layout: Layout) {
+  const orders = placedBattleOrders(layout).buildingOrders;
+  if (orders) for (const k in orders) if (orders[k].crosshair) return true;
+  return false;
+}
 export type OrderSource = { bonuses: Pick<Bonuses, "buildingOrders">; orders?: Map<number, BuildingOrders> };
 export const ordersOf = (source: OrderSource, b?: Building): BuildingOrders => b ? source.orders?.get(b.id) ?? source.bonuses.buildingOrders?.[orderKey(b)] ?? {} : {};
 export const rangeScale = (source: OrderSource, b?: Building) => (ordersOf(source, b).rangePercent ?? 100) / 100;

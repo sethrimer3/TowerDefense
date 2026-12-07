@@ -60,7 +60,13 @@ export class ChimneySmoke {
     const drift = SMOKE.drift * (1 + o.wind);
     const dot = artPen(c, px);
     const alpha0 = c.globalAlpha;
+    // Chimneys whose smoke can't reach the canvas are skipped: a puff stays
+    // within `reach` art pixels of its flue.
+    const m = c.getTransform(), u = (px / ART) * m.a, reach = (drift * 1.4 + SMOKE.swell + 2) * u;
+    const W = c.canvas.width, H = c.canvas.height;
     for (const ch of this.chimneys) {
+      const X = ch.x * u + m.e, Y = ch.y * u + m.f;
+      if (X < -reach || Y < -reach || X > W + reach || Y > H + reach) continue;
       if (o.sim && !o.sim.intact(ch.house)) continue;
       const rate = 0.85 + hash01(ch.seed, 41) * 0.3;
       for (let k = 0; k < SMOKE.puffs; k++) {
