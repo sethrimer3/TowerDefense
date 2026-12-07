@@ -1,3 +1,4 @@
+import { drawNest } from "./nest-archers.ts";
 import { drawSquareRange } from "./square-range-art.ts";
 import { angled } from "./angle-view.ts";
 import { angledDepth, angledStructure, hasRecipe } from "./angle-recipes.ts";
@@ -8,7 +9,7 @@ import { flagPixels as profilePixels, type Flag } from "../profile/model.ts";
  * towers from `tower-art.ts` at their damage stages and as rubble (drawn
  * into the city layer and the palette icons), the keep's live banner, and
  * the shared palette. */
-import { GATE, STRUCTURES, type StructureKind } from "./catalog.ts";
+import { ARCHER_TOWERS, GATE, STRUCTURES, isArcherTower, type StructureKind } from "./catalog.ts";
 import { gatePixels } from "./gate-art.ts";
 import { BALLISTA_ART, BALLISTA_DIRS, ballistaPixels, bastionPixels, spikePixels } from "./wall-defense-art.ts";
 import { TILE_ICON_CELLS, cityTilePixels } from "./tile-art.ts";
@@ -121,7 +122,7 @@ export function paintIcon(canvas: HTMLCanvasElement, item: IconItem) {
 /** Icons with a moving part, repainted by `stepIcons` while they show:
  * add a kind here when its board art moves, and every palette icon,
  * portrait and tile face of it moves too. */
-const MOVING = new Set<IconItem>(["keep", "banner"]);
+const MOVING = new Set<IconItem>(["keep", "banner", ...ARCHER_TOWERS]);
 /** The time a still icon (reduced motion) is drawn at. */
 const STILL_T = 0.3;
 /** Icon motion steps at 12 frames a second, like the board's banner. */
@@ -185,6 +186,8 @@ function drawIcon(canvas: HTMLCanvasElement, item: IconItem, t: number) {
   paintStructureArt(c, item, box, 0, 0, canvas.dataset.look);
   // The keep's banner flies from its great tower, as on the board.
   if (item === "keep") drawFlag(c, box.px, { x: box.x + box.w / 2, y: box.y + box.h / 2, t, reduceMotion: false });
+  // A crow's nest's archers pace it, as on the board.
+  if (isArcherTower(item)) drawNest(c, box.x, box.y, box.px / ART, item, 0, t);
 }
 
 /** A corner of the city: streets, roofs and a park, in the board's own

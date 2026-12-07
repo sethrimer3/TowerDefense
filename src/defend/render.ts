@@ -3,6 +3,7 @@ import { enemyFlying } from "./catalog.ts";
 import { CityLife } from "./city-life.ts";
 import { drawCityLife } from "./city-life-art.ts";
 import { drawMineFolk } from "./mine-folk.ts";
+import { drawNestArchers } from "./nest-archers.ts";
 import { torchLevel } from "./city-torches.ts";
 import { worldSky } from "../daylight.ts";
 import { SunShadows } from "./sun-shadows.ts";
@@ -644,6 +645,8 @@ export class DefendRenderer {
     drawFestivities(this.ctx, this.px, this.festivities, opts.now, opts.reduceMotion);
     drawMineFolk(this.ctx, this.px, map.buildings, (b) => !sim || sim.intact(b), opts.now, opts.reduceMotion);
     this.coverOverhangs(map);
+    // Up on their decks, over the overhangs that hide what walks behind.
+    drawNestArchers(this.ctx, this.px, map.buildings, (b) => !sim || sim.intact(b), sim, opts.now, opts.reduceMotion, angled());
     opts.scenery?.(this.ctx, this.px);
     this.drawTrees(map, sim, opts, dt);
     this.drawForest(sim, opts, dt);
