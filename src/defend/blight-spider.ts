@@ -9,6 +9,7 @@
 import type { EnemyKind } from "./catalog.ts";
 import type { Enemy } from "./sim.ts";
 import { SPIDER_STEPS } from "./blight-spider-shapes.ts";
+import { sideTable } from "./side-tables.ts";
 
 export const BLIGHT_SPIDER = {
   /** Its brood is thrown this many of its half-sizes from where it fell. */
@@ -24,7 +25,7 @@ export const BLIGHT_SPIDER = {
 export const isBlightSpider = (kind: EnemyKind) => kind === "blightSpider";
 
 type Stride = { x: number; y: number; angle: number; travelled: number; time: number };
-const strides = new WeakMap<Enemy, Stride>();
+const strides = sideTable<Enemy, Stride>("blightSpider.strides");
 
 /** The spider's drawn heading (screen radians, 0 east) and leg frame at
  * battle time `time`. Without a time (a portrait) it faces up, legs at rest. */

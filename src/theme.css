@@ -1493,6 +1493,9 @@ dialog::backdrop {
 .wave-list .wave-row.boss { box-shadow: inset 0 0 0 1px var(--area-color); }
 .wave-list .wave-row[aria-pressed="true"] { outline: 2px solid var(--area-color); outline-offset: 1px; }
 .defend-wave-dialog { width: min(480px, calc(100vw - 32px)); max-height: 85dvh; }
+.defend-resume-dialog { width: min(340px, calc(100vw - 32px)); text-align: center; }
+.defend-resume-dialog h2 { margin: 0 0 4px; }
+.defend-resume-dialog p { margin: 0 0 12px; }
 /* The zone seals over the list: one stone chip per zone in reach, in its
    zone's wall and colour, numbered; a tap scrolls to that zone. */
 .wave-zones {

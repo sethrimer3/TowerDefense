@@ -21,6 +21,7 @@ import { CELLS_H, CELLS_W, cellInBounds, cellIndex } from "./grid.ts";
 import { cellAt, cellCenter, center, findPath, type Point } from "./pathing.ts";
 import type { DefendSim, Soldier } from "./sim.ts";
 import { WarBanner } from "./war-banner.ts";
+import { sideTable } from "./side-tables.ts";
 
 /** What each troop building trains. */
 export const TRAINS: Partial<Record<BuildingKind, Soldier["kind"]>> = {
@@ -180,4 +181,4 @@ export function rallyAim(b: Building, p: Point, circle: Circle, towers: readonly
 }
 
 /** At most one native walking field per current staging-group destination. */
-const STAGING_FLAGS=new WeakMap<DefendSim,Map<string,WarBanner>>();
+const STAGING_FLAGS=sideTable<DefendSim,Map<string,WarBanner>>("deployment.stagingFlags");

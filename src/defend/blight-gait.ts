@@ -10,6 +10,7 @@ import { blightDrawnPixels } from "./blight-size.ts";
 import { isBlightSlime, slimeHop } from "./blight-slime.ts";
 import { blobCrawl, blobDarklingsOn } from "./blob-darklings.ts";
 import type { Enemy } from "./sim.ts";
+import { sideTable } from "./side-tables.ts";
 
 export const BLIGHT_GAIT = {
   /** Art pixels covered by one lurch at catalog speed, per drawn art pixel of body. */
@@ -22,7 +23,7 @@ export const BLIGHT_GAIT = {
 } as const;
 
 type Gait = { tick: number; fromX: number; fromY: number; toX: number; toY: number; x: number; y: number };
-const gaits = new WeakMap<Enemy, Gait>();
+const gaits = sideTable<Enemy, Gait>("blightGait.gaits");
 
 /** Whether this enemy is drawn with the lurching gait. */
 export function lurches(e: Enemy) {

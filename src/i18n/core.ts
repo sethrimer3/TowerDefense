@@ -46,6 +46,8 @@ export const CORE = [
  ["control.skills","Skills","Habilidades","Capacités","Fähigkeiten","Habilidades","Abilità","スキル","기술","技能"],
  ["control.enemies","Enemies","Enemigos","Ennemis","Gegner","Inimigos","Nemici","敵","적","敌人"],
  ["control.abandon","Abandon","Abandonar","Abandonner","Aufgeben","Abandonar","Abbandona","撤退","포기","放弃"],
+ ["battle.unfinished","Unfinished battle","Batalla sin terminar","Bataille inachevée","Unvollendete Schlacht","Batalha inacabada","Battaglia incompiuta","未完の戦い","끝나지 않은 전투","未完成的战斗"],
+ ["battle.resume","Resume","Reanudar","Reprendre","Fortsetzen","Retomar","Riprendi","再開","재개","继续"],
  ["control.confirm","Confirm?","¿Confirmar?","Confirmer ?","Bestätigen?","Confirmar?","Confermi?","確認しますか？","확인할까요?","确认？"],
  ["control.staff","Staff","Personal","Personnel","Personal","Equipe","Personale","職員","직원","职员"],
  ["control.crew","Crew","Trabajadores","Équipe","Arbeiter","Trabalhadores","Lavoratori","作業員","일꾼","工人"],

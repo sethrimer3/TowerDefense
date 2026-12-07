@@ -67,6 +67,7 @@ import { holdLine, isSpear, javelinExtras, javelinOf, javelinRange, javelinReloa
 import { heroHp } from "./hero.ts";
 import { checkPerch, climb, lookOut, seekTower, shootsFlat } from "./gun-sight.ts";
 import { assassinHp, assassinStrike, headhunter, huntReach, recruitState, stepCloak, toughestFirst } from "./assassins.ts";
+import { sideTable } from "./side-tables.ts";
 
 /** A troop building's path ranks (`knowledge-paths.ts`, each 0 unless
  * worn) and, for the barracks' branch halls, which it is: the Chapterhouse
@@ -244,7 +245,7 @@ export function stepSwordsman(sim: DefendSim, s: Soldier, dt: number) {
 }
 
 /** When each guard may next throw a spear (sim time). */
-const NEXT_THROW = new WeakMap<Soldier, number>();
+const NEXT_THROW = sideTable<Soldier, number>("troops.nextThrow");
 /** Throwing spears: a guard with nothing in reach throws one at the nearest
  * enemy within `THROWN_SPEAR.range`, then walks on. */
 function throwSpear(sim: DefendSim, s: Soldier) {

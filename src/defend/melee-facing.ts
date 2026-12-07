@@ -8,11 +8,12 @@ import { NECRO } from "./necromancy.ts";
 import { REINFORCE } from "./reinforcements.ts";
 import { isSpear, spearReach, type Spear } from "./spears.ts";
 import type { DefendSim, Soldier } from "./sim.ts";
+import { sideTable } from "./side-tables.ts";
 
 export type Facing = "south" | "west" | "north" | "east";
 export const FACINGS: readonly Facing[] = ["south", "west", "north", "east"];
 type Heading = { x: number; y: number; time: number; angle: number; direction: Facing; moving: boolean };
-const headings = new WeakMap<Soldier, Heading>();
+const headings = sideTable<Soldier, Heading>("meleeFacing.headings");
 const TAU = Math.PI * 2;
 const angles: Record<Facing, number> = { east: 0, south: Math.PI/2, west: Math.PI, north: -Math.PI/2 };
 const distance = (a: number, b: number) => Math.abs(((a-b+Math.PI) % TAU + TAU) % TAU - Math.PI);

@@ -7,6 +7,9 @@ The domain glossary: the words the game, its code and its docs use. Terms only, 
 **Game**:
 One of the two games chosen on the start screen: Defend+Siege (the realm and its Defend and Siege combat modes) or Ambush, played on its own. Both keep their progress in the one save.
 
+**Battle snapshot**:
+A running Defend battle saved as it stands every few seconds, so after a reload or the app being closed the player can resume it from there or abandon it.
+
 **Combat mode**:
 One of Defend, Ambush or Siege. Defend and Siege share the Defend+Siege game's combat tab; Ambush is its own game.
 

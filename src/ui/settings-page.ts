@@ -6,6 +6,7 @@ import type { AppContext } from "./app.ts";
 import { el } from "./dom.ts";
 import { LANGUAGES, isLanguage, t } from "../i18n/index.ts";
 import { bindShop, shopHtml } from "./shop.ts";
+import { clearSnapshot } from "../defend/battle-snapshot.ts";
 
 /** The settings on the page, in order; each control comes from its row in SETTINGS. */
 /** Gameplay settings, under their own heading first. */
@@ -240,6 +241,7 @@ function confirmErase(ctx: AppContext) {
   el("cancel").onclick = () => modal.close();
   el("confirm").onclick = () => {
     modal.close();
+    void clearSnapshot();
     ctx.eraseAll();
     ctx.navigate("defend");
   };

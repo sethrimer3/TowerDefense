@@ -33,6 +33,7 @@ import { lurches } from "./blight-gait.ts";
 import { ART } from "./art-scale.ts";
 import { CELLS_H, CELLS_W, cellIndex } from "./grid.ts";
 import type { DefendSim, Enemy, Effect } from "./sim.ts";
+import { sideTable } from "./side-tables.ts";
 
 type LiquidSim = Pick<DefendSim, "blobFlows" | "livingEnemy" | "effects"> & Partial<Pick<DefendSim, "map" | "intact">>;
 
@@ -67,7 +68,7 @@ export function liquidMass(e: Pick<Enemy, "kind" | "hp" | "maxHp" | "blob">) {
 export const liquidRadius = (mass: number) => LIQUID.size * Math.cbrt(Math.max(0.5, mass));
 
 type Creep = { x: number; y: number; angle: number; travelled: number; time: number; moved: number; wrap: number; wall: number; qx: number; qy: number; film: Float32Array | null; held: number; clinging: boolean };
-const creeps = new WeakMap<Enemy, Creep>();
+const creeps = sideTable<Enemy, Creep>("blobLiquid.creeps");
 
 const hash = (a: number, b: number) => {
   let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263);
