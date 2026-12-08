@@ -331,8 +331,16 @@ export class PondWater {
       o.rect(r.x, r.y, r.w, r.h);
       o.clip();
       o.clearRect(r.x, r.y, r.w, r.h);
-      for (let y = Math.floor(r.y / strip) * strip; y < r.y + r.h; y += strip)
-        o.drawImage(this.mirror!, 0, y, box.w, strip, Math.round(shiftAt(y) * px), y, box.w, strip);
+      // Rows shifted alike are copied together: the same 1:1 copies, fewer calls.
+      let from = Math.floor(r.y / strip) * strip, dx = Math.round(shiftAt(from) * px);
+      for (let y = from + strip; ; y += strip) {
+        const next = y < r.y + r.h ? Math.round(shiftAt(y) * px) : NaN;
+        if (next === dx) continue;
+        o.drawImage(this.mirror!, 0, from, box.w, y - from, dx, from, box.w, y - from);
+        if (Number.isNaN(next)) break;
+        from = y;
+        dx = next;
+      }
       o.globalCompositeOperation = "source-atop";
       o.globalAlpha = REFLECTION.tint;
       o.fillStyle = POND_WATER;

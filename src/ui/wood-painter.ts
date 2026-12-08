@@ -111,6 +111,8 @@ export function installWoodPainter(): void {
 
   const shapes = new Map<string, boolean>();
   const flips = new Map<HTMLElement, number>();
+  /** What each element was last given, so an unchanged board isn't set again. */
+  const applied = new WeakMap<HTMLElement, string>();
   const paint = (el: HTMLElement) => {
     const w = el.offsetWidth, h = el.offsetHeight;
     if (!w || !h || classic()) return;
@@ -143,6 +145,11 @@ export function installWoodPainter(): void {
     const seed = woodSeed(id);
     const bw = (tall ? BOARD_SHORT : BOARD_LONG) * WOOD_SCALE, bh = (tall ? BOARD_LONG : BOARD_SHORT) * WOOD_SCALE;
     const ox = (seed % (bw / WOOD_SCALE)) * WOOD_SCALE, oy = ((seed >>> 12) % (bh / WOOD_SCALE)) * WOOD_SCALE;
+    // The same board at the same offset again (a resize that kept the
+    // shape): setting it anew would only make the browser parse it again.
+    const set = `${url.length}:${tall}:${tone}:${scale}:${ox}:${oy}:${fallback}`;
+    if (applied.get(el) === set && el.style.getPropertyValue("--wood")) { painted.add(el); return; }
+    applied.set(el, set);
     el.style.setProperty("--wood", `url("${url}") ${-ox}px ${-oy}px / ${bw}px ${bh}px, ${fallback}`);
     painted.add(el);
   };
