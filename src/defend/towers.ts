@@ -70,8 +70,9 @@ export const keepArrowRange = (sim: Pick<DefendSim, "bonuses">) => ARROW_LOOPS.r
 /** How far out from the keep's walls its boiling oil reaches (0 without it). */
 export const keepOilReach = (sim: Pick<DefendSim, "bonuses">) => BOILING_OIL.reach[keepRank(sim.bonuses.keep, "boilingOil")];
 
-/** Cannons won't fire at anything closer than this (cells). */
-const CANNON_MIN = 1.5;
+/** Cannons won't fire at anything closer than this (cells, square, from
+ * the tower's middle); their reach on the board shows it as a hole. */
+export const CANNON_MIN = 1.5;
 /** Arrow speed, cells per second. */
 const ARROW_SPEED = 16;
 /** How fast each other shot flies, as a share of an arrow's speed. */

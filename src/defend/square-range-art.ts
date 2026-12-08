@@ -5,7 +5,9 @@
  * - `drawSquareRange`: a building's reach (gold), a troop building's
  *   deployment area (pale blue), a strike spell's area (violet) or the war
  *   banner's influence (crimson): a faint wash and a dashed, black-edged
- *   edge one art pixel thick, its corners solid.
+ *   edge one art pixel thick, its corners solid. A reach with a `min`
+ *   (cannons, which can't fire at what's too close) leaves its middle
+ *   unwashed, ringed by a second dashed edge.
  * - `drawFullReach`: the full (100%) reach as a faint dotted ghost while a
  *   building's range is turned down.
  * - `drawNearbySquare`: the gold square round placed crosshairs inside which
@@ -21,8 +23,9 @@
 import { ART } from "./art-scale.ts";
 import { artPen } from "./pixel-fx.ts";
 
-/** A square in cells: its middle and half its width. */
-export type Square = { x: number; y: number; r: number };
+/** A square in cells: its middle and half its width; `min`, where set, the
+ * half width of a hole in its middle (a cannon's dead zone). */
+export type Square = { x: number; y: number; r: number; min?: number };
 type Box = { x0: number; y0: number; x1: number; y1: number };
 type Point = { x: number; y: number };
 
@@ -91,9 +94,19 @@ export function drawSquareRange(c: CanvasRenderingContext2D, px: number, s: Squa
   c.save();
   c.globalAlpha = opts.alpha ?? 1;
   c.fillStyle = look.wash;
-  c.fillRect(b.x0 * px, b.y0 * px, (b.x1 - b.x0) * px, (b.y1 - b.y0) * px);
+  const hole = s.min && s.min > 0 && s.min < s.r ? s.min : 0;
+  if (hole) {
+    // The wash round a hole: the outer square less the inner one.
+    c.beginPath();
+    c.rect(b.x0 * px, b.y0 * px, (b.x1 - b.x0) * px, (b.y1 - b.y0) * px);
+    c.rect((s.x - hole) * px, (s.y - hole) * px, 2 * hole * px, 2 * hole * px);
+    c.fill("evenodd");
+  } else c.fillRect(b.x0 * px, b.y0 * px, (b.x1 - b.x0) * px, (b.y1 - b.y0) * px);
   const period = DASH.on + DASH.off, shift = opts.march === undefined ? 0 : Math.floor(opts.march * 8) % period;
-  const lit = ring(b, (along, side) => along < DASH.corner || along >= side - DASH.corner + 1 || (along + shift) % period < DASH.on);
+  const dashed = (along: number, side: number) => along < DASH.corner || along >= side - DASH.corner + 1 || (along + shift) % period < DASH.on;
+  const lit = ring(b, dashed);
+  // The hole's edge sits just outside it, on the reach.
+  if (hole) lit.push(...ring({ x0: s.x - hole - 1 / ART, y0: s.y - hole - 1 / ART, x1: s.x + hole + 1 / ART, y1: s.y + hole + 1 / ART }, dashed));
   inkAndColour(artPen(c, px), c, lit, look.edge);
   c.restore();
 }

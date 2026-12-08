@@ -13,7 +13,7 @@ import type { Building, CityMap } from "./citygen.ts";
 import { center } from "./pathing.ts";
 import { watchReach, type DefendSim } from "./sim.ts";
 import { nanoRange } from "./nanobots.ts";
-import { archerTowerRange, cannonTowerRange, keepArrowRange, keepOilReach } from "./towers.ts";
+import { CANNON_MIN, archerTowerRange, cannonTowerRange, keepArrowRange, keepOilReach } from "./towers.ts";
 import { wizardReach } from "./wizard.ts";
 import { sigilReach } from "./sigils.ts";
 import { deployCircle, type Rally } from "./deployment.ts";
@@ -21,7 +21,9 @@ import { drawRallyFlag } from "./structure-art.ts";
 
 /** What a reach depends on: the battle, or the levels and paths before it. */
 export type Armed = Pick<DefendSim, "levels" | "bonuses">;
-export type Circle = { x: number; y: number; r: number };
+/** A reach square; `min`, where set, is the half width of the hole in its
+ * middle that it can't shoot into. */
+export type Circle = { x: number; y: number; r: number; min?: number };
 
 /** Buildings that train troops, whose troops a tap picks out. */
 const TRAINS = new Set(["meleeGuild", "rangedGuild", "barracks", "chapterHouse", "berserkerLodge", "halberdYard", "heroHall", "shadow", "bloodHall", "veilHouse", "poisonDen", "archerBarracks", "rangerLodge", "skirmishCamp", "skyrangerLodge", "sniperLodge", "musketHall", "gunHall", "gunNest", "gatlingNest", "rocketBattery", "revolutionary", "assassinDen", "spearHall", "phalanx", "javelinCamp", "lancerStable", "mageGuild", "infernoHall", "cinderHall", "stormHall", "valkyriePalace", "darkKeep"]);
@@ -36,7 +38,8 @@ export function reachOf(b: Building, armed: Armed): Circle[] {
   const at = (r: number) => [{ x: c.x, y: c.y, r }];
   switch (b.kind) {
     case "archerTower": case "brazierTower": case "hawkTower": case "wispTower": case "chronoTower": return at(archerTowerRange(armed, b));
-    case "cannonTower": case "batteryTower": case "mortarTower": case "minelayerTower": return at(cannonTowerRange(armed, b));
+    case "cannonTower": case "batteryTower": case "mortarTower": return [{ x: c.x, y: c.y, r: cannonTowerRange(armed, b), min: CANNON_MIN }];
+    case "minelayerTower": return at(cannonTowerRange(armed, b));
     case "nanoTower": return at(nanoRange()*rangeScale(armed,b));
     case "wizardTower": case "pyreTower": case "frostTower": case "stormTower": return at(wizardReach(armed, b));
     case "sigilTower": return at(sigilReach(armed, b));
