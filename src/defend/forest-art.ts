@@ -953,6 +953,9 @@ export class ForestArt {
   piles: AshPile[] = [];
   private lastTime = -1;
   private alpha = new Float32Array(0);
+  /** Whether any tree may still be below full opacity (`fade` skips its
+   * walk over every tree while none is and nobody is beneath). */
+  private dim = true;
   /** The ground's pixels and canvas, and the boxes of it to paint again
    * (none when it is up to date). */
   private floor: { px: Uint32Array; img: ImageData; cv: HTMLCanvasElement } | null = null;
@@ -982,6 +985,11 @@ export class ForestArt {
   /** Bucketed beneath-the-trees lists, reused each frame. */
   private head = new Int32Array(CELL_COUNT);
   private next = new Int32Array(0);
+  /** Running counts of the bucketed units (row-major, a cell's count at
+   * [cy + 1][cx + 1]), so `fade` can tell a tree with nobody near at once. */
+  private sums = new Int32Array((CELLS_W + 1) * (CELLS_H + 1));
+  /** The cells holding anyone, each once. */
+  private occupied: number[] = [];
   /** Shots and fireballs in flight last frame: where each was, and the
    * frame it was last seen. */
   private flying = new Map<object, { x: number; y: number; fire: number; frame: number }>();
@@ -1021,6 +1029,7 @@ export class ForestArt {
       this.roosts = this.plan.trees.filter((t) => roosting(t) > 0);
       this.glints = null;
       this.alpha = new Float32Array(this.plan.trees.length).fill(1);
+      this.dim = true;
       this.covered = undefined;
       this.coverKey = "";
       this.sim = undefined;
@@ -1061,6 +1070,7 @@ export class ForestArt {
     this.roosts = plan.trees.filter((t) => roosting(t) > 0);
     this.glints = null;
     this.alpha = Float32Array.from(plan.trees, (t) => was.get(treeKey(t)) ?? 1);
+    this.dim = true;
     this.witherStages = new Uint8Array(plan.trees.length);
     this.damage = new ForestDamage(plan);
     this.dirty = true;
@@ -1348,11 +1358,13 @@ export class ForestArt {
   private bucket(beneath: readonly Beneath[]) {
     const head = this.head;
     head.fill(-1);
+    this.occupied.length = 0;
     if (this.next.length < beneath.length) this.next = new Int32Array(beneath.length * 2);
     beneath.forEach((u, i) => {
       const cx = Math.floor(u.x), cy = Math.floor(u.y);
       if (cx < 0 || cy < 0 || cx >= CELLS_W || cy >= CELLS_H) return;
       const k = cellIndex(cx, cy);
+      if (head[k] < 0) this.occupied.push(k);
       this.next[i] = head[k];
       head[k] = i;
     });
@@ -1361,15 +1373,34 @@ export class ForestArt {
   /** Each tree eases toward `UNDER_ALPHA` while anyone stands under it. */
   private fade(beneath: readonly Beneath[], dt: number, reduceMotion: boolean, now = -1) {
     const plan = this.plan;
-    if (!plan) return;
-    const head = this.head;
+    if (!plan || (!beneath.length && !this.dim)) return;
+    const head = this.head, sums = this.sums, SW = CELLS_W + 1;
     const step = reduceMotion ? 1 : Math.min(1, dt * FADE);
+    // Few people near few trees: test each tree against the occupied cells;
+    // otherwise count them over the board once.
+    const occupied = this.occupied, summed = occupied.length * plan.trees.length > CELL_COUNT * 2;
+    if (beneath.length && summed)
+      for (let cy = 0; cy < CELLS_H; cy++) {
+        let row = 0;
+        for (let cx = 0; cx < CELLS_W; cx++) {
+          for (let i = head[cy * CELLS_W + cx]; i >= 0; i = this.next[i]) row++;
+          sums[(cy + 1) * SW + cx + 1] = sums[cy * SW + cx + 1] + row;
+        }
+      }
+    let dim = false;
     for (const t of plan.trees) {
       let covered = false;
       if (beneath.length) {
         const x0 = Math.max(0, Math.floor(t.x - t.r - 2)), x1 = Math.min(CELLS_W - 1, Math.floor(t.x + t.r + 2));
         const y0 = Math.max(0, Math.floor(t.y - t.r - 2)), y1 = Math.min(CELLS_H - 1, Math.floor(t.y + t.r + 2));
-        for (let cy = y0; cy <= y1 && !covered; cy++)
+        let near = false;
+        if (summed) near = x1 >= x0 && y1 >= y0 && sums[(y1 + 1) * SW + x1 + 1] - sums[y0 * SW + x1 + 1] - sums[(y1 + 1) * SW + x0] + sums[y0 * SW + x0] > 0;
+        else
+          for (let n = 0; n < occupied.length && !near; n++) {
+            const k = occupied[n], cx = k % CELLS_W, cy = (k - cx) / CELLS_W;
+            near = cx >= x0 && cx <= x1 && cy >= y0 && cy <= y1;
+          }
+        for (let cy = y0; near && cy <= y1 && !covered; cy++)
           for (let cx = x0; cx <= x1 && !covered; cx++)
             for (let i = head[cellIndex(cx, cy)]; i >= 0; i = this.next[i]) {
               const u = beneath[i], r = t.r + u.size / 2, dx = u.x - t.x, dy = u.y - t.y;
@@ -1382,10 +1413,15 @@ export class ForestArt {
             }
       }
       const goal = covered ? UNDER_ALPHA : 1, a = this.alpha[t.id];
-      if (a === goal) continue;
+      if (a === goal) {
+        if (goal !== 1) dim = true;
+        continue;
+      }
       this.alpha[t.id] = a < goal ? Math.min(goal, a + step) : Math.max(goal, a - step);
+      if (this.alpha[t.id] !== 1) dim = true;
       this.fading = true;
     }
+    this.dim = dim;
   }
 
   /** The forest's ground, then the ash piles on it, at `alpha` (its area's
