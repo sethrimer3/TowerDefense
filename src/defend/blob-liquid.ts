@@ -1,4 +1,4 @@
-/** How liquid Blob Darklings move and splash, as kernels for the GPU field
+/** How liquid Blight Blobs move and splash, as kernels for the GPU field
  * (`blob-field.ts`). Presentation only: the battle (`blobs.ts`) decides
  * where blobs are and how much they hold; this decides how they wobble.
  *
@@ -30,10 +30,8 @@
  *   a blob dies. They arc up and fall, then soak away, all within the
  *   effect's 0.6 seconds, and a small ripple runs from the wound. Droplets
  *   are a hash of the effect's seed: no state, no random draws. */
-import { ENEMIES } from "./catalog.ts";
-import { BLOB_MASS, BLOB_RADIUS, BLOB_SIM, type BlobKind } from "./blobs.ts";
+import { BLOB_RADIUS, BLOB_SIM, isBlobKind } from "./blobs.ts";
 import { BODY, KERNEL_EDGE, SPRAY, type BlobField } from "./blob-field.ts";
-import { lurches } from "./blight-gait.ts";
 import { ART } from "./art-scale.ts";
 import { CELLS_H, CELLS_W, cellIndex } from "./grid.ts";
 import type { DefendSim, Enemy, Effect } from "./sim.ts";
@@ -61,13 +59,8 @@ export const LIQUID = {
   gravity: 9,
 } as const;
 
-/** A blob's mass: its health in battle, or for a Darkling drawn without
- * battle blobs, its brood's mass scaled by the health it has left. */
-export function liquidMass(e: Pick<Enemy, "kind" | "hp" | "maxHp" | "blob">) {
-  if (e.blob) return Math.max(0, e.hp);
-  const brood = BLOB_MASS[e.kind as BlobKind] ?? ENEMIES[e.kind].hp;
-  return brood * Math.max(0, Math.min(1, e.hp / Math.max(1e-9, e.maxHp)));
-}
+/** A blob's mass: its health. */
+export const liquidMass = (e: Pick<Enemy, "hp">) => Math.max(0, e.hp);
 /** Radius in cells. */
 export const liquidRadius = (mass: number) => LIQUID.size * Math.cbrt(Math.max(BLOB_SIM.minMass, mass));
 
@@ -221,7 +214,7 @@ const rippled = new WeakSet<object>();
 /** Every Darkling in `enemies` as liquid, absorbed blobs flowing in,
  * splashes and ripples, into `field`. */
 export function splatLiquid(field: BlobField, v: View, sim: LiquidSim, enemies: readonly Enemy[], time: number | undefined, still: boolean) {
-  for (const e of enemies) if (lurches(e)) splatBlob(field, v, sim, e, time, still);
+  for (const e of enemies) if (isBlobKind(e.kind)) splatBlob(field, v, sim, e, time, still);
   const k = v.a * v.px / KERNEL_EDGE, art = 1 / ART;
   const live = time !== undefined && !still;
   for (const f of sim.blobFlows) {

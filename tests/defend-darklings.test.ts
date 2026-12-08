@@ -5,6 +5,8 @@ import { DefendSim, type Enemy } from '../src/defend/sim.ts';
 import { generateCity } from '../src/defend/citygen.ts';
 import { defaultLayout, fitLayout } from '../src/defend/layout.ts';
 import { buildWave, buildDifficultyWave, waveDifficulty, MAX_WAVE_ENEMIES } from '../src/defend/waves.ts';
+import { BLOB_WAVES } from '../src/defend/waves.ts';
+import { isBlobKind } from '../src/defend/blobs.ts';
 import { DarkDensity, drainFalloff, DRAIN_W, DRAIN_H } from '../src/defend/dark-drain.ts';
 import { basicUnitPixels } from '../src/defend/basic-unit-art.ts';
 import { drawSimpleEnemies } from '../src/defend/simple-units.ts';
@@ -116,17 +118,19 @@ test('authored waves 2–10 have exact requested counts and fresh independent qu
     { wave: 3, miniDarkling: 0, darkling: 50, largeDarkling: 0, majorDarkling: 0, blightSpider: 1, budget: 116 },
     { wave: 4, miniDarkling: 0, darkling: 80, largeDarkling: 5, majorDarkling: 0, blightSpider: 0, budget: 180 },
     { wave: 5, miniDarkling: 0, darkling: 0, largeDarkling: 30, majorDarkling: 0, blightSpider: 1, budget: 136 },
-    { wave: 6, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 5, blightSpider: 0, budget: 40 },
+    { wave: 6, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 5, blightSpider: 0, budget: 56 },
     { wave: 7, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 10, blightSpider: 2, budget: 112 },
-    { wave: 8, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 20, blightSpider: 0, budget: 160 },
+    { wave: 8, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 20, blightSpider: 0, budget: 196 },
     { wave: 9, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 30, blightSpider: 2, budget: 272 },
-    { wave: 10, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 50, blightSpider: 0, budget: 400 },
+    { wave: 10, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 50, blightSpider: 0, budget: 440 },
   ];
   for (const row of expected) {
     const queue = buildWave(row.wave, () => { throw Error('authored waves must not roll'); });
     for (const kind of ['miniDarkling', 'darkling', 'largeDarkling', 'majorDarkling', 'blightSpider'] as const)
       assert.equal(queue.filter(k => k === kind).length, row[kind], `wave ${row.wave}: ${kind}`);
-    assert.equal(queue.length, row.miniDarkling + row.darkling + row.largeDarkling + row.majorDarkling + row.blightSpider);
+    const blobs = (BLOB_WAVES[row.wave] ?? []).reduce((s, [, c]) => s + c, 0);
+    assert.equal(queue.filter(k => isBlobKind(k)).length, blobs);
+    assert.equal(queue.length, row.miniDarkling + row.darkling + row.largeDarkling + row.majorDarkling + row.blightSpider + blobs);
     assert.equal(waveDifficulty(row.wave), row.budget);
     queue.pop();
     assert.equal(buildWave(row.wave, () => 0).length, queue.length + 1, 'caller cannot mutate authored roster');
@@ -159,7 +163,9 @@ test('complete waves include every generation of offspring without ending early 
     assert.equal(sim.slain.miniDarkling, mini);
     const spiders = queue.filter(k => k === 'blightSpider').length;
     assert.equal(sim.slain.blightSpider, spiders);
-    assert.equal((sim as any).waveSpawned, major + large + dark + mini + spiders);
+    const blobs = queue.filter(k => isBlobKind(k)).length;
+    assert.equal([...new Set(queue.filter(k => isBlobKind(k)))].reduce((n, k) => n + sim.slain[k], 0), blobs);
+    assert.equal((sim as any).waveSpawned, major + large + dark + mini + spiders + blobs);
     sim.step(1 / 30);
     assert.equal(sim.enemies.length, 0, 'no repeated split after cleanup');
   }

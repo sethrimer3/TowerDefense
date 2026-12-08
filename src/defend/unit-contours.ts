@@ -29,7 +29,7 @@ export class UnitContours {
   /** Rectangles of a rect-only pen, as x, y, w, h and the `bodyPixels` each was queued with. */
   private penRects: number[] = [];
   /** Art pixels across the body the next pixel rectangles belong to, or 0
-   * to size each rectangle's rim by its own sides. A Blob Darkling is drawn
+   * to size each rectangle's rim by its own sides. A Blight Blob is drawn
    * as rows of rectangles, each rimmed as the whole blob (`blob-darklings.ts`). */
   bodyPixels = 0;
   private radius = 0;

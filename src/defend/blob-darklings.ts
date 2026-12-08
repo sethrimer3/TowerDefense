@@ -1,6 +1,6 @@
-/** Blob Darklings (the `blobDarklings` setting, off by default): every
- * Darkling drawn as a creeping glob of dark slime, the Blight Essence's
- * look (`currency-icons.ts`), instead of a black square.
+/** Pixel Blight Blobs: the fallback look of the Blight Blobs (`blobs.ts`)
+ * where WebGL 2 is missing, a creeping glob of dark slime, the Blight
+ * Essence's look (`currency-icons.ts`).
  *
  * Each blob crawls like a slug: its front reaches out along its heading
  * while it barely moves, then its rear snaps up behind it, it squashes
@@ -12,8 +12,7 @@
  * Cheap to draw: shapes are row masks cached by radius, heading, squash
  * and ripple frame, so a frame costs one rectangle per art-pixel row of
  * each blob, all batched into a single black fill, plus a handful of
- * sheen pixels. Presentation only: the simulation, contact, packing and
- * replays are unchanged. The Blight Worms keep their joined squares.
+ * sheen pixels. Darklings and Blight Worms keep their joined squares.
  *
  * In the battle (`blobs.ts`) a blob's health is its mass: `blobRadius`
  * sizes it by mass, so merged blobs draw larger and blasted ones smaller,
@@ -25,11 +24,6 @@ import { perlin } from "../ui/currency-icons.ts";
 import { BLOB_SIM, kindForMass } from "./blobs.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
 import { sideTable } from "./side-tables.ts";
-
-let on = false;
-/** Whether Darklings are drawn as blobs. */
-export const blobDarklingsOn = () => on;
-export function setBlobDarklings(value: boolean) { on = value; }
 
 export const BLOB = {
   /** Art pixels covered by one crawl at catalog speed, per art pixel of body. */

@@ -8,7 +8,8 @@ import { drawDarkBlade, drawTears } from "./dark-blade-art.ts";
 import { isDarkBlade } from "./dark-blade.ts";
 import { isBlightSlime } from "./blight-slime.ts";
 import { isBlightSpider } from "./blight-spider.ts";
-import { blobDarklingsOn, blobFlows } from "./blob-darklings.ts";
+import { blobFlows } from "./blob-darklings.ts";
+import { isBlobKind } from "./blobs.ts";
 import { blobField } from "./blob-field.ts";
 import { orthogonal } from "./outline-corners.ts";
 import { splatLiquid } from "./blob-liquid.ts";
@@ -168,21 +169,21 @@ export function drawUnits(b: Brush, sim: DefendSim, torches: Burning | null, hea
       else drawSimpleTroops(u, troops, layers?.rims, sides, rimFor);
     } else swords = drawSoldiers(u, sim, simple.reduceMotion, unit, sides);
     if (contours) {
-      // Liquid Blob Darklings: one GPU field under the unit layer, no
+      // Liquid Blight Blobs: one GPU field under the unit layer, no
       // contours (they draw their own glowing rim).
-      const field = !simple.enemies && blobDarklingsOn() ? blobField() : null;
+      const field = !simple.enemies && sim.blobs ? blobField() : null;
       if (field) {
         const m = b.c.getTransform();
         field.begin(b.c.canvas.width, b.c.canvas.height, m.a * b.px / ART, m.e, m.f, orthogonal("blight"));
         splatLiquid(field, { a: m.a, e: m.e, d: m.d, f: m.f, px: b.px }, sim, sim.enemies.filter(e => !e.raidProxy && wormBodyVisible(e)), sim.time, !!simple.reduceMotion);
         field.draw(b.c, simple.reduceMotion ? 0 : performance.now() / 1000, globalThis.devicePixelRatio || 1);
       }
-      if (!simple.enemies && blobDarklingsOn()) { const m = b.c.getTransform(); drawCores(b.c, { a: m.a, e: m.e, f: m.f, px: b.px }, sim, simple.reduceMotion ? 0 : sim.time); }
+      if (!simple.enemies && sim.blobs) { const m = b.c.getTransform(); drawCores(b.c, { a: m.a, e: m.e, f: m.f, px: b.px }, sim, simple.reduceMotion ? 0 : sim.time); }
       const groups = new Map<string | undefined, Enemy[]>();
       for (const enemy of sim.enemies) if (!enemy.raidProxy && wormBodyVisible(enemy)) { const ink = sides!.ink(enemy.id); const group = groups.get(ink); if (group) group.push(enemy); else groups.set(ink, [enemy]); }
       for (const [ink, group] of groups) {
         const rim = outline!.ink(ink);
-        const pixels = group.filter(e => ENEMIES[e.kind].darkPixels && !(field && lurches(e)));
+        const pixels = group.filter(e => ENEMIES[e.kind].darkPixels && !(field && isBlobKind(e.kind)));
         if (!field && sim.blobFlows?.length && ink === PORTAL_UNIT_INK) pixels.push(...blobFlows(sim));
         if (pixels.length) {
           outline!.mergePixelGaps();
@@ -686,7 +687,7 @@ export function drawEnemyArt(b: Brush, e: Enemy, sim: DefendSim, under = b, redu
   if (isDarkBlade(e.kind)) return drawDarkBlade(b, e, sim.time, reduceMotion);
   if (isBlightSlime(e.kind)) return drawBlightSlime(b, e, sim.time, reduceMotion, under);
   if (isBlightSpider(e.kind)) return drawBlightSpider(b, e, sim.time, reduceMotion);
-  if (def.darkPixels && blobDarklingsOn() && lurches(e)) drawDarklingBodies(b, [e], true, sim.time, undefined, reduceMotion);
+  if (def.darkPixels && isBlobKind(e.kind)) drawDarklingBodies(b, [e], true, sim.time, undefined, reduceMotion);
   else if (def.darkPixels) {
     // No sprite lookup, rims, shading, torch, or animated decoration.
     const d = b.px / ART * blightDrawnPixels(e.kind)!;
@@ -789,7 +790,7 @@ function drawEffect(b: Brush, fx: Effect) {
   if (fx.kind === "steam") return drawSteam(b, fx, k);
   if (fx.embers) return; // drawn over the liquid, with the cores
   if (fx.evaporate) return drawEvaporate(c, px, fx, k);
-  if (fx.kind === "splat") { if (!(fx.blob && blobDarklingsOn() && blobField())) drawSlimeSplat(b, fx, k); return; }
+  if (fx.kind === "splat") { if (!(fx.blob && blobField())) drawSlimeSplat(b, fx, k); return; }
   if (fx.kind === "dust" && fx.seed !== undefined) {
     for (let n = 0; n < 22; n++) {
       const a = n * 2.4, spread = fx.r * (.25 + k * .85) * (.5 + hash01(fx.seed, n) * .5);

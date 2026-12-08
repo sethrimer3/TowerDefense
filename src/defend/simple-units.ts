@@ -22,7 +22,8 @@ import { drawSprite } from "./damage-art.ts";
 import { ENEMIES, enemySize } from "./catalog.ts";
 import { blightDrawnPixels } from "./blight-size.ts";
 import { gaitPosition, lurches } from "./blight-gait.ts";
-import { blobDarklingsOn, drawBlobSheen, queueBlob } from "./blob-darklings.ts";
+import { drawBlobSheen, queueBlob } from "./blob-darklings.ts";
+import { isBlobKind } from "./blobs.ts";
 import type { Enemy, Soldier } from "./sim.ts";
 import type { UnitInks } from "./unit-outline.ts";
 
@@ -123,11 +124,11 @@ export function drawSimpleTroops({ c, px }: Brush, soldiers: readonly Soldier[],
 export function drawDarklingBodies({ c, px }: Brush, enemies: readonly Enemy[], sourceArt = true, time?: number, bodyPixels?: (n: number) => void, still = false) {
   c.fillStyle = "#000000"; c.beginPath();
   const replacements = sourceArt && DARKLING_SOURCES.some(hasArtOverride);
-  const blobs = sourceArt && blobDarklingsOn();
+  const blobs = sourceArt;
   let any = false, sheen = false;
   for (const e of enemies) {
     if (!ENEMIES[e.kind].darkPixels || e.raidProxy || !wormBodyVisible(e)) continue;
-    if (blobs && lurches(e) && !(replacements && hasArtOverride(basicName(e.kind, true)))) {
+    if (blobs && isBlobKind(e.kind) && !(replacements && hasArtOverride(basicName(e.kind, true)))) {
       queueBlob(c, px, e, time, still, bodyPixels); any = sheen = true;
       continue;
     }

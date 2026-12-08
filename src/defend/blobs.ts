@@ -1,13 +1,13 @@
-/** Blob Darklings in the battle (with the Blob darklings setting on,
- * `DefendSim.blobs`): Darklings are slime that pools, wears away and
- * breaks apart, instead of squares that split when killed.
+/** Blight Blobs in the battle: living Blight tar, their own enemies
+ * (`BLOB_KINDS`, and the Blight Core), apart from the Darklings, which
+ * stay squares. A run turns these rules on (`DefendSim.blobs`) when its
+ * first blob is made, so runs without blobs are untouched.
  *
- * - **Mass.** A blob's health is its mass. It is born with its whole
- *   brood's health (a Darkling's 6 plus its two Minis' 2 each: 10), so
- *   the work to clear a wave is about the same, and it does not split
- *   when it dies. Its kind follows its mass (`kindForMass`), so speed,
- *   body size and outline grow and shrink with it, and its bite follows
- *   the Darklings' own curve (`blobDamage`).
+ * - **Mass.** A blob's health is its mass, starting at its kind's health.
+ *   It does not split when it dies. Its kind follows its mass
+ *   (`kindForMass`), so speed, body size and outline grow and shrink with
+ *   it, and its bite follows one curve (`blobDamage`). A Blight Core keeps
+ *   its kind while it holds its eye.
  * - **Merging.** Surface tension is slight: every `BLOB_SIM.mergePeriod`
  *   seconds two touching blobs that have settled for `settle` seconds pool
  *   into the heavier one (up to `maxMass`) if either is moving into the
@@ -26,8 +26,7 @@
  *   sweep, within the wave's cap; a piece that can't be released goes back
  *   into the blob.
  *
- * Off (every replay and fixture), nothing here runs and no enemy carries
- * `blob`. */
+ * Runs without blobs carry no `blob` on any enemy and run none of this. */
 import { ENEMIES, enemySize, type EnemyKind } from "./catalog.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
 
@@ -57,19 +56,17 @@ export const BLOB_SIM = {
   splitThree: 0.35,
   /** The least mass a piece may have. */
   minPiece: 5,
-  /** The least mass a blob may hold: a little under a Darkling's brood.
-   * Worn below it, a blob evaporates (dies, blown away as black motes); a
-   * Mini Darkling from a roster is born this size. */
+  /** The least mass a blob may hold: half a Lesser Blight Blob. Worn
+   * below it, a blob evaporates (dies, blown away as black motes). */
   minMass: 5,
-  /** Blight Cores: a Major or Significant blob in waves from `wave` on, by
-   * its id, one in `1 / chance`, carries a burning eye of a core and is
-   * born with at least `born` mass. It reels in the nearest `tethers`
+  /** Blight Cores (`blightCore`): a blob with a burning eye, born with
+   * `born` mass. It reels in the nearest `tethers`
    * blobs within `reach` cells on fiery threads, faster and faster (`pull`
    * cells a second squared, up to `maxPull`), swallowing each it reaches,
    * up to `maxMass`, and takes `guard` of every blow. Worn under `hold`
    * mass, too little to hold the eye, the core gutters out in embers and
    * the blob goes on without it. */
-  core: { wave: 5, chance: 0.06, born: 500, hold: 450, tethers: 5, reach: 3.5, pull: 2.5, maxPull: 3.5, guard: 0.5 },
+  core: { born: 500, hold: 450, tethers: 5, reach: 3.5, pull: 2.5, maxPull: 3.5, guard: 0.5 },
   /** Seconds an absorbed blob is drawn flowing into its new body. */
   flow: 0.3,
   /** Share of its mass a blow must take to fling droplets, and the most
@@ -78,54 +75,48 @@ export const BLOB_SIM = {
   maxSplashes: 400,
 } as const;
 
-/** The Darkling kinds, smallest first, that become blobs. */
-export const BLOB_KINDS = ["miniDarkling", "darkling", "largeDarkling", "majorDarkling", "significantDarkling"] as const satisfies readonly EnemyKind[];
+/** The Blight Blob kinds, smallest first: a blob's kind follows its mass
+ * (`kindForMass`), so its speed, body and bite grow and shrink with it. */
+export const BLOB_KINDS = ["lesserBlightBlob", "blightBlob", "greaterBlightBlob", "vastBlightBlob"] as const satisfies readonly EnemyKind[];
 export type BlobKind = (typeof BLOB_KINDS)[number];
-export const isBlobKind = (kind: EnemyKind): kind is BlobKind => (BLOB_KINDS as readonly EnemyKind[]).includes(kind);
+/** Every kind that is a blob in the battle: the blobs and the Blight Core,
+ * a blob with a burning eye in it. */
+export const isBlobKind = (kind: EnemyKind): kind is BlobKind | "blightCore" => kind === "blightCore" || (BLOB_KINDS as readonly EnemyKind[]).includes(kind);
 
-/** A kind's whole brood's health: itself and every descendant. */
-export function broodMass(kind: EnemyKind): number {
-  const def = ENEMIES[kind];
-  return def.hp + (def.splits ? def.splits.count * broodMass(def.splits.into) : 0);
-}
-/** 2, 10, 38, 168 and 498. */
-export const BLOB_MASS: Readonly<Record<BlobKind, number>> = Object.fromEntries(BLOB_KINDS.map(k => [k, broodMass(k)])) as Record<BlobKind, number>;
+/** Each kind's mass: its health in the catalog (10, 38, 168, 498, and the
+ * Core's 500). */
+export const BLOB_MASS: Readonly<Record<BlobKind | "blightCore", number>> = Object.fromEntries([...BLOB_KINDS, "blightCore"].map(k => [k, ENEMIES[k as EnemyKind].hp])) as Record<BlobKind | "blightCore", number>;
 /** Masses at which a blob becomes the next kind up: halfway (geometrically)
- * between neighbouring kinds' brood masses. */
+ * between neighbouring kinds' masses. */
 const THRESHOLDS = BLOB_KINDS.slice(1).map((k, i) => Math.sqrt(BLOB_MASS[k] * BLOB_MASS[BLOB_KINDS[i]]));
 
-/** The Darkling kind a blob of `mass` moves, fights and collides as. */
+/** The blob kind a blob of `mass` moves, fights and collides as. */
 export function kindForMass(mass: number): BlobKind {
   let i = 0;
   while (i < THRESHOLDS.length && mass >= THRESHOLDS[i]) i++;
   return BLOB_KINDS[i];
 }
 
-/** A blob's bite: the Darklings' own curve (2 for a Darkling's brood of 10,
- * 4 for a Large's 38, 8 for a Major's 168), never below a Mini's 1. */
+/** A blob's bite: 2 at a Lesser blob's 10 mass, 4 at 38, 8 at 168, by
+ * the square root of its mass, never below 1. */
 export const blobDamage = (mass: number) => Math.max(1, 2 * Math.sqrt(Math.max(0, mass) / 10));
 
 /** Essence a blob pays when it dies: by all the mass it ever pooled (its
- * `maxHp`), so merged blobs pay about what their broods would have. */
+ * `maxHp`). */
 export const BLOB_ESSENCE_PER_MASS = 0.13;
 export const blobEssence = (pooled: number) => Math.max(1, Math.round(pooled * BLOB_ESSENCE_PER_MASS));
 
-/** Makes a newly made Darkling a blob carrying its brood's mass. */
-export function initBlob(e: Enemy, time: number, core = false) {
-  const mass = Math.max(core ? BLOB_SIM.core.born : BLOB_SIM.minMass, BLOB_MASS[e.kind as BlobKind]);
-  e.hp = e.maxHp = mass;
+/** Makes a newly made blob of its kind's mass; a Blight Core is born
+ * holding its eye. */
+export function initBlob(e: Enemy, time: number) {
+  const core = e.kind === "blightCore";
+  e.hp = e.maxHp = Math.max(BLOB_SIM.minMass, core ? BLOB_SIM.core.born : BLOB_MASS[e.kind as BlobKind]);
   e.blob = core ? { t: time, core: true } : { t: time };
-  refit(e);
 }
 
-/** Whether a blob of `kind` made in `wave` with id `id` carries a Blight
- * Core: Majors and Significants only, by its id, no random draw. */
-export const coreBorn = (wave: number, id: number, kind: EnemyKind) =>
-  wave >= BLOB_SIM.core.wave && (kind === "majorDarkling" || kind === "significantDarkling") && idHash(id, 17) < BLOB_SIM.core.chance;
-
-/** Sets a blob's kind from its mass. */
+/** Sets a blob's kind from its mass; a core keeps its own. */
 export function refit(e: Enemy) {
-  if (e.hp > 0) e.kind = kindForMass(e.hp);
+  if (e.hp > 0) e.kind = e.blob?.core ? "blightCore" : kindForMass(e.hp);
 }
 
 export type BlobPiece = { x: number; y: number; hp: number; maxHp: number; from: Enemy };

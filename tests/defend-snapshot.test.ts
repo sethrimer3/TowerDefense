@@ -41,7 +41,6 @@ type Battle = {
   structures: [PaletteItem, number, number][];
   wave: number;
   opening?: EnemyKind[];
-  blobs?: boolean;
   /** At which second to cast what. */
   casts?: [number, (sim: DefendSim) => void][];
 };
@@ -54,8 +53,8 @@ const BATTLES: Record<string, Battle> = {
   },
   blobs: {
     structures: [["mageGuild", 1, 1], ["cannonTower", 0, -2], ["archerTower", -1, -1]],
-    wave: 3, blobs: true,
-    opening: [...Array<EnemyKind>(16).fill("largeDarkling"), ...Array<EnemyKind>(4).fill("blightSlime"), ...Array<EnemyKind>(4).fill("blightSpider")],
+    wave: 3,
+    opening: [...Array<EnemyKind>(8).fill("largeDarkling"), ...Array<EnemyKind>(10).fill("blightBlob"), ...Array<EnemyKind>(3).fill("greaterBlightBlob"), "blightCore", ...Array<EnemyKind>(4).fill("blightSlime"), ...Array<EnemyKind>(4).fill("blightSpider")],
   },
   boats: {
     structures: [["barracks", 1, 1], ["cannonTower", 0, -2]],
@@ -67,7 +66,6 @@ function start(b: Battle) {
   const fit = fitLayout(city(b.structures));
   assert.ok(fit.ok);
   const sim = new DefendSim(generateCity(fit, 13), maxLevels(), 21, { ...NO_BONUSES, watch: cityWatch({ watch: 5 } as never) });
-  sim.blobs = !!b.blobs;
   sim.tally = () => {};
   sim.tallyHomes = new Map();
   musterWatch(sim);
