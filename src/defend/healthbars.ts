@@ -12,6 +12,7 @@ import { isBlightWorm } from "./blight-worm-tuning.ts";
 import { enemySize } from "./catalog.ts";
 import { garrisoned } from "./garrison-icons.ts";
 import { CRACK, FACE, HOLE, LIGHT, MORTAR, SHADE } from "../ui/brick-wall.ts";
+import { rebuildShowing } from "./rebuild-art.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
 import type { Brush } from "./battle-art.ts";
 
@@ -168,7 +169,7 @@ export function collectHealthbars(sim: DefendSim, mode: HealthbarMode, px: numbe
   }
   const cooldowns = sim.towerCooldowns;
   for (const b of sim.map.buildings) {
-    if (b.hidden || NO_BAR.has(b.kind) || !sim.intact(b)) continue;
+    if (b.hidden || NO_BAR.has(b.kind) || !sim.intact(b) || rebuildShowing(sim, b.id)) continue;
     const max = sim.maxHp[b.id];
     if (!(max > 0)) continue;
     const bar = track(t.buildings, t, b.id, sim.hp[b.id] / max, cooldowns.get(b.id) ?? 0, now, mode);
