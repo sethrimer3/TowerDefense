@@ -2707,6 +2707,12 @@ nav button[data-mode] > .tab-label { min-height: 2.4em; }
   display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 2px 8px; font-size: 12px; line-height: 1.1; text-align: left;
 }
 .building-panel .bp-aim .bm-icon, .building-panel .bp-actions .bm-icon, .building-panel .bp-full .bm-icon { width: 24px; height: 24px; flex: none; }
+.building-panel .bp-follow { position: relative; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 28px; cursor: pointer; }
+.building-panel .bp-muster { width: 57px; height: 39px; image-rendering: pixelated; flex: none; }
+.building-panel .bp-follow input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
+.building-panel .bp-switch { position: relative; width: 40px; height: 20px; flex: none; }
+.building-panel .bp-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; transition: left 120ms steps(3); }
+.building-panel .bp-follow input:checked + .bp-switch::after { left: 22px; }
 .building-panel .bp-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
 .building-panel .bp-actions button { justify-content: flex-start; }
 .building-panel .bp-tree { display: flex; flex-direction: column; gap: 8px; }

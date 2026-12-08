@@ -1869,7 +1869,7 @@ export class DefendPage {
 
   private changeOrders(b:Building,o:BuildingOrders) {
     const placed=layoutOrders(this.save.layout,b);if(!placed)return;
-    for(const key of ["targetMode","rangePercent","rally","crosshair"] as const)delete placed[key];
+    for(const key of ["targetMode","rangePercent","rally","crosshair","flagOff"] as const)delete placed[key];
     Object.assign(placed,decodeOrders(o));
     if(this.sim)applyOrders(this.sim,b,decodeOrders(placed));
     else clampOrders(b,{levels:this.save.levels,bonuses:this.bonuses()},placed);

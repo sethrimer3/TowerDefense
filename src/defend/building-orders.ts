@@ -10,12 +10,15 @@ import { enemyFlying } from "./catalog.ts";
 import { cellAt } from "./pathing.ts";
 
 export type OrderPoint = { x: number; y: number };
-export type BuildingOrders = { targetMode?: TargetMode; rangePercent?: number; rally?: OrderPoint; crosshair?: OrderPoint };
+export type BuildingOrders = { targetMode?: TargetMode; rangePercent?: number; rally?: OrderPoint; crosshair?: OrderPoint;
+  /** Its troops ignore the rally flag (the board-wide one a double tap plants). */
+  flagOff?: true };
 const MODES: readonly string[] = ["closest", "first", "strongest", "weakest", "groups"];
 export function decodeOrders(raw: any): BuildingOrders {
   const out: BuildingOrders = {};
   if (MODES.includes(raw?.targetMode) && raw.targetMode !== "closest") out.targetMode = raw.targetMode;
   if (typeof raw?.rangePercent === "number" && raw.rangePercent >= 10 && raw.rangePercent < 100 && raw.rangePercent % 5 === 0) out.rangePercent = raw.rangePercent;
+  if (raw?.flagOff === true) out.flagOff = true;
   for (const key of ["rally", "crosshair"] as const) {
     const p = raw?.[key];
     if (p && typeof p.x === "number" && typeof p.y === "number" && Number.isFinite(p.x) && Number.isFinite(p.y)) out[key] = { x: p.x, y: p.y };

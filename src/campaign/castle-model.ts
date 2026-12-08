@@ -4,7 +4,7 @@ import { defaultDefendSave } from "../defend/progress.ts";
 import type { Save } from "../save.ts";
 import { defaultSettings } from "../settings.ts";
 import { TRAINING_IDS, type TrainingId } from "../progression.ts";
-import { SKILL_IDS, type SkillId } from "../skill-trees.ts";
+import { LATER_SKILLS, SKILL_IDS, type SkillId } from "../skill-trees.ts";
 import { forgeState } from "./siege-dps-catalog.ts";
 export const CASTLE_TILES = Object.freeze({ x: 2, y: 1, w: 5, h: 5 });
 export const CASTLE_KEEP = Object.freeze({ tx: 4, ty: 2 });
@@ -12,11 +12,20 @@ export type CastleRanks = Pick<
   DefendSave,
   "keepRanks" | "wallRanks" | "gateRanks" | "ballistaRanks" | "revolutionaryRanks" | "shadowRanks" | "nanoRanks" | "chronoRanks" | "repairRanks"
 >;
+/** Skills newer than the generated ceiling, which no castle needs. */
+type LaterSkill = (typeof LATER_SKILLS)[number];
+/** `skills` with the later skills left out where unranked, as the ceiling has them. */
+export function castleSkills(skills: Save["skills"]): NativeCastle["skills"] {
+  const out: Partial<Save["skills"]> = { ...skills };
+  for (const id of LATER_SKILLS as readonly LaterSkill[]) if (!out[id]) delete out[id];
+  return out as NativeCastle["skills"];
+}
 export type NativeCastle = CastleRanks & {
   layout: DefendSave["layout"];
   levels: DefendSave["levels"];
   training: Save["training"];
-  skills: Save["skills"];
+  /** Skills added after the ceiling was generated (`siege-ceiling.ts`) may be absent: they count as 0. */
+  skills: Omit<Save["skills"], LaterSkill> & Partial<Pick<Save["skills"], LaterSkill>>;
   forgeBand: number;
   equipment?: Save["equipment"];
 };
@@ -52,7 +61,7 @@ export function castleGame(seed: number, castle?: NativeCastle): Save {
     game.defend = { ...defend, ...ranks, layout: structuredClone(layout), levels: { ...levels } };
     if(equipment?.length)game.equipment=structuredClone(equipment);
     game.training = { ...training };
-    game.skills = { ...skills };
+    game.skills = { ...game.skills, ...skills };
     for (const s of layout.structures) game.defend.owned[s.kind]++;
     game.defend.owned.cityTile = layout.cityTiles.length;
     game.defend.owned.cityGate = layout.gates.length;
@@ -66,7 +75,7 @@ export function castleAtForge(seed: number, band: number) {
     forge = forgeState(band);
   game.defend.levels = forge.levels;
   game.training = forge.training;
-  game.skills = forge.skills;
+  game.skills = { ...game.skills, ...forge.skills };
   return game;
 }
 export function castleSnapshot(game: Save, forgeBand: number): NativeCastle {
@@ -74,5 +83,5 @@ export function castleSnapshot(game: Save, forgeBand: number): NativeCastle {
     ranks: CastleRanks = {};
   for (const key of ["keepRanks", "wallRanks", "gateRanks", "ballistaRanks", "revolutionaryRanks", "shadowRanks", "nanoRanks", "chronoRanks", "repairRanks"] as const)
     if (d[key]) (ranks as Record<string, unknown>)[key] = { ...d[key] };
-  return { layout: structuredClone(d.layout), levels: { ...d.levels }, training: { ...game.training }, skills: { ...game.skills }, forgeBand, ...ranks, ...(game.equipment?.length?{equipment:structuredClone(game.equipment)}:{}) };
+  return { layout: structuredClone(d.layout), levels: { ...d.levels }, training: { ...game.training }, skills: castleSkills(game.skills), forgeBand, ...ranks, ...(game.equipment?.length?{equipment:structuredClone(game.equipment)}:{}) };
 }

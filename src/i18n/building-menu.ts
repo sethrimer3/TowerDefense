@@ -34,6 +34,7 @@ export const BUILDING_MENU_TEXT = [
   row("menu.crosshair", "Place target crosshairs"),
   row("menu.crosshairClear", "Take the crosshairs away"),
   row("panel.close", "Close"),
+  row("panel.followFlag", "Answer the rally flag"),
   row("panel.kills", "Kills"),
   row("panel.upgrades", "Upgrades"),
   row("panel.remove", "Remove"),

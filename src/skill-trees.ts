@@ -8,7 +8,7 @@ import type { BonusTarget } from "./progression.ts";
 import { ECONOMY, quadraticCost } from "./economy.ts";
 
 export type SkillId =
-  | "drillSergeant" | "veterans" | "bladework" | "fletchers" | "gunpowder" | "ballistics" | "warBanner" | "bannerCooldown" | "bannerDefense" | "bannerReach" | "bannerDamage" | "bannerMarch" | "bannerLife" | "bannerRegen"
+  | "drillSergeant" | "veterans" | "bladework" | "fletchers" | "gunpowder" | "ballistics" | "warBanner" | "bannerCooldown" | "bannerDefense" | "bannerReach" | "bannerDamage" | "bannerMarch" | "bannerLife" | "bannerRegen" | "rallyAnywhere"
   | "masonry" | "bastions" | "guilds" | "scholars" | "tactician"
   | "fireproofWood" | "fireTraining" | "nightWatch" | "enchantedInk" | "coffee" | "waterproofing" | "mineCarts" | "oreSense";
 export type TreeId = "command" | "stewardship" | "mine" | "library";
@@ -19,7 +19,7 @@ export type TreeId = "command" | "stewardship" | "mine" | "library";
  * Mine's skills are read as ranks (`library/sim.ts`: `accidentChance`,
  * `fireDrill`; `mine/sim.ts`: `nightShift`, the shaft house's seal,
  * `extraSmiths`). */
-export type SkillEffect = { target: BonusTarget | "smiths" | "fireproof" | "fireTraining" | "nightWatch" | "enchant" | "coffee" | "waterproof" | "carts" | "oreSense" | "bannerCooldown" | "bannerDefense" | "bannerReach" | "bannerDamage" | "bannerMarch" | "bannerLife" | "bannerRegen"; per: number };
+export type SkillEffect = { target: BonusTarget | "smiths" | "fireproof" | "fireTraining" | "nightWatch" | "enchant" | "coffee" | "waterproof" | "carts" | "oreSense" | "bannerCooldown" | "bannerDefense" | "bannerReach" | "bannerDamage" | "bannerMarch" | "bannerLife" | "bannerRegen" | "rallyAnywhere"; per: number };
 export type Skill = { id: SkillId; name: string; icon: string; max: number; base: number; effect: SkillEffect; text: string };
 export type SkillNode = { id: SkillId; requires: SkillId[]; full?: SkillId[] };
 export type SkillTree = { id: TreeId; name: string; description: string; nodes: SkillNode[] };
@@ -39,6 +39,7 @@ export const SKILLS: Record<SkillId, Skill> = {
   bannerMarch: { id: "bannerMarch", name: "Forced march", icon: "⚑", max: 1, base: 8, effect: { target: "bannerMarch", per: 50 }, text: "Units moving toward the banner walk 50% faster, even outside its influence" },
   bannerLife: { id: "bannerLife", name: "Vital standard", icon: "♥", max: 1, base: 8, effect: { target: "bannerLife", per: 25 }, text: "Units have 25% more maximum life within banner influence; entering and leaving preserve their health percentage" },
   bannerRegen: { id: "bannerRegen", name: "Restoring standard", icon: "♥", max: 1, base: 12, effect: { target: "bannerRegen", per: 5 }, text: "Living units within banner influence regenerate 5% of maximum life per second" },
+  rallyAnywhere: { id: "rallyAnywhere", name: "Rally the realm", icon: "⚐", max: 1, base: 5000, effect: { target: "rallyAnywhere", per: 1 }, text: "Units answer the rally flag anywhere on the map, even outside their building's area" },
   masonry: { id: "masonry", name: "Masonry", icon: "▦", max: 3, base: 1, effect: { target: "wallHp", per: 10 }, text: "+10% wall HP a rank" },
   bastions: { id: "bastions", name: "Bastions", icon: "♜", max: 3, base: 2, effect: { target: "keepHp", per: 10 }, text: "+10% keep HP a rank" },
   guilds: { id: "guilds", name: "Builders' guilds", icon: "⚒", max: 3, base: 2, effect: { target: "rebuild", per: 10 }, text: "Masons rebuild 10% faster a rank" },
@@ -70,6 +71,7 @@ export const TREES: SkillTree[] = [
     { id: "bannerMarch", requires: ["bannerReach"] },
     { id: "bannerLife", requires: ["bannerReach"] },
     { id: "bannerRegen", requires: ["bannerLife"] },
+    { id: "rallyAnywhere", requires: ["warBanner"] },
   ] },
   { id: "stewardship", name: "Stewardship", description: "Earn Knowledge in the Library. Stewardship strengthens the city and its smiths.", nodes: [
     { id: "masonry", requires: [] },
@@ -93,6 +95,9 @@ export const TREES: SkillTree[] = [
 ];
 
 export const SKILL_IDS = Object.keys(SKILLS) as SkillId[];
+/** Skills newer than Siege's generated ceiling (`campaign/siege-ceiling.ts`),
+ * which native castles never rank, so the ceiling and its calibration stand. */
+export const LATER_SKILLS = ["rallyAnywhere"] as const satisfies readonly SkillId[];
 
 /** Knowledge the next rank of `id` costs, with `level` ranks owned. */
 export const skillCost = (id: SkillId, level: number) => {

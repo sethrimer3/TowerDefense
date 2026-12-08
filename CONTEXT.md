@@ -231,10 +231,13 @@ A magic boat's water. The four small boats have decorative water that dries behi
 A reusable Skill: planted anywhere on the board mid-defense, it rallies every mobile troop (swordsmen, archers, fire mages, valkyries, the dark wizard) to fight round it. Planting it again moves it; a tap takes it down.
 
 **Rally flag**:
-A free blue flag planted by double-tapping the board mid-defense. Troops march to it as to the war banner, but it lends them nothing; the flag and the war banner replace each other, and a double tap on the flag takes it away (a triple tap with that Gameplay setting on).
+A free ivory flag with a blue band, longer and pointed (so it isn't mistaken for a building's blue rally point flag), planted by double-tapping the board mid-defense. Troops march to it as to the war banner, but it lends them nothing; the flag and the war banner replace each other, and a double tap on the flag takes it away (a triple tap with that Gameplay setting on). Troops answer it only inside their deployment range, unless Rally the realm is researched, and never when their building's rally flag switch (in the building panel, by the flag's sprite) is off.
+
+**Rally the realm**:
+A War banner research (5,000 Knowledge) that lets troops answer the rally flag anywhere on the board, and fight round it there.
 
 **Deployment range**:
-How far a troop building's troops may go from it, a circle round the building: stronger troops deploy further, and the Smithy's Deployment range takes every troop further. Troops never leave it, and answer the war banner or a rally flag only inside it.
+How far a troop building's troops may go from it, a circle round the building: stronger troops deploy further, and the Smithy's Deployment range takes every troop further. Troops hunt and stroll only inside it and answer the war banner or a rally flag only inside it; they may step out of it on their way somewhere inside (round through a gate, say), while answering the banner or flag, or to fight an enemy right by them.
 
 **Rally point**:
 Where a troop building's troops go when they have nothing to fight, set in battle by selecting the building and dragging a flag from it; kept inside its deployment range. Snapped onto a watch tower, the gunner line climbs it.

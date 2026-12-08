@@ -577,11 +577,16 @@ from its seed; `tests/defend-replay.test.ts` pins it.
   (marked enemies slowed, more at rank II, and set burning at III). Up to
   two gunners climb into each watch tower and shoot from the top, but only
   when their building's rally point is snapped onto it.
-- **Deployment and rally points** (`deployment.ts`): troops never go further
-  from their building than its deployment range, 14 cells for brawlers and
-  stone throwers up to 30 for the Hero and the shade (the Smithy's
-  Deployment range adds 5% a rank, up to 150%), and answer the war banner or
-  a rally flag only inside it. In battle, tap a troop building to see its
+- **Deployment and rally points** (`deployment.ts`): troops keep to their
+  building's deployment range, 14 cells for brawlers and stone throwers up to
+  30 for the Hero and the shade (the Smithy's Deployment range adds 5% a
+  rank, up to 150%), and answer the war banner or the rally flag only inside
+  it (Rally the realm, a 5,000 Knowledge War banner research, lets them
+  answer the rally flag anywhere; a troop building's rally flag switch in the
+  building panel, off, has its troops ignore the rally flag). They may step
+  out of it on the way somewhere inside it (round through a gate to their
+  rally point, say), while answering the banner or flag, or to fight an
+  enemy within 2 cells of them. In battle, tap a troop building to see its
   range, then press it again and drag out its rally point, a blue flag at the
   end of a dotted line (shown while it is selected): its troops go there when
   they have nothing to fight. Dropped back on the building, it clears; near a

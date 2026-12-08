@@ -69,6 +69,18 @@ try {
   await page.locator('[data-bp="back"]').click();await page.waitForSelector('.building-panel [data-bp="upgrades"]');
   await page.locator('[data-bp="close"]').click();assert.equal(await page.locator('.building-panel').count(),0);
 
+  // A troop building's rally flag switch, by the board-wide flag's sprite: on by default, off saved as flagOff.
+  await open('barracks');
+  const follow=page.locator('.building-panel [data-bp-follow]');
+  assert.ok(await follow.isChecked());assert.ok(await page.locator('.building-panel .bp-muster').isVisible());
+  await page.locator('.building-panel .bp-follow').click();
+  assert.equal(await follow.isChecked(),false);
+  assert.equal((await stored()).defend.layout.structures.find(s=>s.kind==='barracks').flagOff,true);
+  await page.screenshot({path:`test-results/building-panel-${width}-troops.png`});
+  await page.locator('.building-panel .bp-follow').click();
+  assert.equal((await stored()).defend.layout.structures.find(s=>s.kind==='barracks').flagOff,undefined);
+  await page.locator('[data-bp="close"]').click();
+
   // In battle: kills show, Remove doesn't.
   await page.locator('#defend-start').click();await page.waitForFunction(()=>window.__dp.phase==='sim');
   await page.waitForTimeout(300);await open('archerTower');
@@ -76,6 +88,13 @@ try {
   assert.equal(await page.locator('[data-bp="remove"]').count(),0);
   const killed=await page.evaluate(()=>{const d=window.__dp,b=d.sim.map.buildings.find(b=>b.kind==='archerTower');d.sim.tally(b.id,5,true);d.draw(false);return document.querySelector('[data-bp="kills"]').textContent;});
   assert.ok(Number(killed)>=1);
+  // The board-wide rally flag beside a building's own: different flags.
+  if(!phone){
+   await page.locator('[data-bp="close"]').click();
+   const spot=await page.evaluate(()=>{const d=window.__dp,b=d.sim.map.buildings.find(b=>b.kind==='barracks'),c={x:b.rect.x+b.rect.w/2,y:b.rect.y+b.rect.h/2};d.sim.setRally(b.id,{x:c.x,y:c.y+5});d.sim.plantFlag({x:c.x+4,y:c.y+5});return d.renderer.toClient(c.x+2,c.y+4);});
+   await open('barracks');await page.waitForTimeout(500);
+   await page.screenshot({path:'test-results/building-panel-flags.png',clip:{x:spot.x-120,y:spot.y-90,width:240,height:180}});
+  }
 
   // Settings' Building controls around the building brings the square menu back.
   await page.locator('[data-bp="close"]').click();

@@ -12,7 +12,9 @@ import { defaultLayout, fitLayout, placeCityTile, placeStructure, type Layout, t
 import { generateCity } from "../src/defend/citygen.ts";
 import { DefendSim, type Soldier } from "../src/defend/sim.ts";
 import { center } from "../src/defend/pathing.ts";
-import { DEPLOY_RANGE, deployCircle, deployRangeOf, deployment, rallyAim, TOWER_SNAP } from "../src/defend/deployment.ts";
+import { DEPLOY_RANGE, deployCircle, deployRangeOf, deployment, fence, rallyAim, TOWER_SNAP } from "../src/defend/deployment.ts";
+import { cellAt } from "../src/defend/pathing.ts";
+import { CELLS_W } from "../src/defend/grid.ts";
 
 const zeroLevels = () => Object.fromEntries(UPGRADES.map((u) => [u.id, 0])) as DefendSim["levels"];
 
@@ -135,4 +137,43 @@ test("troops still shoot an enemy in reach past their deployment range; only wal
   sim.enemies.push(foe);
   sim.reindexAfterDisplacement();
   assert.equal(sim.troopTarget(archer, 4)?.id, foe.id, "an enemy beyond the range but within reach is a target");
+});
+
+test("Rally the realm: troops answer the rally flag anywhere, unless their building's switch is off", () => {
+  const map = city([["barracks", 1, -1]]);
+  const sim = new DefendSim(map, zeroLevels(), 1, { ...NO_BONUSES, rallyAnywhere: true });
+  quiet(sim);
+  run(sim, 12);
+  const hall = map.buildings.find((b) => b.kind === "barracks")!, c = center(hall.rect);
+  const troops = sim.soldiers.filter((s) => s.home === hall.id);
+  // A street in the city well past the swordsmen's range.
+  const street = sim.streets.filter((i) => Math.abs((i % CELLS_W) + 0.5 - c.x) > DEPLOY_RANGE.sword! + 3 || Math.abs(Math.floor(i / CELLS_W) + 0.5 - c.y) > DEPLOY_RANGE.sword! + 3)[0];
+  assert.ok(street !== undefined);
+  const far = { x: (street % CELLS_W) + 0.5, y: Math.floor(street / CELLS_W) + 0.5 };
+  sim.plantFlag(far);
+  run(sim, 40);
+  assert.ok(troops.every((s) => away(s, far) < 4), `they rally to it out of range: ${troops.map((s) => away(s, far).toFixed(1))}`);
+  // The building's switch off: the flag is ignored, even inside the range.
+  sim.orders.set(hall.id, { flagOff: true });
+  const near = { x: c.x, y: c.y + 8 };
+  sim.plantFlag(near);
+  run(sim, 20);
+  assert.ok(troops.every((s) => away(s, near) > 3.5 && away(s, c) < DEPLOY_RANGE.sword! + 0.1), "they keep to their own ways");
+});
+
+test("a troop may step out of its range on a route that ends inside it, or at an enemy right by it, but no further otherwise", () => {
+  const sim = new DefendSim(city([["barracks", 1, -1]]), zeroLevels(), 1);
+  quiet(sim);
+  run(sim, 2);
+  const s = sim.soldiers.find((x) => x.kind === "sword")!, d = deployment(sim, s)!;
+  const step = (path: number[]) => {
+    s.x = d.x + d.r + 0.5; s.y = d.y; s.path = path; s.target = -1;
+    const x0 = s.x, y0 = s.y;
+    s.x += 0.3;
+    fence(sim, s, x0, y0);
+    return s.x !== x0;
+  };
+  assert.ok(step([cellAt(d.x, d.y)]), "on its way back inside, the step stands");
+  assert.ok(!step([cellAt(d.x + d.r + 4, d.y)]), "on its way further out, the step is taken back");
+  assert.ok(!step([]), "with nowhere to go, the step is taken back");
 });

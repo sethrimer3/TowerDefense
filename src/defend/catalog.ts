@@ -1397,6 +1397,8 @@ export type Bonuses = {
   /** The Study's paths each topic follows (`knowledge-paths.ts`); absent
    * with none chosen, so such a run plays exactly as before. */
   banner?: { cooldown: number; defense: number; reach: number; damage: number; march: number; life: number; regen: number };
+  /** Rally the realm (Study): troops answer the rally flag anywhere on the board, not only inside their building's area. */
+  rallyAnywhere?: true;
   paths?: BattlePaths;
   /** Each placed building's own path (by structure uid) and each spike
    * row's (by wall spot), from `placedBattlePaths`. */
