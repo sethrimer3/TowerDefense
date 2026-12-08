@@ -226,7 +226,7 @@ function cityShadows(map: CityMap, sim: DefendSim | null, looks?: Readonly<Recor
   const version = sim ? sim.mapVersion : -1, key = (looks ? Object.entries(looks).join(",") : "") + `|${pixelKey()}`;
   if (shadows?.map !== map || shadows.sim !== sim || shadows.version !== version || shadows.looks !== key) {
     const standing = (b: Building) => (!sim || sim.intact(b)) && !aloft({ looks }, b);
-    const footprint = (b: Building) => spriteFootprint(map, b, b.structureUid !== undefined ? looks?.[b.structureUid] : undefined);
+    const footprint = (b: Building) => spriteFootprint(map, b, b.structureUid !== undefined ? looks?.[b.structureUid] : undefined, "full");
     shadows = { map, sim, version, looks: key, mask: shadowMask(heights(map, standing, footprint)) };
   }
   return shadows.mask;
@@ -234,24 +234,36 @@ function cityShadows(map: CityMap, sim: DefendSim | null, looks?: Readonly<Recor
 
 /** The solid pixels of each structure's sprite as it stands undamaged, read
  * once a kind, size and look, and again as the pixel art loads, with a cell
- * of room all round for sprites that overhang their lot. */
+ * of room all round for sprites that overhang their lot. With `cover`
+ * "full", for the shadows, an art pixel is solid only where the sprite
+ * covers all of it: a sprite whose art doesn't sit on the board's art
+ * pixels (the keep's, stretched over its lot) has its outline's outer edge
+ * part way across a pixel, and a pixel counted solid there would leave the
+ * rest of it lit between the outline and the shadow. The shadow cast over
+ * the outline's outer edge is lost in its black. */
 const footprints = new Map<string, Omit<Footprint, "x0" | "y0"> | null>();
-export function spriteFootprint(map: CityMap, b: Building, look: string | undefined): Footprint | null {
+export function spriteFootprint(map: CityMap, b: Building, look: string | undefined, cover: "half" | "full" = "half"): Footprint | null {
   if (typeof document === "undefined") return null;
-  const r = b.rect, key = `${b.kind}:${r.w}x${r.h}:${look ?? ""}:${pixelKey()}`;
+  const r = b.rect, key = `${b.kind}:${r.w}x${r.h}:${look ?? ""}:${pixelKey()}:${cover}`;
   let f = footprints.get(key);
   if (f === undefined) {
-    const w = (r.w + 2) * ART, h = (r.h + 2) * ART;
+    // "full" reads the sprite at `FINE` canvas pixels an art pixel.
+    const n = cover === "full" ? FINE : 1, w = (r.w + 2) * ART, h = (r.h + 2) * ART, W = w * n;
     const cv = document.createElement("canvas");
-    cv.width = w;
-    cv.height = h;
+    cv.width = W;
+    cv.height = h * n;
     const c = cv.getContext("2d", { willReadFrequently: true })!;
     c.imageSmoothingEnabled = false;
-    c.translate((1 - r.x) * ART, (1 - r.y) * ART);
+    c.translate((1 - r.x) * ART * n, (1 - r.y) * ART * n);
     // Flat: the shadows fall from the lot, wherever Angle view draws the sprite.
-    paintStanding(c, ART, map, b, "moss", look === undefined || b.structureUid === undefined ? undefined : { [b.structureUid]: look }, true);
-    const data = c.getImageData(0, 0, w, h).data, mask = new Uint8Array(w * h);
-    for (let k = 0; k < w * h; k++) mask[k] = data[k * 4 + 3] >= 128 ? 1 : 0;
+    paintStanding(c, ART * n, map, b, "moss", look === undefined || b.structureUid === undefined ? undefined : { [b.structureUid]: look }, true);
+    const data = c.getImageData(0, 0, W, h * n).data, mask = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        let solid = 1;
+        for (let j = 0; j < n && solid; j++) for (let i = 0; i < n; i++) if (data[((y * n + j) * W + x * n + i) * 4 + 3] < 128) { solid = 0; break; }
+        mask[y * w + x] = solid;
+      }
     // An open yard casts nothing: only its hall stands.
     const yard = b.structureUid === undefined || b.kind === "keep" ? 0 : structureYard(b.kind, r.w, r.h, look ?? "");
     if (yard) mask.fill(0, 0, (ART + yard) * w);
@@ -261,6 +273,8 @@ export function spriteFootprint(map: CityMap, b: Building, look: string | undefi
   }
   return f && { ...f, x0: (r.x - 1) * ART, y0: (r.y - 1) * ART };
 }
+/** Canvas pixels an art pixel when reading a sprite's full cover. */
+const FINE = 4;
 
 /** Ground: the mossy flagstones, one tile per board tile, with the spawn
  * lane darkened as hostile ground. */
