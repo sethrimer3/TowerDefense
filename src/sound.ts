@@ -480,6 +480,7 @@ function playReviewedSample(ac: AudioContext, cue: Cue, loudness: number): boole
   const sample = REVIEW_SAMPLES.get(cue);
   if (!sample) return false;
   const approved = approvals();
+  if (!approved.length) return false;
   const buffers = sample.paths.flatMap((path) => {
     const buffer = approved.includes(path) ? reviewedShot(ac, path) : null;
     return buffer ? [buffer] : [];
