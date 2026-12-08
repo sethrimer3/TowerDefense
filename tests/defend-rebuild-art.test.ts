@@ -13,7 +13,7 @@ function world() {
   const sim: any = {
     time: 0, enemies: [], soldiers: [], civilians: [mason], hp: [0], maxHp: [100], built: new Int32Array([0]),
     map: { buildings: [tower], owner }, towerCooldowns: new Map(),
-    intact: () => sim.built[0] === tower.cells.length,
+    intact: () => sim.built[0] === tower.cells.length, ownsBuilding: () => true,
   };
   return { sim, tower, mason };
 }
