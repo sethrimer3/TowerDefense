@@ -97,11 +97,15 @@ export type Cue =
   | "arrowFlight" | "ballistaHit" | "earthHit" | "gravelHit" | "forestHit" | "stoneHit" | "iceHit" | "crystalHit"
   | "woodenShieldHit" | "metalShieldHit" | "armorHit" | "swordHit" | "spearHit"
   | "gateOpen" | "gateClose" | "plasmaCharge" | "plasmaDischarge" | "siegeHorn"
-  | "pickaxe" | "anvil" | "pageTurn" | "bookSlide" | "bucketSplash";
+  | "pickaxe" | "anvil" | "pageTurn" | "bookSlide" | "bucketSplash" | "oreCartDump"
+  | "sandHit" | "sandGrit" | "sandScuff" | "iceSkid" | "heavyFootfall"
+  | "burrowRumble" | "burrowEmergence" | "masonryCrack" | "gateTimberSplit";
 
 const rand = stream("effects");
 let enabled: () => boolean = () => true;
-let approvals: () => readonly string[] = () => [];
+const NO_APPROVALS: readonly string[] = [];
+let approvals: () => readonly string[] = () => NO_APPROVALS;
+let preloadedReview: readonly string[] = NO_APPROVALS;
 /** Whether the player has pressed anything yet: until then browsers keep a
  * page silent, and an audio context made sooner only starts suspended. */
 let pressed = false;
@@ -163,6 +167,11 @@ function audio(): AudioContext | null {
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = rand() * 2 - 1;
     preloadOneShots(ctx);
+  }
+  const approved = approvals();
+  if (approved !== preloadedReview) {
+    preloadedReview = approved;
+    for (const path of approved) if (REVIEW_ONE_SHOTS.has(path)) reviewedShot(ctx, path);
   }
   if (ctx.state === "suspended") void ctx.resume();
   return ctx;
@@ -437,7 +446,9 @@ const GAP: Partial<Record<Cue, number>> = {
   arrowHit: 60, punch: 70, fireballHit: 120, bigBlast: 260, meteorHit: 300, bodyFall: 150,
   houseFall: 140, stoneFall: 170, keepFall: 0, splash: 600, sinking: 250,
   arrowFlight: 140, ballistaHit: 130, gateOpen: 400, gateClose: 400, plasmaCharge: 600, plasmaDischarge: 450,
-  pickaxe: 520, anvil: 550, pageTurn: 1400, bookSlide: 750, bucketSplash: 650,
+  pickaxe: 520, anvil: 550, pageTurn: 1400, bookSlide: 750, bucketSplash: 650, oreCartDump: 650,
+  sandHit: 110, sandGrit: 210, sandScuff: 290, iceSkid: 360, heavyFootfall: 245,
+  burrowRumble: 800, burrowEmergence: 500, masonryCrack: 420, gateTimberSplit: 420,
 };
 
 /** The cues that play a recording: which, how loud (the files are all
@@ -504,61 +515,46 @@ const reviewCue: Partial<Record<Cue, readonly [number, number, ...string[]]>> = 
   pageTurn: [0.23, 0.75, "city/book-page-turn"],
   bookSlide: [0.25, 0.7, "city/book-slide"],
   bucketSplash: [0.35, 0.95, "city/bucket-splash"],
+  oreCartDump: [0.38, 1.35, "city/ore-cart-dump"],
+  sandHit: [0.33, 0.9, "impacts/sand-impact-01", "impacts/sand-impact-02"],
+  sandGrit: [0.19, 0.85, "impacts/sand-impact-03"],
+  sandScuff: [0.22, 0.75, "biomes/sand-scuff"],
+  iceSkid: [0.31, 0.95, "biomes/ice-skid"],
+  heavyFootfall: [0.35, 0.85, "battle/heavy-stone-footfall"],
+  burrowRumble: [0.49, 1.8, "battle/burrow-rumble"],
+  burrowEmergence: [0.49, 1.35, "battle/burrow-emergence"],
+  masonryCrack: [0.43, 1.05, "impacts/masonry-crack"],
+  gateTimberSplit: [0.44, 1.05, "gates/gate-timber-split"],
 };
 
 const REVIEW_SAMPLES = new Map(Object.entries(reviewCue).map(([cue, [gain, seconds, ...prefixes]]) =>
   [cue, { paths: reviewTakes(...prefixes), gain, seconds }] as const));
+const REVIEW_ONE_SHOTS = new Set([...REVIEW_SAMPLES.values()].flatMap(({ paths }) => paths));
 
-/** Skip the lead-in on takes whose first clear transient is delayed. */
-const REVIEW_START: Readonly<Record<string, number>> = {
-  "review/battle/war-horn-01": 0.32,
-  "review/biomes/ice-crack-01": 0.22,
-  "review/biomes/ice-crack-02": 0.52,
-  "review/biomes/leaf-rustle-01": 0.17,
-  "review/biomes/leaf-rustle-03": 0.17,
-  "review/city/book-page-turn-01": 0.22,
-  "review/city/book-page-turn-02": 1.92,
-  "review/city/book-slide-01": 4.17,
-  "review/city/bucket-splash-02": 0.37,
-  "review/city/flag-flap-01": 1.22,
-  "review/city/flag-flap-02": 0.52,
-  "review/city/repair-hammer-01": 0.22,
-  "review/gates/gate-close-01": 0.92,
-  "review/gates/gate-close-02": 0.37,
-  "review/impacts/armor-hit-02": 0.17,
-  "review/impacts/earth-hit-01": 0.22,
-  "review/impacts/gravel-hit-01": 0.42,
-  "review/impacts/gravel-hit-02": 0.27,
-  "review/impacts/sword-hit-01": 0.92,
-  "review/impacts/wooden-shield-hit-02": 0.37,
-  "review/magic/fireball-launch-02": 0.52,
-  "review/magic/frost-impact-01": 0.72,
-  "review/magic/frost-impact-02": 0.82,
-  "review/projectiles/arrow-flight-02": 0.92,
-  "review/projectiles/arrow-release-and-hit": 0.22,
-  "review/projectiles/ballista-launch-03": 0.27,
-  "review/projectiles/bow-release-01": 0.27,
-  "review/projectiles/cannon-launch-02": 0.17,
-};
+/** Movement detail only needs tracking when its recording can be used. */
+export function hasApprovedReviewCue(cue: Cue): boolean {
+  const approved = approvals();
+  return approved.length > 0 && (REVIEW_SAMPLES.get(cue)?.paths.some((path) => approved.includes(path)) ?? false);
+}
 
 const FALLBACK: Partial<Record<Cue, Cue>> = {
   ballista: "thunk", siegeHorn: "horn", plasmaDischarge: "zap",
   ballistaHit: "arrowHit", swordHit: "punch", spearHit: "punch",
   woodenShieldHit: "arrowHit", metalShieldHit: "arrowHit", armorHit: "arrowHit",
-  forestHit: "earthHit",
+  forestHit: "earthHit", sandHit: "gravelHit",
 };
 
 function playReviewedSample(ac: AudioContext, cue: Cue, loudness: number): boolean {
   const sample = REVIEW_SAMPLES.get(cue);
   if (!sample) return false;
   const takes = approvedReviewPaths(sample.paths).flatMap((path) => {
-    const buffer = reviewedShot(ac, path), offset = REVIEW_START[path] ?? 0;
-    return buffer && buffer.duration > offset ? [{ path, buffer, offset }] : [];
+    const buffer = reviewedShot(ac, path);
+    return buffer ? [{ path, buffer }] : [];
   });
   if (!takes.length) return false;
   const take = takes[Math.floor(rand() * takes.length)];
   const seconds = take.path === "review/projectiles/arrow-release-and-hit" ? 0.26 : sample.seconds;
-  return startSample(ac, take.buffer, sample.gain * loudness, 0.15, () => reviewPlaybackRate(rand()), take.offset, seconds);
+  return startSample(ac, take.buffer, sample.gain * loudness, 0.15, () => reviewPlaybackRate(rand()), seconds);
 }
 
 /** Plays one of `file`'s variants now, unless it hasn't loaded yet. */
@@ -568,7 +564,7 @@ function playSample(ac: AudioContext, s: NonNullable<(typeof SAMPLED)[Cue]>, lou
   return startSample(ac, bufs[Math.floor(rand() * bufs.length)], s.gain * loudness, s.wet, () => vary(s.cents));
 }
 
-function startSample(ac: AudioContext, buffer: AudioBuffer, gain: number, wet: number, rate: () => number, offset = 0, maxSeconds = Infinity): boolean {
+function startSample(ac: AudioContext, buffer: AudioBuffer, gain: number, wet: number, rate: () => number, maxSeconds = Infinity): boolean {
   if (voices >= MAX_VOICES) return true;
   const src = ac.createBufferSource();
   src.buffer = buffer;
@@ -582,16 +578,12 @@ function startSample(ac: AudioContext, buffer: AudioBuffer, gain: number, wet: n
     g.disconnect();
   };
   const start = ac.currentTime + 0.01;
-  if (offset > 0) {
-    g.gain.setValueAtTime(0, start);
-    g.gain.linearRampToValueAtTime(gain, start + 0.008);
-  }
-  if (buffer.duration - offset > maxSeconds) {
+  if (buffer.duration > maxSeconds) {
     const end = start + maxSeconds / src.playbackRate.value;
     g.gain.setValueAtTime(gain, end - 0.045);
     g.gain.linearRampToValueAtTime(0, end);
-    src.start(start, offset, maxSeconds);
-  } else src.start(start, offset);
+    src.start(start, 0, maxSeconds);
+  } else src.start(start);
   return true;
 }
 

@@ -442,6 +442,7 @@ export class MineSim {
   /** Work audible on the Mine page, excluded from saves. */
   pickStrokes = 0;
   anvilStrokes = 0;
+  oreCartDumps = 0;
   /** Paid out but not yet collected by the page (`collect`). */
   private owed = noMetals();
   private reserved = new Int32Array(CELLS);
@@ -2093,6 +2094,7 @@ export class MineSim {
         c.y = rows[c.x];
       }
       else {
+        if (metalSum(c) > 0) this.oreCartDumps++;
         this.loadBucket(c.y, c);
         c.copper = c.silver = c.gold = 0;
         c.state = "out";

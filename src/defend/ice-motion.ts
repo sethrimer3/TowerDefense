@@ -1,5 +1,6 @@
 /** Deterministic traction and blast impulses. No random draws; collision
  * checks along the slide keep fast impulses out of walls and off the board. */
+import { reportBattleSound } from "./battle-sound-events.ts";
 import { dist } from "../exact.ts";
 import { ENEMIES } from "./catalog.ts";
 import { iceAt } from "./boats.ts";
@@ -7,7 +8,7 @@ import { blocked, type Point } from "./pathing.ts";
 import { groundBody } from "./enemy-crowd.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
 
-type Motion = { x: number; y: number; moved: boolean; own: boolean };
+type Motion = { x: number; y: number; moved: boolean; own: boolean; slipping?: boolean; skidHeard?: boolean };
 export class IceMotion {
   private velocity = new Map<Point, Motion>();
 
@@ -24,6 +25,7 @@ export class IceMotion {
       return [dx, dy];
     }
     v.moved = true; v.own = own;
+    v.slipping = ice && Math.abs(v.x - dx / dt) + Math.abs(v.y - dy / dt) > .7;
     this.velocity.set(u, v);
     return [v.x * dt, v.y * dt];
   }
@@ -57,7 +59,9 @@ export class IceMotion {
 
   slide(sim: DefendSim, u: Point, dx: number, dy: number, own: boolean, radius = .18) {
     const solid = own ? sim.ownSolid : sim.foeSolid;
-    const n = this.velocity.has(u) ? Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / .2)) : 1;
+    const motion = this.velocity.get(u);
+    const x = u.x, y = u.y;
+    const n = motion ? Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / .2)) : 1;
     for (let i = 0; i < n; i++) {
       if (!own && sim.crowd.has(u as Enemy) && groundBody(u as Enemy)) {
         const sx = dx / n, sy = dy / n, openX = !blocked(solid, u.x + sx, u.y, radius);
@@ -79,6 +83,12 @@ export class IceMotion {
         if (!own && sim.crowd.has(u as Enemy)) sim.crowd.move(u as Enemy, 0, dy / n);
         else u.y += dy / n;
       }
+    }
+    if (motion) {
+      const skidding = (!motion.moved || motion.slipping) && iceAt(sim, x, y) &&
+        Math.abs(u.x - x) + Math.abs(u.y - y) >= .025;
+      if (skidding && !motion.skidHeard) reportBattleSound(sim, "iceSkid");
+      motion.skidHeard = !!skidding;
     }
   }
 }

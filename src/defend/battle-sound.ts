@@ -1,7 +1,13 @@
 import { battleSoundEvents, resolvedArrows } from "./battle-sound-events.ts";
-import { play, type Cue } from "../sound.ts";
+import { hasApprovedReviewCue, play, soundOn, type Cue } from "../sound.ts";
+import { areaForWave } from "./areas.ts";
+import { ENEMIES } from "./catalog.ts";
+import { CellType } from "./citygen.ts";
+import { wetAt } from "./boats.ts";
+import { FORTRESS_GAIT } from "./fortress-motion-art.ts";
+import { cellAt } from "./pathing.ts";
 import type { Fireball } from "./mages.ts";
-import type { Arrow, Civilian, DefendSim, Soldier } from "./sim.ts";
+import type { Arrow, Civilian, DefendSim, Enemy, Soldier } from "./sim.ts";
 
 /** Troops whose blows land up close, heard as a punch each stroke. */
 const MELEE = new Set<Soldier["kind"]>(["sword", "brawler", "assassin", "spearman", "hoplite", "lancer", "hero", "undead", "reinforcement"]);
@@ -9,6 +15,8 @@ const MELEE = new Set<Soldier["kind"]>(["sword", "brawler", "assassin", "spearma
 const BIG_BLAST = 1.8;
 const SPEAR = new Set<Soldier["kind"]>(["spearman", "hoplite", "lancer"]);
 const BLADE = new Set<Soldier["kind"]>(["sword", "assassin", "hero"]);
+
+const STONE_WALKERS = new Set<Enemy["kind"]>(["iceGolem", "slagGolem", "crystalSentinel"]);
 
 /** The battle as heard from the walls: each frame, what was loosed, cast,
  * burst or brought down since the last one becomes a cue, louder the more
@@ -21,6 +29,7 @@ export class BattleSound {
   private sim: DefendSim | null = null;
   private mapVersion = 0;
   private openGates = new Set<number>();
+  private strides = new WeakMap<Soldier | Enemy, { x: number; y: number; time: number; distance: number; walk?: number }>();
 
   constructor(private readonly siege = false) {}
   /** Last frame's arrows, fireballs, troops and people. */
@@ -40,6 +49,7 @@ export class BattleSound {
       this.heard = new WeakSet();
       this.mapVersion = sim.mapVersion;
       this.openGates = new Set(sim.gateOpen.keys());
+      this.strides = new WeakMap();
       this.arrows = this.fireballs = this.soldiers = this.civilians = [];
       this.standing = Uint8Array.from(sim.map.buildings, (b) => (sim.hp[b.id] > 0 ? 1 : 0));
     }
@@ -64,6 +74,7 @@ export class BattleSound {
     const events = battleSoundEvents(sim);
     for (const [event, n] of events) cue(event, n, event === "plasmaCharge" || event === "plasmaDischarge" ? 0.85 : 0.55);
     events.clear();
+    this.footsteps(sim, cue);
     let opened = 0, closed = 0;
     for (const id of sim.gateOpen.keys()) if (!this.openGates.has(id)) {
       this.openGates.add(id);
@@ -117,6 +128,45 @@ export class BattleSound {
     const changes = sim.mapVersion - this.mapVersion - dust - sunk;
     this.mapVersion = sim.mapVersion;
     if (changes > 0) cue("hammer", changes, 0.45);
+  }
+
+  /** Count distance-driven footfalls once per frame, without sampling every unit when disabled. */
+  private footsteps(sim: DefendSim, cue: (c: Cue, n: number, loud: number) => void) {
+    if (!soundOn()) return;
+    const desert = areaForWave(sim.wave).id === "desert" && hasApprovedReviewCue("sandScuff");
+    const heavy = hasApprovedReviewCue("heavyFootfall");
+    if (!desert && !heavy) return;
+    let scuffs = 0, stomps = 0;
+    const sandy = (u: Soldier | Enemy) => desert && sim.map.type[cellAt(u.x, u.y)] === CellType.OUT && !wetAt(sim, u.x, u.y);
+    const step = (u: Soldier | Enemy, stride: number, walk?: number) => {
+      let before = this.strides.get(u);
+      if (!before) {
+        before = { x: u.x, y: u.y, time: sim.time, distance: 0, walk };
+        this.strides.set(u, before);
+        return false;
+      }
+      const distance = walk === undefined || before.walk === undefined
+        ? Math.hypot(u.x - before.x, u.y - before.y) : walk - before.walk;
+      const continuous = sim.time >= before.time && sim.time - before.time < .3 && distance >= 0 && distance < 2;
+      before.x = u.x; before.y = u.y; before.time = sim.time; before.walk = walk;
+      before.distance = continuous ? before.distance + distance : 0;
+      if (before.distance < stride) return false;
+      before.distance %= stride;
+      return true;
+    };
+    for (const e of sim.enemies) {
+      if (e.hp <= 0 || e.raidProxy || e.burrow || e.fortressPart || ENEMIES[e.kind].flying || ENEMIES[e.kind].boat) continue;
+      if (heavy && e.walker?.phase === "raised") {
+        if (step(e, FORTRESS_GAIT.stride * (ENEMIES[e.kind].fortress?.partScale ?? 1) / 2, e.walker.walk)) stomps++;
+      } else if (heavy && STONE_WALKERS.has(e.kind)) {
+        if (step(e, .55)) stomps++;
+      } else if (!e.walker && sandy(e) && step(e, .48)) scuffs++;
+    }
+    if (desert) for (const s of sim.soldiers) {
+      if (s.hp > 0 && s.kind !== "valkyrie" && sandy(s) && step(s, .48)) scuffs++;
+    }
+    cue("sandScuff", scuffs, 0.33);
+    cue("heavyFootfall", stomps, 0.65);
   }
 
   /** The buildings that fell since last frame, heard by what they were

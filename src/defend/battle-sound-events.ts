@@ -28,8 +28,11 @@ export function reportGroundHit(sim: DefendSim, x: number, y: number) {
   if (iceAt(sim, x, y)) cue = "iceHit";
   else if (wetAt(sim, x, y) || sim.map.type[cell] === CellType.WATER) cue = "splash";
   else if (sim.solid[cell]) cue = "stoneHit";
-  else if (area === "desert") cue = "gravelHit";
-  else if (area === "drowned" || area === "crystal") cue = "crystalHit";
+  else if (area === "desert") {
+    reportBattleSound(sim, "sandHit");
+    reportBattleSound(sim, "sandGrit");
+    return;
+  } else if (area === "drowned" || area === "crystal") cue = "crystalHit";
   else if (area === "moss" || area === "fungal" || area === "magic") cue = "forestHit";
   else cue = "earthHit";
   reportBattleSound(sim, cue);

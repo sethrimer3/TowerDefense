@@ -134,6 +134,7 @@ export class MinePage {
   advance(now: number, keepWith = 0) {
     this.pickHeard = this.sim.pickStrokes;
     this.anvilHeard = this.sim.anvilStrokes;
+    this.cartsHeard = this.sim.oreCartDumps;
     if (this.host.active?.() === false) { this.last = now; this.owed = 0; return; }
     const gap = Math.max(0, now - this.last);
     this.last = now;
@@ -665,6 +666,7 @@ export class MinePage {
 
   private pickHeard = 0;
   private anvilHeard = 0;
+  private cartsHeard = 0;
 
   /** Draws the mine (when the tab shows). */
   frame(time: number) {
@@ -673,6 +675,7 @@ export class MinePage {
     if (!this.sim.catchingUp) {
       if (this.sim.pickStrokes > this.pickHeard) play("pickaxe", 0.48);
       if (this.sim.anvilStrokes > this.anvilHeard) play("anvil", 0.45);
+      if (this.sim.oreCartDumps > this.cartsHeard) play("oreCartDump", 0.6);
     }
     this.renderer.draw(this.sim, time, this.host.effects());
     this.refresh();

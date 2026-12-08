@@ -1,3 +1,4 @@
+import { reportBattleSound } from "./battle-sound-events.ts";
 import { wormCityReturn } from "./worm-city-return.ts";
 /** Kinematic Blight Worms follow arc length, never a flow field or a leader's
  * straight-line shortcut. Only worm kinds allocate this state or draw this randomness. */
@@ -255,6 +256,7 @@ function dive(sim: DefendSim, e: Enemy, continuing?: TrailPoint) {
       h.reached = touching(sim, e, target.id, true, EPS, e.kind);
     } else { delete h.target; h.reached = true; }
     h.pass++;
+    reportBattleSound(sim, "burrowRumble");
   }
   h.under = true; h.outsideT = 0;
   setPhase(e, true); record(e);
@@ -277,6 +279,7 @@ function surface(sim: DefendSim, e: Enemy) {
   h.surfaceT = tuning.surfaceMin + sim.rand() * tuning.surfaceRange;
   h.turnT = W.turnMin + sim.rand() * W.turnRange;
   setPhase(e, false); record(e);
+  reportBattleSound(sim, "burrowEmergence");
 }
 
 /** Deterministic nearest dry open center for underground offspring.
