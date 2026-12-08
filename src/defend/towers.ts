@@ -1,3 +1,4 @@
+import { reportBattleSound, reportGroundHit, resolvedArrows } from "./battle-sound-events.ts";
 import { ordersOf } from "./building-orders.ts";
 import { rangeScale } from "./building-orders.ts";
 import { enemyFlying } from "./catalog.ts";
@@ -259,25 +260,36 @@ export function stepArrows(sim: DefendSim, dt: number) {
     const d = dist(dx, dy);
     const step = ARROW_SPEED * (a.shot ? SHOT_SPEED[a.shot] : 1) * dt;
     const to=d>step?{x:a.x+dx/d*step,y:a.y+dy/d*step}:{x:a.tx,y:a.ty};
-    if(captureShot(sim,{kind:"arrow",shot:a},from,to)){a.life=0;continue;}
+    if(captureShot(sim,{kind:"arrow",shot:a},from,to)){resolvedArrows.add(a);a.life=0;continue;}
     if (d > step) {
       a.x += (dx / d) * step;
       a.y += (dy / d) * step;
       continue;
     }
+    resolvedArrows.add(a);
     // An explosive ball bursts where it lands, even if its mark fell.
     if (a.blast) burstBall(sim, a);
     else if (alive) {
       // A Revolutionary's hit may be critical.
       const hit = a.chain ? railHit(sim, a, t) : a.damage;
       const landed = sim.hurtEnemy(t, hit, true, "ranged", a.origin ?? { x: a.x, y: a.y }, true);
+      const cue = t.raidBuilding ? "stoneHit"
+        : !landed || t.kind === "mirrorKnight" ? "metalShieldHit"
+        : t.kind === "shieldBearer" || t.kind === "shieldLesser" ? "woodenShieldHit"
+        : t.kind === "aegis" || t.kind === "shieldGreater" ? "metalShieldHit"
+        : t.fortressPart || t.kind === "darkKnight" || t.kind === "siegeBeetle" ? "armorHit"
+        : t.kind === "iceGolem" || t.kind === "iceCube" ? "iceHit" : "arrowHit";
+      reportBattleSound(sim, cue);
       if (a.chain) railOn(sim, a, { x: t.x, y: t.y }, hit);
       if (landed && a.burn) ignite(t, a.burn, a.burnFor!, sim.tallyOrigin(a.origin));
       // A sniper's bullet pins what it hits, or glances on.
       if (a.pin || a.glance) bulletHit(sim, a, t, landed);
       // A Stopping power bullet knocks it back.
       if (a.knock && landed) knockBack(sim, a, t);
-    } else if (a.chain) railOn(sim, a, { x: a.x, y: a.y }, a.damage);
+    } else {
+      reportGroundHit(sim, a.tx, a.ty);
+      if (a.chain) railOn(sim, a, { x: a.x, y: a.y }, a.damage);
+    }
     a.life = 0;
   }
   sim.arrows = sim.arrows.filter((a) => a.life > 0);

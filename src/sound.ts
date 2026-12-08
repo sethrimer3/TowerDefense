@@ -1,6 +1,6 @@
 import { stream } from "./random.ts";
 import { oneShot, preloadOneShots, reviewedShot, type OneShot } from "./sound-files.ts";
-import { REVIEW_PATHS, reviewPlaybackRate } from "./sound-review.ts";
+import { reviewTakes, reviewPlaybackRate } from "./sound-review.ts";
 
 /** The keep's sounds, made with Web Audio. Most cues are built here from a
  * few voices (a bell is a handful of inharmonic sine partials; a horn is a
@@ -93,7 +93,11 @@ export type Cue =
   /** A magic boat's water splashing down. */
   | "splash"
   /** A building sinking under a boat's water. */
-  | "sinking";
+  | "sinking"
+  | "arrowFlight" | "ballistaHit" | "earthHit" | "gravelHit" | "forestHit" | "stoneHit" | "iceHit" | "crystalHit"
+  | "woodenShieldHit" | "metalShieldHit" | "armorHit" | "swordHit" | "spearHit"
+  | "gateOpen" | "gateClose" | "plasmaCharge" | "plasmaDischarge" | "siegeHorn"
+  | "pickaxe" | "anvil" | "pageTurn" | "bookSlide" | "bucketSplash";
 
 const rand = stream("effects");
 let enabled: () => boolean = () => true;
@@ -121,6 +125,11 @@ export function soundApprovalsFrom(read: () => readonly string[]) {
 
 /** Whether sound is on now. */
 export const soundOn = () => enabled();
+
+export function approvedReviewPaths(paths: readonly string[]): string[] {
+  const approved = approvals();
+  return paths.filter((path) => approved.includes(path));
+}
 
 /** The audio graph for other voices (the ambience), once the player has
  * pressed something and sound is on; null until then. */
@@ -427,6 +436,8 @@ const GAP: Partial<Record<Cue, number>> = {
   crumble: 220, hammer: 380, hiss: 300, firework: 200,
   arrowHit: 60, punch: 70, fireballHit: 120, bigBlast: 260, meteorHit: 300, bodyFall: 150,
   houseFall: 140, stoneFall: 170, keepFall: 0, splash: 600, sinking: 250,
+  arrowFlight: 140, ballistaHit: 130, gateOpen: 400, gateClose: 400, plasmaCharge: 600, plasmaDischarge: 450,
+  pickaxe: 520, anvil: 550, pageTurn: 1400, bookSlide: 750, bucketSplash: 650,
 };
 
 /** The cues that play a recording: which, how loud (the files are all
@@ -453,53 +464,114 @@ const SAMPLED: Partial<Record<Cue, { file: OneShot; gain: number; wet: number; c
 let voices = 0;
 const MAX_VOICES = 24;
 
-const reviewCue = {
-  arrow: ["projectiles/bow-release", 0.38],
-  cannon: ["projectiles/cannon-launch", 0.5],
-  ballista: ["projectiles/ballista-launch", 0.4],
-  fireball: ["magic/fireball-launch", 0.38],
-  nova: ["magic/frost-impact", 0.42],
-  zap: ["magic/plasma-discharge", 0.38],
-  meteor: ["magic/meteor-approach", 0.45],
-  spellReady: ["magic/spell-ready", 0.35],
-  horn: ["battle/war-horn", 0.45],
-  swish: ["impacts/spear-thrust", 0.35],
-  hammer: ["city/repair-hammer", 0.35],
-  hiss: ["city/steam-hiss", 0.28],
-  banner: ["city/flag-flap", 0.35],
-  coin: ["city/coin-spend", 0.38],
-} satisfies Partial<Record<Cue, readonly [string, number]>>;
+// Gain, maximum excerpt length in source seconds, then the candidate prefixes.
+const reviewCue: Partial<Record<Cue, readonly [number, number, ...string[]]>> = {
+  arrow: [0.38, 0.65, "projectiles/bow-release", "projectiles/arrow-release-and-hit"],
+  arrowFlight: [0.22, 0.8, "projectiles/arrow-flight"],
+  cannon: [0.5, 1.15, "projectiles/cannon-launch"],
+  ballista: [0.4, 1.2, "projectiles/ballista-launch"],
+  ballistaHit: [0.4, 0.75, "impacts/ballista-hit"],
+  fireball: [0.38, 1.0, "magic/fireball-launch"],
+  frost: [0.24, 0.8, "magic/frost-impact"],
+  nova: [0.42, 1.7, "magic/frost-impact"],
+  zap: [0.32, 0.8, "magic/plasma-discharge"],
+  plasmaCharge: [0.38, 2.6, "magic/plasma-charge"],
+  plasmaDischarge: [0.48, 1.25, "magic/plasma-discharge"],
+  meteor: [0.45, 2.0, "magic/meteor-approach"],
+  spellReady: [0.35, 0.8, "magic/spell-ready"],
+  horn: [0.45, 2.8, "battle/war-horn"],
+  siegeHorn: [0.45, 3.0, "battle/siege-horn"],
+  swish: [0.35, 0.65, "impacts/spear-thrust"],
+  spearHit: [0.32, 0.65, "impacts/spear-thrust"],
+  swordHit: [0.36, 0.75, "impacts/sword-hit"],
+  armorHit: [0.34, 0.65, "impacts/armor-hit"],
+  woodenShieldHit: [0.37, 0.65, "impacts/wooden-shield-hit"],
+  metalShieldHit: [0.34, 0.65, "impacts/metal-shield-hit"],
+  earthHit: [0.28, 0.65, "impacts/earth-hit"],
+  forestHit: [0.26, 0.65, "biomes/leaf-rustle"],
+  gravelHit: [0.26, 0.65, "impacts/gravel-hit"],
+  stoneHit: [0.3, 0.75, "impacts/stone-hit"],
+  iceHit: [0.3, 0.9, "biomes/ice-crack"],
+  crystalHit: [0.32, 0.95, "biomes/crystal-rock-hit", "biomes/crystal-ring"],
+  gateOpen: [0.33, 1.15, "gates/gate-open"],
+  gateClose: [0.38, 1.0, "gates/gate-close"],
+  hammer: [0.35, 0.75, "city/repair-hammer"],
+  hiss: [0.28, 1.0, "city/steam-hiss"],
+  banner: [0.35, 0.65, "city/flag-flap"],
+  coin: [0.38, 0.65, "city/coin-spend"],
+  pickaxe: [0.32, 0.65, "city/pickaxe-hit"],
+  anvil: [0.34, 0.65, "city/anvil-hit"],
+  pageTurn: [0.23, 0.75, "city/book-page-turn"],
+  bookSlide: [0.25, 0.7, "city/book-slide"],
+  bucketSplash: [0.35, 0.95, "city/bucket-splash"],
+};
 
-const REVIEW_SAMPLES = new Map(Object.entries(reviewCue).map(([cue, [prefix, gain]]) => {
-  const base = `review/${prefix}`;
-  const paths = REVIEW_PATHS.filter((path) => path === base || path.startsWith(`${base}-`));
-  return [cue, { paths, gain }] as const;
-}));
+const REVIEW_SAMPLES = new Map(Object.entries(reviewCue).map(([cue, [gain, seconds, ...prefixes]]) =>
+  [cue, { paths: reviewTakes(...prefixes), gain, seconds }] as const));
+
+/** Skip the lead-in on takes whose first clear transient is delayed. */
+const REVIEW_START: Readonly<Record<string, number>> = {
+  "review/battle/war-horn-01": 0.32,
+  "review/biomes/ice-crack-01": 0.22,
+  "review/biomes/ice-crack-02": 0.52,
+  "review/biomes/leaf-rustle-01": 0.17,
+  "review/biomes/leaf-rustle-03": 0.17,
+  "review/city/book-page-turn-01": 0.22,
+  "review/city/book-page-turn-02": 1.92,
+  "review/city/book-slide-01": 4.17,
+  "review/city/bucket-splash-02": 0.37,
+  "review/city/flag-flap-01": 1.22,
+  "review/city/flag-flap-02": 0.52,
+  "review/city/repair-hammer-01": 0.22,
+  "review/gates/gate-close-01": 0.92,
+  "review/gates/gate-close-02": 0.37,
+  "review/impacts/armor-hit-02": 0.17,
+  "review/impacts/earth-hit-01": 0.22,
+  "review/impacts/gravel-hit-01": 0.42,
+  "review/impacts/gravel-hit-02": 0.27,
+  "review/impacts/sword-hit-01": 0.92,
+  "review/impacts/wooden-shield-hit-02": 0.37,
+  "review/magic/fireball-launch-02": 0.52,
+  "review/magic/frost-impact-01": 0.72,
+  "review/magic/frost-impact-02": 0.82,
+  "review/projectiles/arrow-flight-02": 0.92,
+  "review/projectiles/arrow-release-and-hit": 0.22,
+  "review/projectiles/ballista-launch-03": 0.27,
+  "review/projectiles/bow-release-01": 0.27,
+  "review/projectiles/cannon-launch-02": 0.17,
+};
+
+const FALLBACK: Partial<Record<Cue, Cue>> = {
+  ballista: "thunk", siegeHorn: "horn", plasmaDischarge: "zap",
+  ballistaHit: "arrowHit", swordHit: "punch", spearHit: "punch",
+  woodenShieldHit: "arrowHit", metalShieldHit: "arrowHit", armorHit: "arrowHit",
+  forestHit: "earthHit",
+};
 
 function playReviewedSample(ac: AudioContext, cue: Cue, loudness: number): boolean {
   const sample = REVIEW_SAMPLES.get(cue);
   if (!sample) return false;
-  const approved = approvals();
-  if (!approved.length) return false;
-  const buffers = sample.paths.flatMap((path) => {
-    const buffer = approved.includes(path) ? reviewedShot(ac, path) : null;
-    return buffer ? [buffer] : [];
+  const takes = approvedReviewPaths(sample.paths).flatMap((path) => {
+    const buffer = reviewedShot(ac, path), offset = REVIEW_START[path] ?? 0;
+    return buffer && buffer.duration > offset ? [{ path, buffer, offset }] : [];
   });
-  if (!buffers.length) return false;
-  return startSample(ac, buffers, sample.gain * loudness, 0.15, () => reviewPlaybackRate(rand()));
+  if (!takes.length) return false;
+  const take = takes[Math.floor(rand() * takes.length)];
+  const seconds = take.path === "review/projectiles/arrow-release-and-hit" ? 0.26 : sample.seconds;
+  return startSample(ac, take.buffer, sample.gain * loudness, 0.15, () => reviewPlaybackRate(rand()), take.offset, seconds);
 }
 
 /** Plays one of `file`'s variants now, unless it hasn't loaded yet. */
 function playSample(ac: AudioContext, s: NonNullable<(typeof SAMPLED)[Cue]>, loudness: number): boolean {
   const bufs = oneShot(ac, s.file);
   if (!bufs) return false;
-  return startSample(ac, bufs, s.gain * loudness, s.wet, () => vary(s.cents));
+  return startSample(ac, bufs[Math.floor(rand() * bufs.length)], s.gain * loudness, s.wet, () => vary(s.cents));
 }
 
-function startSample(ac: AudioContext, bufs: AudioBuffer[], gain: number, wet: number, rate: () => number): boolean {
+function startSample(ac: AudioContext, buffer: AudioBuffer, gain: number, wet: number, rate: () => number, offset = 0, maxSeconds = Infinity): boolean {
   if (voices >= MAX_VOICES) return true;
   const src = ac.createBufferSource();
-  src.buffer = bufs[Math.floor(rand() * bufs.length) % bufs.length];
+  src.buffer = buffer;
   src.playbackRate.value = rate();
   const g = ac.createGain();
   g.gain.value = gain;
@@ -509,22 +581,33 @@ function startSample(ac: AudioContext, bufs: AudioBuffer[], gain: number, wet: n
     voices--;
     g.disconnect();
   };
-  src.start(ac.currentTime + 0.01);
+  const start = ac.currentTime + 0.01;
+  if (offset > 0) {
+    g.gain.setValueAtTime(0, start);
+    g.gain.linearRampToValueAtTime(gain, start + 0.008);
+  }
+  if (buffer.duration - offset > maxSeconds) {
+    const end = start + maxSeconds / src.playbackRate.value;
+    g.gain.setValueAtTime(gain, end - 0.045);
+    g.gain.linearRampToValueAtTime(0, end);
+    src.start(start, offset, maxSeconds);
+  } else src.start(start, offset);
   return true;
 }
 
 /** Plays a cue now, at `loudness` (1 as made), unless sound is off, the
  * browser has none, or the same cue just played. */
 export function play(cue: Cue, loudness = 1) {
-  if (!enabled()) return;
+  if (!enabled() || document.hidden) return;
   const now = performance.now();
-  const fallbackCue = cue === "ballista" ? "thunk" : cue;
-  if (now - (lastAt.get(fallbackCue) ?? -Infinity) < (GAP[fallbackCue] ?? 60)) return;
-  lastAt.set(fallbackCue, now);
+  const fallbackCue = FALLBACK[cue] ?? cue;
+  if (now - (lastAt.get(cue) ?? -Infinity) < (GAP[cue] ?? GAP[fallbackCue] ?? 60)) return;
+  lastAt.set(cue, now);
   const ac = audio();
   if (!ac) return;
   if (playReviewedSample(ac, cue, loudness)) return;
-  const sampled = SAMPLED[cue];
+  if (fallbackCue !== cue && playReviewedSample(ac, fallbackCue, loudness)) return;
+  const sampled = SAMPLED[fallbackCue];
   if (sampled && playSample(ac, sampled, loudness)) return;
   const made = CUES[fallbackCue];
   if (!made) return;
