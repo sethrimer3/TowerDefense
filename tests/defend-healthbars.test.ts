@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { barAlpha, collectHealthbars, edgeX, healthbarEnemies, HEALTHBAR_FADE, HEALTHBAR_HOLD } from '../src/defend/healthbars.ts';
+import { BAR_PALETTES, barAlpha, buildingSide, collectHealthbars, soldierSide, edgeX, healthbarEnemies, HEALTHBAR_FADE, HEALTHBAR_HOLD } from '../src/defend/healthbars.ts';
 import { ENEMIES, type EnemyKind } from '../src/defend/catalog.ts';
 import { decodeSettings } from '../src/settings.ts';
 
 const enemy = (kind: EnemyKind, id: number, hp = ENEMIES[kind].hp) => ({ kind, id, hp, maxHp: ENEMIES[kind].hp, cd: 0, x: 5, y: 5 });
 const world = (enemies: any[], extra: any = {}) => ({
   time: 0, enemies, soldiers: [], civilians: [], map: { buildings: [] }, hp: [], maxHp: [],
-  intact: () => true, towerCooldowns: new Map(), ...extra,
+  intact: () => true, ownsBuilding: () => true, towerCooldowns: new Map(), ...extra,
 }) as any;
 
 test('always shows every living enemy; never shows none', () => {
@@ -69,4 +69,14 @@ test('the setting defaults to attacking or damage; the old toggle turned off bec
   assert.equal(decodeSettings({ showHealthbars: false }).healthbars, 'never');
   assert.equal(decodeSettings({ showHealthbars: false, healthbars: 'always' }).healthbars, 'always');
   assert.equal(decodeSettings({ healthbars: 'sometimes' }).healthbars, 'action');
+});
+
+test('friendly bars are blue and enemy bars the keep red', () => {
+  assert.equal(soldierSide({}), 'friend');
+  assert.equal(soldierSide({ raidEnemy: true }), 'enemy');
+  const b: any = { id: 7 };
+  assert.equal(buildingSide({ ownsBuilding: () => true } as any, b), 'friend');
+  assert.equal(buildingSide({ ownsBuilding: () => false } as any, b), 'enemy');
+  assert.equal(BAR_PALETTES.enemy.face, '#a8452e');
+  assert.notEqual(BAR_PALETTES.friend.face, BAR_PALETTES.enemy.face);
 });

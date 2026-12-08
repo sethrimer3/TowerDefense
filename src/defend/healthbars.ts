@@ -13,6 +13,7 @@ import { enemySize } from "./catalog.ts";
 import { garrisoned } from "./garrison-icons.ts";
 import { CRACK, FACE, HOLE, LIGHT, MORTAR, SHADE } from "../ui/brick-wall.ts";
 import { rebuildShowing } from "./rebuild-art.ts";
+import type { Building } from "./citygen.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
 import type { Brush } from "./battle-art.ts";
 
@@ -46,6 +47,24 @@ type Bar = {
   chips: Float32Array; next: number;
 };
 
+/** A bar's brick colours: its face, lit top, shaded end, the hole a lost
+ * brick leaves and the crack it shows while crumbling. */
+export type BrickPalette = { face: string; light: string; shade: string; hole: string; crack: string };
+/** Enemies' bricks are the keep's red; the player's (troops, Masons, their
+ * buildings) a lighter blue than their navy outlines. Add a palette here and
+ * pick it in `paletteOf*` for a new kind of bar. */
+export const BAR_PALETTES = {
+  enemy: { face: FACE, light: LIGHT, shade: SHADE, hole: HOLE, crack: CRACK },
+  friend: { face: "#3d6cb4", light: "#6b98da", shade: "#233f78", hole: "#0c1224", crack: "#0a1636" },
+} as const satisfies Record<string, BrickPalette>;
+export type BarSide = keyof typeof BAR_PALETTES;
+const SIDES = Object.keys(BAR_PALETTES) as BarSide[];
+
+/** Whose a soldier is: the opposing native army in a raid is the enemy's. */
+export const soldierSide = (u: { raidEnemy?: boolean }): BarSide => u.raidEnemy ? "enemy" : "friend";
+/** Whose a building is: the player's own unless the battle says it is not (a raid's native castle). */
+export const buildingSide = (sim: DefendSim, b: Building): BarSide => sim.ownsBuilding(b) ? "friend" : "enemy";
+
 class Tracker {
   readonly enemies = new Map<number, Bar>();
   readonly soldiers = new Map<number, Bar>();
@@ -56,7 +75,7 @@ class Tracker {
 const trackers = new WeakMap<DefendSim, Tracker>();
 
 /** One bar to draw this frame: reused objects, so a frame allocates nothing. */
-type Shown = { bar: Bar; x: number; y: number; alpha: number };
+type Shown = { bar: Bar; x: number; y: number; alpha: number; side: BarSide };
 const shown: Shown[] = [];
 let count = 0;
 const wormSeen = new Set<string>();
@@ -121,9 +140,9 @@ function track(map: Map<number, Bar>, t: Tracker, id: number, frac: number, cd: 
   return bar;
 }
 
-function queue(bar: Bar, x: number, y: number, alpha: number) {
-  const s = shown[count] ??= { bar, x: 0, y: 0, alpha: 0 };
-  s.bar = bar; s.x = x; s.y = y; s.alpha = alpha; count++;
+function queue(bar: Bar, x: number, y: number, alpha: number, side: BarSide) {
+  const s = shown[count] ??= { bar, x: 0, y: 0, alpha: 0, side };
+  s.bar = bar; s.x = x; s.y = y; s.alpha = alpha; s.side = side; count++;
 }
 
 /** The bars' tracker for `sim`, started afresh when its clock runs backwards (a replay or a resume). */
@@ -153,19 +172,19 @@ export function collectHealthbars(sim: DefendSim, mode: HealthbarMode, px: numbe
     const alpha = barAlpha(bar.last, now, mode);
     if (alpha <= 0) continue;
     const at = gaitPosition(e, now);
-    queue(bar, Math.round(at.x * px - half), Math.round((at.y - enemySize(e) / 2) * px) - lift, alpha);
+    queue(bar, Math.round(at.x * px - half), Math.round((at.y - enemySize(e) / 2) * px) - lift, alpha, "enemy");
   }
   for (const u of sim.soldiers) {
     if (u.hp <= 0 || garrisoned(u)) continue;
     const bar = track(t.soldiers, t, u.id, u.maxHp > 0 ? u.hp / u.maxHp : 0, u.cd, now, mode);
     const alpha = barAlpha(bar.last, now, mode);
-    if (alpha > 0) queue(bar, Math.round(u.x * px - half), Math.round((u.y - 0.45) * px) - lift, alpha);
+    if (alpha > 0) queue(bar, Math.round(u.x * px - half), Math.round((u.y - 0.45) * px) - lift, alpha, soldierSide(u));
   }
   for (const u of sim.civilians) {
     if (u.hp <= 0) continue;
     const bar = track(t.civilians, t, u.id, u.maxHp > 0 ? u.hp / u.maxHp : 0, u.bowCd ?? 0, now, mode);
     const alpha = barAlpha(bar.last, now, mode);
-    if (alpha > 0) queue(bar, Math.round(u.x * px - half), Math.round((u.y - 0.35) * px) - lift, alpha);
+    if (alpha > 0) queue(bar, Math.round(u.x * px - half), Math.round((u.y - 0.35) * px) - lift, alpha, "friend");
   }
   const cooldowns = sim.towerCooldowns;
   for (const b of sim.map.buildings) {
@@ -174,7 +193,7 @@ export function collectHealthbars(sim: DefendSim, mode: HealthbarMode, px: numbe
     if (!(max > 0)) continue;
     const bar = track(t.buildings, t, b.id, sim.hp[b.id] / max, cooldowns.get(b.id) ?? 0, now, mode);
     const alpha = barAlpha(bar.last, now, mode);
-    if (alpha > 0) queue(bar, Math.round((b.rect.x + b.rect.w / 2) * px - half), Math.round(b.rect.y * px) - lift, alpha);
+    if (alpha > 0) queue(bar, Math.round((b.rect.x + b.rect.w / 2) * px - half), Math.round(b.rect.y * px) - lift, alpha, buildingSide(sim, b));
   }
   if (t.frame % 120 === 0) for (const map of [t.enemies, t.soldiers, t.civilians, t.buildings]) for (const [id, bar] of map) if (bar.seen !== t.frame) map.delete(id);
   return count;
@@ -195,19 +214,21 @@ function bricks(c: CanvasRenderingContext2D, x: number, y: number, k: number, fr
   }
 }
 
-/** The whole bar, every brick standing, one pixel a bar pixel; drawn scaled. */
-let whole: HTMLCanvasElement | null = null;
-function sprite(): HTMLCanvasElement {
-  if (whole) return whole;
-  const k = 1, s = whole = document.createElement("canvas");
+/** Each palette's whole bar, every brick standing, one pixel a bar pixel; drawn scaled. */
+const wholes = new Map<BarSide, HTMLCanvasElement>();
+function sprite(side: BarSide): HTMLCanvasElement {
+  let s = wholes.get(side);
+  if (s) return s;
+  const k = 1, p: BrickPalette = BAR_PALETTES[side];
+  s = document.createElement("canvas"); wholes.set(side, s);
   s.width = BAR_W * k; s.height = BAR_H * k;
   const c = s.getContext("2d")!;
   c.fillStyle = MORTAR; c.fillRect(0, 0, s.width, s.height);
   for (let i = 0; i < BRICKS; i++) {
     const x = (1 + i * STEP) * k, y = k;
-    c.fillStyle = FACE; c.fillRect(x, y, BRICK_W * k, BRICK_H * k);
-    c.fillStyle = LIGHT; c.fillRect(x, y, (BRICK_W - 1) * k, k);
-    c.fillStyle = SHADE; c.fillRect(x + (BRICK_W - 1) * k, y, k, BRICK_H * k);
+    c.fillStyle = p.face; c.fillRect(x, y, BRICK_W * k, BRICK_H * k);
+    c.fillStyle = p.light; c.fillRect(x, y, (BRICK_W - 1) * k, k);
+    c.fillStyle = p.shade; c.fillRect(x + (BRICK_W - 1) * k, y, k, BRICK_H * k);
   }
   return s;
 }
@@ -217,31 +238,33 @@ function sprite(): HTMLCanvasElement {
  * crumbling stretch and the falling chips. */
 function paintHealthbars(c: CanvasRenderingContext2D, px: number, now: number, reduceMotion: boolean) {
   if (!count) return;
-  const k = barPixel(px), image = sprite(), w = BAR_W * k, h = BAR_H * k, alpha0 = c.globalAlpha;
+  const k = barPixel(px), w = BAR_W * k, h = BAR_H * k, alpha0 = c.globalAlpha;
   const smooth = c.imageSmoothingEnabled; c.imageSmoothingEnabled = false;
   let alpha = alpha0;
   const set = (a: number) => { if (a * alpha0 !== alpha) c.globalAlpha = alpha = a * alpha0; };
-  for (let i = 0; i < count; i++) { const s = shown[i]; set(s.alpha); c.drawImage(image, s.x, s.y, w, h); }
-  // Lost brick: one path while the alpha holds.
-  c.fillStyle = HOLE; c.beginPath();
-  for (let i = 0; i < count; i++) {
-    const s = shown[i];
-    if (s.bar.frac >= 1) continue;
-    if (s.alpha * alpha0 !== alpha) { c.fill(); c.beginPath(); set(s.alpha); }
-    bricks(c, s.x, s.y, k, s.bar.frac, 1);
+  for (let i = 0; i < count; i++) { const s = shown[i]; set(s.alpha); c.drawImage(sprite(s.side), s.x, s.y, w, h); }
+  // Lost brick: a path a palette, refilled whenever the alpha changes.
+  for (const side of SIDES) {
+    c.fillStyle = BAR_PALETTES[side].hole; c.beginPath();
+    for (let i = 0; i < count; i++) {
+      const s = shown[i];
+      if (s.side !== side || s.bar.frac >= 1) continue;
+      if (s.alpha * alpha0 !== alpha) { c.fill(); c.beginPath(); set(s.alpha); }
+      bricks(c, s.x, s.y, k, s.bar.frac, 1);
+    }
+    c.fill();
   }
-  c.fill();
   if (!reduceMotion) for (let i = 0; i < count; i++) {
-    const s = shown[i], bar = s.bar, age = now - bar.ghostT;
+    const s = shown[i], bar = s.bar, age = now - bar.ghostT, p: BrickPalette = BAR_PALETTES[s.side];
     if (age >= 0 && age < CRUMBLE && bar.ghost > bar.frac) {
-      set(s.alpha); c.fillStyle = age < CRUMBLE_BRIGHT ? LIGHT : CRACK;
+      set(s.alpha); c.fillStyle = age < CRUMBLE_BRIGHT ? p.light : p.crack;
       c.beginPath(); bricks(c, s.x, s.y, k, bar.frac, bar.ghost); c.fill();
     }
     for (let n = 0; n < CHIPS; n++) {
       const j = n * 4, t = now - bar.chips[j];
       if (!(t >= 0 && t < CHIP_LIFE)) continue;
       const cx = bar.chips[j + 1] + bar.chips[j + 2] * t, cy = 1 + bar.chips[j + 3] * t + GRAVITY * t * t / 2;
-      set(s.alpha * (1 - t / CHIP_LIFE * 0.5)); c.fillStyle = n % 2 ? LIGHT : FACE;
+      set(s.alpha * (1 - t / CHIP_LIFE * 0.5)); c.fillStyle = n % 2 ? p.light : p.face;
       c.fillRect(s.x + Math.round(cx) * k, s.y + Math.round(cy) * k, k, k);
     }
   }
