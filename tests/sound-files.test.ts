@@ -3,17 +3,18 @@ import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { blendLoop, RECORDED_PATHS } from "../src/sound-files.ts";
+import { blendLoop, RECORDED_PATHS, recordingUrl } from "../src/sound-files.ts";
 import { reviewPlaybackRate } from "../src/sound-review.ts";
 
 const ROOT = fileURLToPath(new URL("../public/assets/sounds/", import.meta.url));
 
 test("every listed sound has its file, and every file is listed", () => {
-  const listed = new Set(RECORDED_PATHS.map((p) => `${p}.mp3`));
+  const listed = new Set(RECORDED_PATHS.map((p) => `${p}.ogg`));
   assert.equal(listed.size, RECORDED_PATHS.length, "each recording appears once");
+  for (const path of RECORDED_PATHS) assert.ok(recordingUrl(path).endsWith(`/assets/sounds/${path}.ogg`));
   for (const path of listed) assert.ok(existsSync(join(ROOT, path)), `missing ${path}`);
   const files = readdirSync(ROOT, { recursive: true, withFileTypes: true })
-    .filter((d) => d.isFile() && d.name.endsWith(".mp3"))
+    .filter((d) => d.isFile() && /\.(?:mp3|ogg|wav)$/i.test(d.name))
     .map((d) => relative(ROOT, join(d.parentPath, d.name)).split(sep).join("/"));
   for (const f of files) assert.ok(listed.has(f), `unused ${f}`);
 });

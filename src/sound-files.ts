@@ -62,7 +62,7 @@ export type Bed = keyof typeof BEDS;
 export const RECORDED_PATHS = [...Object.values(ONE_SHOTS).flat(), ...Object.values(BEDS), ...REVIEW_PATHS];
 
 export function recordingUrl(path: string): string {
-  return `${BASE}assets/sounds/${path}.mp3`;
+  return `${BASE}assets/sounds/${path}.ogg`;
 }
 
 /** Seconds of each bed's end blended into its start. */
