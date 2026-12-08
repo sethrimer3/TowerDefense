@@ -1,17 +1,27 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readdirSync } from "node:fs";
-import { BEDS, blendLoop, ONE_SHOTS } from "../src/sound-files.ts";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { blendLoop, RECORDED_PATHS } from "../src/sound-files.ts";
+import { reviewPlaybackRate } from "../src/sound-review.ts";
 
-const ROOT = new URL("../public/assets/sounds/", import.meta.url);
+const ROOT = fileURLToPath(new URL("../public/assets/sounds/", import.meta.url));
 
 test("every listed sound has its file, and every file is listed", () => {
-  const listed = new Set([...Object.values(ONE_SHOTS).flat(), ...Object.values(BEDS)].map((p) => `${p}.mp3`));
-  for (const path of listed) assert.ok(existsSync(new URL(path, ROOT)), `missing ${path}`);
+  const listed = new Set(RECORDED_PATHS.map((p) => `${p}.mp3`));
+  assert.equal(listed.size, RECORDED_PATHS.length, "each recording appears once");
+  for (const path of listed) assert.ok(existsSync(join(ROOT, path)), `missing ${path}`);
   const files = readdirSync(ROOT, { recursive: true, withFileTypes: true })
     .filter((d) => d.isFile() && d.name.endsWith(".mp3"))
-    .map((d) => `${d.parentPath.slice(ROOT.pathname.length).replace(/^\/|\/$/g, "")}/${d.name}`.replace(/^\//, ""));
+    .map((d) => relative(ROOT, join(d.parentPath, d.name)).split(sep).join("/"));
   for (const f of files) assert.ok(listed.has(f), `unused ${f}`);
+});
+
+test("review samples can be pitched down and up around their original rate", () => {
+  assert.equal(reviewPlaybackRate(0), 0.94);
+  assert.equal(reviewPlaybackRate(0.5), 1);
+  assert.equal(reviewPlaybackRate(1), 1.06);
 });
 
 test("a cross-faded loop runs from its end into its start without a jump", () => {

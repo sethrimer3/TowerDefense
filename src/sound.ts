@@ -1,5 +1,6 @@
 import { stream } from "./random.ts";
-import { oneShot, preloadOneShots, type OneShot } from "./sound-files.ts";
+import { oneShot, preloadOneShots, reviewedShot, type OneShot } from "./sound-files.ts";
+import { REVIEW_PATHS, reviewPlaybackRate } from "./sound-review.ts";
 
 /** The keep's sounds, made with Web Audio. Most cues are built here from a
  * few voices (a bell is a handful of inharmonic sine partials; a horn is a
@@ -57,6 +58,7 @@ export type Cue =
   | "swish"
   /** A wall ballista's bolt: a heavy wooden thunk and a twang. */
   | "thunk"
+  | "ballista"
   /** A building falls: stones tumbling over a thud. */
   | "crumble"
   /** The city's people rebuilding: a mallet's light taps. */
@@ -95,6 +97,7 @@ export type Cue =
 
 const rand = stream("effects");
 let enabled: () => boolean = () => true;
+let approvals: () => readonly string[] = () => [];
 /** Whether the player has pressed anything yet: until then browsers keep a
  * page silent, and an audio context made sooner only starts suspended. */
 let pressed = false;
@@ -110,6 +113,10 @@ const lastAt = new Map<Cue, number>();
 /** Which setting turns sound off; checked at every cue. */
 export function soundEnabledBy(isOn: () => boolean) {
   enabled = isOn;
+}
+
+export function soundApprovalsFrom(read: () => readonly string[]) {
+  approvals = read;
 }
 
 /** Whether sound is on now. */
@@ -446,17 +453,56 @@ const SAMPLED: Partial<Record<Cue, { file: OneShot; gain: number; wet: number; c
 let voices = 0;
 const MAX_VOICES = 24;
 
+const reviewCue = {
+  arrow: ["projectiles/bow-release", 0.38],
+  cannon: ["projectiles/cannon-launch", 0.5],
+  ballista: ["projectiles/ballista-launch", 0.4],
+  fireball: ["magic/fireball-launch", 0.38],
+  nova: ["magic/frost-impact", 0.42],
+  zap: ["magic/plasma-discharge", 0.38],
+  meteor: ["magic/meteor-approach", 0.45],
+  spellReady: ["magic/spell-ready", 0.35],
+  horn: ["battle/war-horn", 0.45],
+  swish: ["impacts/spear-thrust", 0.35],
+  hammer: ["city/repair-hammer", 0.35],
+  hiss: ["city/steam-hiss", 0.28],
+  banner: ["city/flag-flap", 0.35],
+  coin: ["city/coin-spend", 0.38],
+} satisfies Partial<Record<Cue, readonly [string, number]>>;
+
+const REVIEW_SAMPLES = new Map(Object.entries(reviewCue).map(([cue, [prefix, gain]]) => {
+  const base = `review/${prefix}`;
+  const paths = REVIEW_PATHS.filter((path) => path === base || path.startsWith(`${base}-`));
+  return [cue, { paths, gain }] as const;
+}));
+
+function playReviewedSample(ac: AudioContext, cue: Cue, loudness: number): boolean {
+  const sample = REVIEW_SAMPLES.get(cue);
+  if (!sample) return false;
+  const approved = approvals();
+  const buffers = sample.paths.flatMap((path) => {
+    const buffer = approved.includes(path) ? reviewedShot(ac, path) : null;
+    return buffer ? [buffer] : [];
+  });
+  if (!buffers.length) return false;
+  return startSample(ac, buffers, sample.gain * loudness, 0.15, () => reviewPlaybackRate(rand()));
+}
+
 /** Plays one of `file`'s variants now, unless it hasn't loaded yet. */
 function playSample(ac: AudioContext, s: NonNullable<(typeof SAMPLED)[Cue]>, loudness: number): boolean {
   const bufs = oneShot(ac, s.file);
   if (!bufs) return false;
+  return startSample(ac, bufs, s.gain * loudness, s.wet, () => vary(s.cents));
+}
+
+function startSample(ac: AudioContext, bufs: AudioBuffer[], gain: number, wet: number, rate: () => number): boolean {
   if (voices >= MAX_VOICES) return true;
   const src = ac.createBufferSource();
   src.buffer = bufs[Math.floor(rand() * bufs.length) % bufs.length];
-  src.playbackRate.value = vary(s.cents);
+  src.playbackRate.value = rate();
   const g = ac.createGain();
-  g.gain.value = s.gain * loudness;
-  route(src.connect(g), s.wet);
+  g.gain.value = gain;
+  route(src.connect(g), wet);
   voices++;
   src.onended = () => {
     voices--;
@@ -471,13 +517,15 @@ function playSample(ac: AudioContext, s: NonNullable<(typeof SAMPLED)[Cue]>, lou
 export function play(cue: Cue, loudness = 1) {
   if (!enabled()) return;
   const now = performance.now();
-  if (now - (lastAt.get(cue) ?? -Infinity) < (GAP[cue] ?? 60)) return;
-  lastAt.set(cue, now);
+  const fallbackCue = cue === "ballista" ? "thunk" : cue;
+  if (now - (lastAt.get(fallbackCue) ?? -Infinity) < (GAP[fallbackCue] ?? 60)) return;
+  lastAt.set(fallbackCue, now);
   const ac = audio();
   if (!ac) return;
+  if (playReviewedSample(ac, cue, loudness)) return;
   const sampled = SAMPLED[cue];
   if (sampled && playSample(ac, sampled, loudness)) return;
-  const made = CUES[cue];
+  const made = CUES[fallbackCue];
   if (!made) return;
   level = loudness;
   try {

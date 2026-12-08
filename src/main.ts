@@ -31,7 +31,8 @@ import { setAngleView, setLegacyWalls } from "./defend/city-layer.ts";
 import { ORTHO_PARTS, setOrthogonal, type OutlinePart } from "./defend/outline-corners.ts";
 import { renderSettingsPage } from "./ui/settings-page.ts";
 import type { Weather } from "./defend/weather.ts";
-import { play, soundEnabledBy } from "./sound.ts";
+import { play, soundApprovalsFrom, soundEnabledBy } from "./sound.ts";
+import { stopSoundPreview } from "./ui/sound-review.ts";
 import { hear, QUIET } from "./ambience.ts";
 import { flourishesEnabledBy, replay, sparks, sparksOver } from "./ui/flourish.ts";
 import { MinePage } from "./mine/ui.ts";
@@ -425,13 +426,14 @@ function addIdle(ms: number) {
 }
 
 soundEnabledBy(() => !save.settings.soundOff);
+soundApprovalsFrom(() => save.settings.approvedSounds);
 flourishesEnabledBy(() => !save.settings.reduceMotion);
 // Every button knocks like the oak board it is (the tab row's stone
 // tablets grate), and strikes a few embers where it was pressed.
 document.addEventListener("click", (e) => {
   const target = (e.target as Element).closest?.("button, input[type=checkbox]");
   if (!target) return;
-  play(target.closest("nav") ? "stone" : "knock");
+  if (!target.closest("#sound-review")) play(target.closest("nav") ? "stone" : "knock");
   if (e.detail > 0) sparks(e.clientX, e.clientY, "embers");
 });
 
@@ -555,6 +557,7 @@ function renderPage() {
 const signTab = (id: Tab) => id === "mine" || id === "library" || id === "tiles";
 const essenceGlob = new EssenceGlob(document.querySelector<HTMLCanvasElement>('canvas[data-currency-icon="essence"]'));
 function navigate(id: Tab) {
+  if (tab === "settings" && id !== "settings") stopSoundPreview();
   if ((id === "mine" || id === "library") && !realmActive(save,id)) { id="tiles"; }
   if (id !== "defend" || combatMode !== "defend") defendPage.pause();
   ambushPage.pause();

@@ -17,8 +17,15 @@ function values(row: Setting): { good: unknown[]; bad: unknown[] } {
 
 test("every setting defaults to a value its own row allows", () => {
   const d = defaults().settings;
-  assert.deepEqual(Object.keys(d), Object.keys(SETTINGS));
+  assert.deepEqual(Object.keys(d), [...Object.keys(SETTINGS), "approvedSounds"]);
   for (const [key, row] of rows) assert.equal(settingValue(row, d[key]), d[key], key);
+});
+
+test("sound approval defaults empty and keeps only individual known recordings", () => {
+  const path = "review/projectiles/bow-release-01";
+  assert.deepEqual(decoded({}).approvedSounds, []);
+  assert.deepEqual(decoded({ approvedSounds: [path, path, "missing", 1] }).approvedSounds, [path]);
+  assert.deepEqual(decoded({ approvedSounds: [path, "ui/button-thud"] }).approvedSounds, ["ui/button-thud", path]);
 });
 
 test("each setting keeps every value it allows and defaults the rest", () => {

@@ -57,7 +57,7 @@ export class BattleSound {
     cue("frost", count(sim.sigils), 0.3);
     cue("zap", count(sim.bolts), 0.55);
     cue("swish", count(sim.stabs), 0.5);
-    cue("thunk", count(sim.ballistaBolts), 0.6);
+    cue("ballista", count(sim.ballistaBolts), 0.6);
     let booms = 0, dust = 0, steam = 0, rockets = 0, big = 0;
     for (const e of sim.effects) {
       if (this.heard.has(e)) continue;

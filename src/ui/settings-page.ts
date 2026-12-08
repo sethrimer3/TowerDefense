@@ -7,6 +7,7 @@ import { el } from "./dom.ts";
 import { LANGUAGES, isLanguage, t } from "../i18n/index.ts";
 import { bindShop, shopHtml } from "./shop.ts";
 import { clearSnapshot } from "../defend/battle-snapshot.ts";
+import { bindSoundReview, soundReviewHtml, stopSoundPreview } from "./sound-review.ts";
 
 /** The settings on the page, in order; each control comes from its row in SETTINGS. */
 /** Gameplay settings, under their own heading first. */
@@ -111,6 +112,8 @@ function bindSections() {
 
 /** The Settings page: display and dev options, and erasing progress. */
 export function renderSettingsPage(ctx: AppContext) {
+  stopSoundPreview();
+  const reviewOpen = (document.getElementById("sound-review") as HTMLDetailsElement | null)?.open ?? false;
   const settings = ctx.save().settings, allOn = ALL_DEV.every((k) => settings[k]);
   el("settings").innerHTML =
     `<div class="page-title"><small>${t("settings.tagline")}</small><h2>${t("nav.settings")}</h2></div>` +
@@ -121,6 +124,7 @@ export function renderSettingsPage(ctx: AppContext) {
     section("display", t("settings.display"),
       PAGE.map((key) => control(key, ctx) + (key === "tileGrid" ? gridControls(ctx) : key === "highlightBuildings" ? highlightControls(ctx) : key === "dayNightCycle" ? daylightControls(ctx) : key === "crispZoom" ? resolutionControls(ctx) : "")).join("") +
       control("developerMode", ctx)) +
+    soundReviewHtml(settings.approvedSounds) +
     (settings.developerMode ? section("dev", t("settings.dev"),
       `<label class="setting setting-all">${t("settings.allOn")}<input type="checkbox" id="dev-all" ${allOn ? "checked" : ""}></label>` +
       DEV.map((key) => control(key, ctx)).join("") +
@@ -134,6 +138,9 @@ export function renderSettingsPage(ctx: AppContext) {
     `<button class="wide" id="replay-tutorial">${t("settings.replayTutorial")}</button>` +
     `<button class="wide danger" id="erase">${t("settings.erase")}</button>`;
   bindSections();
+  const review = el("sound-review") as HTMLDetailsElement;
+  review.open = reviewOpen;
+  bindSoundReview(review, ctx);
   bindShop(el("settings"), ctx.shop);
   el("language").onclick = () => languageMenu(ctx);
   el("choose-game").onclick = () => ctx.chooseGame();

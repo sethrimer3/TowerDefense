@@ -1,4 +1,5 @@
 import { LANGUAGE_CHOICES } from "./i18n/languages.ts";
+import { RECORDED_PATHS } from "./sound-files.ts";
 
 /** Fixed canvas colours; save files store only the names. */
 export const GRID_COLORS = { white: "#ffffff", brown: "#8b5a2b", black: "#000000", gray: "#808080", gold: "#d8b572" } as const;
@@ -153,14 +154,15 @@ export const DEV_OPTIONS = ["devMode", "devTowers", "devJournal", "instantResear
 type ValueOf<S> = S extends { kind: "toggle" } ? boolean
   : S extends { choices: readonly (readonly [infer V, string])[] } ? V
   : number;
-export type Settings = { -readonly [K in SettingKey]: ValueOf<(typeof SETTINGS)[K]> };
+export type Settings = { -readonly [K in SettingKey]: ValueOf<(typeof SETTINGS)[K]> } & {
+  approvedSounds: string[];
+};
 
 const KEYS = Object.keys(SETTINGS) as SettingKey[];
 
 export function defaultSettings(): Settings {
-  const out = Object.fromEntries(KEYS.map((k) => [k, SETTINGS[k].default])) as Settings;
-  out.raiseDrag = touchFirst();
-  return out;
+  const out = Object.fromEntries(KEYS.map((k) => [k, SETTINGS[k].default])) as Omit<Settings, "approvedSounds">;
+  return { ...out, raiseDrag: touchFirst(), approvedSounds: [] };
 }
 
 /** Whether the device's main pointer is a finger: a phone or tablet. */
@@ -183,12 +185,16 @@ export function settingValue(setting: Setting, v: unknown): boolean | string | n
 
 /** Settings from a save: each value it may hold, the rest defaulted. */
 export function decodeSettings(raw: any): Settings {
-  const s = raw ?? {}, out = defaultSettings() as Record<SettingKey, unknown>;
+  const s = raw ?? {}, settings = defaultSettings(), out = settings as Record<SettingKey, unknown>;
   for (const k of KEYS) out[k] = settingValue(SETTINGS[k], s[k]) ?? out[k];
   // The older toggle (tough enemies' bars) turned off keeps bars hidden.
   if (s.healthbars === undefined && s.showHealthbars === false) out.healthbars = "never";
   // Existing saves with enabled cheats keep them when acquiring the master switch.
   if (typeof s.developerMode !== "boolean") out.developerMode = DEV_OPTIONS.some(k => out[k] === true);
   if (!out.developerMode) for (const k of DEV_OPTIONS) out[k] = false;
-  return out as Settings;
+  if (Array.isArray(s.approvedSounds)) {
+    const approved = new Set<unknown>(s.approvedSounds);
+    settings.approvedSounds = RECORDED_PATHS.filter((path) => approved.has(path));
+  }
+  return settings;
 }

@@ -519,6 +519,25 @@ dialog > small {
   border-bottom: 1px solid #2c3746;
   font-size: 12px;
 }
+.sound-review summary {
+  cursor: pointer;
+  padding: 12px 0;
+}
+.sound-review-group {
+  padding-inline-start: 12px;
+}
+.sound-review-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 12px;
+}
+.sound-review-row input {
+  width: 24px;
+  height: 24px;
+}
+.sound-review-status:empty {
+  display: none;
+}
 select {
   padding: 8px;
   border: 1px solid #445062;

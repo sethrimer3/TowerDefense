@@ -1,5 +1,10 @@
 import type {TranslationRow} from "./languages.ts";
 export const SETTINGS_TEXT = [
+ ["settings.soundReview","Sound effect review","Revision de sonidos","Revue des sons","Soundeffekte prufen","Revisao de sons","Revisione degli effetti sonori","効果音レビュー","효과음 검토","音效审核"],
+ ["settings.soundPlay","Play","Reproducir","Ecouter","Abspielen","Reproduzir","Riproduci","再生","재생","播放"],
+ ["settings.soundStop","Stop","Detener","Arreter","Stopp","Parar","Ferma","停止","정지","停止"],
+ ["settings.soundApprove","Approve","Aprobar","Approuver","Freigeben","Aprovar","Approva","承認","승인","批准"],
+ ["settings.soundFailed","Could not play the sound.","No se pudo reproducir el sonido.","Lecture du son impossible.","Ton konnte nicht abgespielt werden.","Nao foi possivel reproduzir o som.","Impossibile riprodurre il suono.","効果音を再生できませんでした。","효과음을 재생할 수 없습니다.","无法播放音效。"],
  ["setting.fasterSunCatchup", "Faster sun during catch-up", "Sol más rápido durante la recuperación", "Accélérer le soleil pendant le rattrapage", "Schnellere Sonne beim Aufholen", "Sol mais rápido durante a recuperação", "Sole più veloce durante il recupero", "追いつき中の太陽を速める", "따라잡는 동안 태양 가속", "补算期间加快太阳"],
 
  ["setting.dayNightCycle", "Day/night cycle", "Ciclo de día y noche", "Cycle jour/nuit", "Tag-Nacht-Zyklus", "Ciclo de dia e noite", "Ciclo giorno/notte", "昼夜サイクル", "낮과 밤 주기", "昼夜循环"],

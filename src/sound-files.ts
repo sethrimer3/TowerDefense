@@ -1,3 +1,5 @@
+import { REVIEW_PATHS } from "./sound-review.ts";
+
 /** The recorded sounds in `public/assets/sounds/`, fetched and decoded on
  * first use. One-shots are short clips the cues in `sound.ts` play (a
  * variant at random where there are several); beds are the ambience's long
@@ -57,15 +59,22 @@ export const BEDS = {
 } as const satisfies Record<string, string>;
 export type Bed = keyof typeof BEDS;
 
+export const RECORDED_PATHS = [...Object.values(ONE_SHOTS).flat(), ...Object.values(BEDS), ...REVIEW_PATHS];
+
+export function recordingUrl(path: string): string {
+  return `${BASE}assets/sounds/${path}.mp3`;
+}
+
 /** Seconds of each bed's end blended into its start. */
 export const LOOP_FADE = 2;
 
 type Slot<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "failed" };
 const shots = new Map<OneShot, Slot<AudioBuffer[]>>();
 const beds = new Map<Bed, Slot<AudioBuffer>>();
+const reviewed = new Map<string, Slot<AudioBuffer>>();
 
 async function decode(ctx: BaseAudioContext, path: string): Promise<AudioBuffer> {
-  const res = await fetch(`${BASE}assets/sounds/${path}.mp3`);
+  const res = await fetch(recordingUrl(path));
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return ctx.decodeAudioData(await res.arrayBuffer());
 }
@@ -91,6 +100,11 @@ export function oneShot(ctx: BaseAudioContext, name: OneShot): AudioBuffer[] | n
 /** Starts loading every one-shot, so the first of each isn't missed. */
 export function preloadOneShots(ctx: BaseAudioContext) {
   for (const name of Object.keys(ONE_SHOTS) as OneShot[]) oneShot(ctx, name);
+}
+
+/** Loads approved recordings as their gameplay cues first need them. */
+export function reviewedShot(ctx: BaseAudioContext, path: string): AudioBuffer | null {
+  return fetchInto(reviewed, path, () => decode(ctx, path));
 }
 
 /** Bed `name` as a seamless loop, or null while it loads. */
