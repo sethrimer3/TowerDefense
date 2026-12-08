@@ -266,20 +266,24 @@ export class ForestGrass {
     const group: Walker[] = [];
     const t = f.now / 1000, wind = WIND[f.wind], sw = this.sway!, trees = this.plan!.trees;
     const S1 = Math.sin(t * 2.1), C1 = Math.cos(t * 2.1), S2 = Math.sin(t * 3.7), C2 = Math.cos(t * 3.7), S3 = Math.sin(-t * 1.6), C3 = Math.cos(-t * 1.6), S4 = Math.sin(t * 12), C4 = Math.cos(t * 12);
+    // With no Blight trodden anywhere yet, every exposure reads 0.
+    const blight = f.blight?.touched.length ? f.blight : undefined, damage = f.damage, faced = f.faced, hangRows = f.hangRows ?? 0;
     let k = 0;
     for (let i = 0; i < this.plans.length; i++) {
       const list = this.plans[i];
       if (!list) continue;
       const stir = this.stir.get(i) ?? 0, crowd = near[i], blow = wind * windInCell(i);
-      group.length = crowd;
-      for (let q = 0; q < crowd; q++) group[q] = all[slots[i * CROWD + q]];
-      const walkers = crowd ? group : undefined;
-      for (const b of list) {
-        const gx = sw.gx[k], gy = sw.gy[k], j = k++;
-        if ((b.under >= 0 && (!f.damage || f.damage.upright(trees[b.under]))) || !turfAt(gx, gy)) continue;
-        if (f.faced?.[i] && gy % ART < (f.hangRows ?? 0)) continue;
+      if (crowd) {
+        group.length = crowd;
+        for (let q = 0; q < crowd; q++) group[q] = all[slots[i * CROWD + q]];
+      }
+      const walkers = crowd ? group : undefined, hang = !!faced?.[i];
+      for (let n = 0; n < list.length; n++) {
+        const b = list[n], gx = sw.gx[k], gy = sw.gy[k], j = k++;
+        if ((b.under >= 0 && (!damage || damage.upright(trees[b.under]))) || !turfAt(gx, gy)) continue;
+        if (hang && gy % ART < hangRows) continue;
         const shade = shadedAt(gx, gy) ? SHADOW : 0;
-        palette = (f.blight?.at(gx / ART, gy / ART) ?? 0) >= BLIGHT_TRAIL.grass ? DEAD_PALETTE32 : PALETTE32;
+        palette = blight && blight.at(gx / ART, gy / ART) >= BLIGHT_TRAIL.grass ? DEAD_PALETTE32 : PALETTE32;
         // Held still: the parks' own way.
         if (f.reduceMotion) {
           paintBlade(put, b, gx, gy, t, wind, stir, walkers, true, shade);
