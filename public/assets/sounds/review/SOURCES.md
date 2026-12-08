@@ -89,3 +89,21 @@ Original Pixabay downloads. See the [Pixabay Content License](https://pixabay.co
 | ambience/forest-wildlife-02.mp3 | eryliaa-evening-forest-with-wind-birds-and-crickets-451151.mp3 |
 | ambience/owl-call-01.mp3 | universfield-owl-hoot-144750.mp3 |
 | ambience/owl-call-02.mp3 | freesound_community-owl-slow-hoot-60480.mp3 |
+
+## Terrain, movement, and warning candidates
+
+| Game asset | Original download | Pixabay listing |
+| --- | --- | --- |
+| impacts/sand-impact-01.mp3 | soumages-dry-dirt-crumble-impact-351843.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-dry-dirt-crumble-impact-351843/) |
+| impacts/sand-impact-02.mp3 | freesound_community-sandbag-punch_single1-88606.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-sandbag-punch-single1-88606/) |
+| impacts/sand-impact-03.mp3 | artificiallyinspired-pouring-sand-onto-sand-8-seconds-291368.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-pouring-sand-onto-sand-8-seconds-291368/) |
+| biomes/sand-scuff-01.mp3 | freesound_community-sand-step-95801.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-sand-step-95801/) |
+| biomes/sand-scuff-02.mp3 | freesound_community-sand-walk-106366.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-sand-walk-106366/) |
+| biomes/ice-skid-01.mp3 | freesound_community-sliding-on-a-frozen-asphalt-road-30123.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-sliding-on-a-frozen-asphalt-road-30123/) |
+| biomes/ice-skid-02.mp3 | freesound_community-180530-ice-scrapes-like-skating-foley-17733.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-180530-ice-scrapes-like-skating-foley-17733/) |
+| battle/burrow-rumble.mp3 | freesound_community-digging-6691.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-digging-6691/) |
+| battle/burrow-emergence.mp3 | freesound_community-crumble-2-82156.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-crumble-2-82156/) |
+| battle/heavy-stone-footfall.mp3 | freesound_community-073303_footsteps-on-stone-39947.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-073303-footsteps-on-stone-39947/) |
+| impacts/masonry-crack.mp3 | lordsonny-small-rock-break-194553.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-small-rock-break-194553/) |
+| gates/gate-timber-split.mp3 | freesound_community-wood-crack-1-105890.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-wood-crack-1-105890/) |
+| city/ore-cart-dump.mp3 | floraphonic-rocks-and-gravel-slide-2-204997.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-rocks-and-gravel-slide-2-204997/) |

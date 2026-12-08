@@ -13,6 +13,9 @@ export const REVIEW_GROUPS = {
     "ballista-launch-03",
   ],
   impacts: [
+    "sand-impact-01",
+    "sand-impact-02",
+    "sand-impact-03",
     "earth-hit-01",
     "earth-hit-02",
     "gravel-hit-01",
@@ -31,6 +34,7 @@ export const REVIEW_GROUPS = {
     "spear-thrust-02",
     "stone-hit-01",
     "stone-hit-02",
+    "masonry-crack",
   ],
   battle: [
     "war-horn-01",
@@ -39,12 +43,16 @@ export const REVIEW_GROUPS = {
     "siege-horn-02",
     "siege-battle-01",
     "siege-battle-02",
+    "burrow-rumble",
+    "burrow-emergence",
+    "heavy-stone-footfall",
   ],
   gates: [
     "gate-open-01",
     "gate-open-02",
     "gate-close-01",
     "gate-close-02",
+    "gate-timber-split",
   ],
   magic: [
     "plasma-charge-01",
@@ -60,6 +68,10 @@ export const REVIEW_GROUPS = {
     "spell-ready-02",
   ],
   biomes: [
+    "sand-scuff-01",
+    "sand-scuff-02",
+    "ice-skid-01",
+    "ice-skid-02",
     "leaf-rustle-01",
     "leaf-rustle-02",
     "leaf-rustle-03",
@@ -72,6 +84,7 @@ export const REVIEW_GROUPS = {
   city: [
     "pickaxe-hit-01",
     "pickaxe-hit-02",
+    "ore-cart-dump",
     "anvil-hit-01",
     "anvil-hit-02",
     "book-page-turn-01",
