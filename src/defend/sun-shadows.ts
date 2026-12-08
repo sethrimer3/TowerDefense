@@ -1,6 +1,6 @@
 /** Cached moving sunlight over the existing city height map. */
 import type { Sun } from "../daylight.ts";
-import { CELLS_W, CELLS_H } from "./grid.ts";
+import { CELLS_W, CELLS_H, boardSize } from "./grid.ts";
 import { ART } from "./art-scale.ts";
 import type { CityMap, Building } from "./citygen.ts";
 import type { DefendSim } from "./sim.ts";
@@ -29,7 +29,7 @@ export class SunShadows {
     if (this.map !== map || this.terrain !== terrain || this.stands !== stands && clock - this.cast >= RECAST_MS) {
       this.cast = clock; this.stands = stands;
       const standing = (b: Building) => (!sim || sim.intact(b)) && !(b.structureUid !== undefined && looks?.[b.structureUid] === "cloudborne");
-      this.h = heights(map, standing, b => spriteFootprint(map, b, b.structureUid !== undefined ? looks?.[b.structureUid] : undefined));
+      this.h = heights(map, standing, b => spriteFootprint(map, b, b.structureUid !== undefined ? looks?.[b.structureUid] : undefined, "full"));
       this.map = map; this.terrain = terrain; this.direction = "";
     }
     if (this.direction !== direction) {
@@ -39,8 +39,13 @@ export class SunShadows {
       paintShadows(off, sunShadowMask(this.h, x, y), ART);
       this.direction = direction;
     }
+    // Drawn to the city layer's own box (`boardSize`, rounded to whole
+    // pixels), so each shadow pixel lands on the art pixel it was cast for:
+    // stretched to the unrounded size it slid up to a third of an art pixel
+    // off the buildings when zoomed in, leaving a lit sliver beside them.
+    const { W, H } = boardSize(px);
     c.save(); c.imageSmoothingEnabled = false; c.globalAlpha *= Math.min(1, sun.strength / .27);
-    c.drawImage(this.canvas!, 0, 0, CELLS_W * px, CELLS_H * px); c.restore();
+    c.drawImage(this.canvas!, 0, 0, W, H); c.restore();
   }
 }
 
