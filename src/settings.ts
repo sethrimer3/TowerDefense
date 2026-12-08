@@ -17,7 +17,9 @@ export type Setting = Toggle | Choice | Range;
  * type, the defaults and the save decoder all come from this table, so a new
  * setting is one row here. Rows are in saved key order. */
 export const SETTINGS = {
-  showHealthbars: { kind: "toggle", default: true, page: { id: "enemy-healthbars", label: "Healthbars for tough enemies" } },
+  /** When units and buildings wear their brick health bars (`defend/healthbars.ts`):
+   * always, while attacking or hurt, on any change of health, or never. */
+  healthbars: { kind: "choice", default: "action", choices: [["always", "Always"], ["action", "When attacking or taking damage"], ["change", "When health changes"], ["never", "Never"]], page: { id: "healthbars", label: "Health bars" } },
   dayNightCycle: { kind: "toggle", default: true, page: { id: "day-night-cycle", label: "Day/night cycle" } },
   fasterSunCatchup: { kind: "toggle", default: true, page: { id: "faster-sun-catchup", label: "Faster sun during catch-up" } },
   timeOfDay: { kind: "choice", default: "day", choices: [["day", "Day"], ["sunset", "Sunset"], ["dusk", "Dusk"], ["twilight", "Twilight"], ["night", "Night"], ["dawn", "Dawn"]], page: { id: "time-of-day", label: "Time of day" } },
@@ -184,6 +186,8 @@ export function settingValue(setting: Setting, v: unknown): boolean | string | n
 export function decodeSettings(raw: any): Settings {
   const s = raw ?? {}, out = defaultSettings() as Record<SettingKey, unknown>;
   for (const k of KEYS) out[k] = settingValue(SETTINGS[k], s[k]) ?? out[k];
+  // The older toggle (tough enemies' bars) turned off keeps bars hidden.
+  if (s.healthbars === undefined && s.showHealthbars === false) out.healthbars = "never";
   // Existing saves with enabled cheats keep them when acquiring the master switch.
   if (typeof s.developerMode !== "boolean") out.developerMode = DEV_OPTIONS.some(k => out[k] === true);
   if (!out.developerMode) for (const k of DEV_OPTIONS) out[k] = false;

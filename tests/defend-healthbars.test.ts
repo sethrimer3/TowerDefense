@@ -1,55 +1,72 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { healthbarEnemies, MAX_ENEMY_HEALTHBARS } from '../src/defend/healthbars.ts';
+import { barAlpha, collectHealthbars, edgeX, healthbarEnemies, HEALTHBAR_FADE, HEALTHBAR_HOLD } from '../src/defend/healthbars.ts';
 import { ENEMIES, type EnemyKind } from '../src/defend/catalog.ts';
 import { decodeSettings } from '../src/settings.ts';
 
-const enemy = (kind: EnemyKind, id: number, hp = ENEMIES[kind].hp) => ({ kind, id, hp, maxHp: ENEMIES[kind].hp });
+const enemy = (kind: EnemyKind, id: number, hp = ENEMIES[kind].hp) => ({ kind, id, hp, maxHp: ENEMIES[kind].hp, cd: 0, x: 5, y: 5 });
+const world = (enemies: any[], extra: any = {}) => ({
+  time: 0, enemies, soldiers: [], civilians: [], map: { buildings: [] }, hp: [], maxHp: [],
+  intact: () => true, towerCooldowns: new Map(), ...extra,
+}) as any;
 
-test('trivial enemies never get bars; selection follows the actual random wave roster', () => {
-  const sim: any = { wave: 1, spawnQueue: [], enemies: [enemy('roach', 1), enemy('orc', 2)] };
-  assert.deepEqual(healthbarEnemies(sim), []);
-  sim.enemies = [enemy('warlord', 3), enemy('darkKnight', 4)];
-  assert.deepEqual(healthbarEnemies(sim).map(e => e.kind), ['darkKnight']);
-  sim.spawnQueue = ['aegis'];
-  assert.deepEqual(healthbarEnemies(sim), []);
-  sim.spawnQueue = [];
-  assert.deepEqual(healthbarEnemies(sim), [], 'weak survivors do not acquire bars');
-  sim.wave++;
-  assert.deepEqual(healthbarEnemies(sim).map(e => e.kind), ['darkKnight']);
+test('always shows every living enemy; never shows none', () => {
+  const sim = world([enemy('orc', 1), enemy('roach', 2), { ...enemy('orc', 3), hp: 0 }, { ...enemy('orc', 4), leader: 1 }]);
+  assert.deepEqual(healthbarEnemies(sim, 'always').map(e => e.id), [1, 2]);
+  assert.deepEqual(healthbarEnemies(sim, 'never'), []);
 });
 
-test('bars are capped, prioritise wounded enemies, and ignore dead enemies and chain followers', () => {
-  const sim: any = { wave: 1, spawnQueue: [], enemies: Array.from({ length: 20 }, (_, i) => enemy('dragon', i + 1)) };
-  sim.enemies[19].hp = 20;
-  sim.enemies[18].leader = 1;
-  sim.enemies[17].hp = 0;
-  const bars = healthbarEnemies(sim);
-  assert.equal(bars.length, MAX_ENEMY_HEALTHBARS);
-  assert.equal(bars[0].id, 20);
-  assert.ok(!bars.some(e => e.id === 19 || e.id === 18));
-  assert.deepEqual(healthbarEnemies(sim).map(e => e.id), bars.map(e => e.id));
+test('attacking or taking damage shows a bar; healing alone does not', () => {
+  const a = enemy('orc', 1), b = enemy('orc', 2), c = { ...enemy('orc', 3), hp: 10 };
+  const sim = world([a, b, c]);
+  assert.deepEqual(healthbarEnemies(sim, 'action'), [], 'nothing shows before a trigger');
+  sim.time = 1; a.hp -= 5; b.cd = 1; c.hp = 20;
+  assert.deepEqual(healthbarEnemies(sim, 'action').map(e => e.id), [1, 2]);
 });
 
-test('healthbar preference persists and defaults on for older saves', () => {
-  assert.equal(decodeSettings({}).showHealthbars, true);
-  assert.equal(decodeSettings({ showHealthbars: false }).showHealthbars, false);
+test('health changes show a bar, healing included; attacks alone do not', () => {
+  const a = enemy('orc', 1), b = enemy('orc', 2), c = { ...enemy('orc', 3), hp: 10 };
+  const sim = world([a, b, c]);
+  healthbarEnemies(sim, 'change');
+  sim.time = 1; a.hp -= 5; b.cd = 1; c.hp = 20;
+  assert.deepEqual(healthbarEnemies(sim, 'change').map(e => e.id), [1, 3]);
 });
 
-test('bounded healthbar selection matches stable full sorting for large mixed crowds', () => {
-  const kinds = Object.keys(ENEMIES) as EnemyKind[];
-  for (let wave=1;wave<=8;wave++) {
-    const enemies = Array.from({length:2500},(_,i)=>({
-      ...enemy(kinds[(i*17+wave)%kinds.length],i),
-      hp: (i%29+1)*7,
-      ...(i%31===0 ? {hp:0} : {}),
-      ...(i%37===0 ? {leader:1} : {}),
-      ...(i%41===0 ? {burrow:1} : {}),
-    }));
-    const sim:any={wave,spawnQueue:[],enemies};
-    const threshold=Math.max(100,Math.max(...enemies.map(e=>ENEMIES[e.kind].cost))/4);
-    const expected=enemies.filter((e:any)=>e.hp>0 && !(e.burrow>0) && e.leader===undefined && ENEMIES[e.kind].cost>=threshold)
-      .sort((a,b)=>ENEMIES[b.kind].cost-ENEMIES[a.kind].cost || a.hp/a.maxHp-b.hp/b.maxHp || a.id-b.id).slice(0,MAX_ENEMY_HEALTHBARS);
-    assert.deepEqual(healthbarEnemies(sim),expected);
-  }
+test('a bar holds five seconds, fades over a quarter second, and pops back at once', () => {
+  assert.equal(barAlpha(0, HEALTHBAR_HOLD - .01, 'action'), 1);
+  assert.equal(barAlpha(0, HEALTHBAR_HOLD + HEALTHBAR_FADE / 2, 'action'), .5);
+  assert.equal(barAlpha(0, HEALTHBAR_HOLD + HEALTHBAR_FADE, 'action'), 0);
+  assert.equal(barAlpha(-Infinity, 0, 'always'), 1);
+  const a = enemy('orc', 1), sim = world([a]);
+  healthbarEnemies(sim, 'action');
+  sim.time = 1; a.hp -= 1; assert.equal(healthbarEnemies(sim, 'action').length, 1);
+  sim.time = 1 + HEALTHBAR_HOLD + HEALTHBAR_FADE + .01; assert.equal(healthbarEnemies(sim, 'action').length, 0);
+  sim.time += .1; a.hp -= 1; assert.equal(healthbarEnemies(sim, 'action').length, 1);
+});
+
+test('units, troops and buildings all get bars; the keep, houses and walls do not', () => {
+  const buildings = [{ id: 0, kind: 'keep' }, { id: 1, kind: 'house' }, { id: 2, kind: 'archerTower' }, { id: 3, kind: 'wall' }].map(b => ({ ...b, rect: { x: 2, y: 2, w: 1, h: 1 } }));
+  const sim = world([], {
+    soldiers: [{ id: 1, hp: 10, maxHp: 10, cd: 0, x: 3, y: 3 }], civilians: [{ id: 1, hp: 5, maxHp: 5, x: 4, y: 4 }],
+    map: { buildings }, hp: [100, 100, 100, 100], maxHp: [100, 100, 100, 100],
+  });
+  assert.equal(collectHealthbars(sim, 'always', 32), 3);
+  assert.equal(collectHealthbars(sim, 'action', 32), 0);
+  sim.time = .5; sim.towerCooldowns.set(2, 1);
+  assert.equal(collectHealthbars(sim, 'action', 32), 1, 'a tower that fires shows its bar');
+});
+
+test('the health edge walks brick by brick, skipping the mortar', () => {
+  assert.equal(edgeX(0), 1);
+  assert.equal(edgeX(.25), 5);
+  assert.equal(edgeX(.125), 2.5);
+  assert.equal(edgeX(1), 16);
+});
+
+test('the setting defaults to attacking or damage; the old toggle turned off becomes never', () => {
+  assert.equal(decodeSettings({}).healthbars, 'action');
+  assert.equal(decodeSettings({ showHealthbars: true }).healthbars, 'action');
+  assert.equal(decodeSettings({ showHealthbars: false }).healthbars, 'never');
+  assert.equal(decodeSettings({ showHealthbars: false, healthbars: 'always' }).healthbars, 'always');
+  assert.equal(decodeSettings({ healthbars: 'sometimes' }).healthbars, 'action');
 });

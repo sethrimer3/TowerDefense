@@ -405,7 +405,7 @@ export class SiegePage {
       now: this.now,
       reduceMotion: settings.reduceMotion,
       effects: !settings.effectsOff,
-      healthbars: settings.showHealthbars,
+      healthbars: settings.healthbars,
       simpleEnemies: settings.simpleEnemies,
       simpleTroops: settings.simpleTroops,
       mergedOutlines: settings.mergedOutlines,

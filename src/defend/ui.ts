@@ -21,7 +21,8 @@ import { pathById, type PathId } from "../knowledge-paths.ts";
 import { SIDE_UI, graftedGraph, mapCardHtml, mapCount, mapGraph, mapWeb, sharedBranches, specialtyCircle, treeAllocated, treeBeyond, treeCardHtml, treeStep, type SideKind, type SideUi } from "../ui/specialty.ts";
 import { UpgradeGraph } from "../ui/upgrade-graph.ts";
 import type { Save } from "../save.ts";
-import type { GridColor } from "../settings.ts";
+import { SETTINGS, type GridColor } from "../settings.ts";
+import type { HealthbarMode } from "./healthbars.ts";
 import { bannerReach, onFlag } from "./war-banner.ts";
 import { gravesNear } from "./necromancy.ts";
 import { meteorReach } from "./meteor.ts";
@@ -134,7 +135,7 @@ export type DefendHost = {
   devMode(): boolean;
   /** Dev: the enemy journal shows every species, discovered or not. */
   allJournal?(): boolean;
-  healthbars?(): boolean;
+  healthbars?(): HealthbarMode;
   /** Enemies, and your troops, drawn as plain squares. */
   simpleEnemies?(): boolean;
   simpleTroops?(): boolean;
@@ -150,7 +151,7 @@ export type DefendHost = {
   /** The tile grid's opacity while building, 0 when it's hidden. */
   gridLines?(): number;
   gridColor?(): GridColor;
-  setHealthbars?(value: boolean): void;
+  setHealthbars?(value: HealthbarMode): void;
   /** The board zooms in whole device pixels an art pixel (the Settings
    * page's Crisp pixel zoom, also the board's own checkbox). */
   crispZoom?(): boolean;
@@ -776,7 +777,7 @@ export class DefendPage {
     el.innerHTML = `<small>DEFEND SETTINGS</small>
       <div class="defend-setting"><span>Palette side</span><span class="defend-seg">
         <button data-side="left" aria-pressed="${side === "left"}">Left</button><button data-side="right" aria-pressed="${side === "right"}">Right</button></span></div>
-      <div class="defend-setting"><label for="defend-healthbars">Tough enemy healthbars</label><input type="checkbox" id="defend-healthbars" ${(this.host.healthbars?.() ?? true) ? "checked" : ""}></div>
+      <div class="defend-setting"><label for="defend-healthbars">${t("setting.healthbars")}</label><select id="defend-healthbars">${SETTINGS.healthbars.choices.map(([v]) => `<option value="${v}" ${(this.host.healthbars?.() ?? "action") === v ? "selected" : ""}>${t(`settings.healthbars.${v}`)}</option>`).join("")}</select></div>
       <div class="defend-setting"><span>Board view</span><button id="defend-reset-view">Reset zoom</button></div>`;
     el.querySelectorAll<HTMLButtonElement>("[data-side]").forEach((b) => {
       b.onclick = () => {
@@ -785,7 +786,7 @@ export class DefendPage {
         this.renderChrome();
       };
     });
-    el.querySelector<HTMLInputElement>("#defend-healthbars")!.onchange = (event) => this.host.setHealthbars?.((event.target as HTMLInputElement).checked);
+    el.querySelector<HTMLSelectElement>("#defend-healthbars")!.onchange = (event) => this.host.setHealthbars?.((event.target as HTMLSelectElement).value as HealthbarMode);
     el.querySelector<HTMLButtonElement>("#defend-reset-view")!.onclick = () => this.renderer?.resetCam();
   }
 
@@ -1561,7 +1562,7 @@ export class DefendPage {
       now: performance.now(),
       reduceMotion: this.host.reduceMotion(),
       effects: this.host.effects(),
-      healthbars: this.host.healthbars?.() ?? true,
+      healthbars: this.host.healthbars?.() ?? "action",
       simpleEnemies: this.host.simpleEnemies?.() ?? false,
       simpleTroops: this.host.simpleTroops?.() ?? false,
       mergedOutlines: this.host.mergedOutlines?.() ?? true,

@@ -155,7 +155,7 @@ try {
     }
     const canvas=document.querySelector('canvas'),r=new DefendRenderer(canvas);
     r.resize(720,840);
-    const opts={grid:0,weather:{rain:false},night:1,now:1000,reduceMotion:true,effects:true,healthbars:true};
+    const opts={grid:0,weather:{rain:false},night:1,now:1000,reduceMotion:true,effects:true,healthbars:'always'};
     // Lights bake a few a frame: settle them first, or consecutive frames
     // differ in their lighting rather than their combat.
     r.draw(map,sim,null,opts);r.lighting.bakePending(sim.solid,1000);
@@ -193,7 +193,7 @@ try {
     r.combatKey='';r.draw(map,sim,null,opts);
     reports.push({check:'same-tick bomb',...compare(bomb,capture())});
     // Settings and canvas dimensions independently invalidate screen pixels.
-    opts.healthbars=false;
+    opts.healthbars='never';
     canvas.width-=17;
     r.draw(map,sim,null,opts);const resized=capture();
     r.combatKey='';r.draw(map,sim,null,opts);

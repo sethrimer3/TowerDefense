@@ -649,7 +649,7 @@ export class AmbushBattlePage {
       now: this.now,
       reduceMotion: reduced,
       effects: !settings.effectsOff,
-      healthbars: settings.showHealthbars,
+      healthbars: settings.healthbars,
       simpleEnemies: settings.simpleEnemies,
       simpleTroops: settings.simpleTroops,
       mergedOutlines: settings.mergedOutlines,

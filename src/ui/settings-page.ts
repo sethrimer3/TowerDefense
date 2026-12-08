@@ -60,6 +60,13 @@ function resolutionControls(ctx: AppContext) {
     row.choices.map(([v]) => `<option value="${v}" ${value === v ? "selected" : ""}>${t(`settings.resolution.${v}`)}</option>`).join("") + `</select></label>`;
 }
 
+/** When units and buildings show their health bars. */
+function healthbarControls(ctx: AppContext) {
+  const row = SETTINGS.healthbars, value = ctx.save().settings.healthbars;
+  return `<label class="setting setting-grid" id="healthbars-row">${t("setting.healthbars")}<select id="${row.page.id}">` +
+    row.choices.map(([v]) => `<option value="${v}" ${value === v ? "selected" : ""}>${t(`settings.healthbars.${v}`)}</option>`).join("") + `</select></label>`;
+}
+
 /** How the building menu sizes as the board zooms. */
 function menuSizingControls(ctx: AppContext) {
   const row = SETTINGS.menuSizing, value = ctx.save().settings.menuSizing;
@@ -109,7 +116,7 @@ export function renderSettingsPage(ctx: AppContext) {
     `<div class="page-title"><small>${t("settings.tagline")}</small><h2>${t("nav.settings")}</h2></div>` +
     (ctx.shopInSettings() ? shopHtml(ctx.save(), ctx.clock()) : "") +
     `<div class="setting language-setting"><span>${t("settings.language")}</span><button id="language" class="language-current" aria-haspopup="dialog" aria-label="${t("settings.chooseLanguage")}">${LANGUAGES.find(l => l.code === settings.language)!.name} ▾</button></div>` +
-    section("gameplay", t("settings.gameplay"), GAMEPLAY.map((key) => control(key, ctx)).join("")) +
+    section("gameplay", t("settings.gameplay"), healthbarControls(ctx) + GAMEPLAY.map((key) => control(key, ctx)).join("")) +
     section("controls", t("settings.controls"), menuSizingControls(ctx) + CONTROLS.map((key) => control(key,ctx)).join("")) +
     section("display", t("settings.display"),
       PAGE.map((key) => control(key, ctx) + (key === "tileGrid" ? gridControls(ctx) : key === "highlightBuildings" ? highlightControls(ctx) : key === "dayNightCycle" ? daylightControls(ctx) : key === "crispZoom" ? resolutionControls(ctx) : "")).join("") +
@@ -185,6 +192,11 @@ export function renderSettingsPage(ctx: AppContext) {
   const sizing = el(SETTINGS.menuSizing.page.id) as HTMLSelectElement;
   sizing.onchange = () => {
     settings.menuSizing = sizing.value as typeof settings.menuSizing;
+    ctx.update();
+  };
+  const bars = el(SETTINGS.healthbars.page.id) as HTMLSelectElement;
+  bars.onchange = () => {
+    settings.healthbars = bars.value as typeof settings.healthbars;
     ctx.update();
   };
   el("replay-tutorial").onclick = () => ctx.replayTutorial();
