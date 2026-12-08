@@ -91,14 +91,16 @@ test("a blob carries its brood's health and dies whole, in a splat", () => {
   const e = sim.spawnAuxiliary("darkling", 20, 10)!;
   assert.equal(e.hp, 10); assert.ok(e.blob);
   assert.equal(enemyDamage(sim, e), 2);
+  const big = sim.spawnAuxiliary("largeDarkling", 22, 10)!;
+  sim.hurtEnemy(big, 20);
+  assert.equal(big.kind, "darkling", "it shrinks a kind as it wears away");
+  sim.hurtEnemy(big, 100);
   sim.hurtEnemy(e, 4);
   assert.equal(e.kind, "darkling");
-  sim.hurtEnemy(e, 3);
-  assert.equal(e.kind, "miniDarkling", "it shrinks a kind as it wears away");
-  sim.hurtEnemy(e, 100);
+  assert.ok(e.hp > 0);
   sim.step(1 / 30);
-  assert.equal(sim.enemies.length, 0, "no brood");
-  assert.equal(sim.slain.miniDarkling, 1);
+  assert.equal(sim.enemies.length, 1, "no brood");
+  assert.equal(sim.slain.darkling, 1);
   assert.ok(sim.effects.some(fx => fx.kind === "splat"));
 });
 
@@ -183,7 +185,8 @@ import { CELLS_H, CELLS_W } from "../src/defend/grid.ts";
 
 test("liquid blobs: radius by the cube root of mass, three kernels each, droplets from splashes", () => {
   assert.ok(Math.abs((1 - KERNEL_EDGE ** 2) ** 2 - 0.5) < 1e-12, "a lone kernel crosses the threshold at its edge share");
-  assert.ok(Math.abs(liquidRadius(1000) / liquidRadius(1) - 10) < 1e-9);
+  assert.ok(Math.abs(liquidRadius(1000) / liquidRadius(8) - 5) < 1e-9);
+  assert.equal(liquidRadius(1), liquidRadius(BLOB_SIM.minMass), "never drawn under the least mass");
   assert.equal(liquidMass({ kind: "darkling", hp: 3, maxHp: 6 }), 5, "a square Darkling's brood, by its health left");
   assert.equal(liquidMass({ kind: "darkling", hp: 7, maxHp: 10, blob: { t: 0 } }), 7);
   const kernels: number[][] = [];
@@ -254,4 +257,29 @@ test("a film round a fallen building is drawn back in, not dropped", () => {
   assert.ok(after > 8, `${after} kernels just after it fell`);
   for (let i = 0; i < 30; i++) count(t += 0.1);
   assert.equal(count(t += 0.1), 3, "drawn back in");
+});
+
+test("a blob worn below the least mass evaporates; a roster Mini is born that small", () => {
+  const sim = battle();
+  const e = sim.spawnAuxiliary("darkling", 20, 10)!;
+  sim.hurtEnemy(e, 5.5);
+  assert.equal(e.hp, 0, "4.5 left is under the least a blob may hold");
+  assert.ok(sim.effects.some(fx => fx.evaporate), "black motes on the wind");
+  const mini = sim.spawnAuxiliary("miniDarkling", 21, 10)!;
+  assert.equal(mini.hp, BLOB_SIM.minMass); assert.equal(mini.kind, "darkling");
+});
+
+test("a Blight Core reels in the nearest five blobs, swallows them and halves each blow", () => {
+  const sim = battle();
+  const core = sim.spawnAuxiliary("largeDarkling", 20, 10)!;
+  core.blob!.core = true;
+  const blobs = Array.from({ length: 7 }, (_, i) => sim.spawnAuxiliary("darkling", 20 + Math.cos(i) * (1 + i * 0.3), 10 + Math.sin(i) * (1 + i * 0.3))!);
+  for (const e of [core, ...blobs]) e.freeze = 60;
+  const before = core.hp;
+  for (let i = 0; i < 30 * 4; i++) sim.step(1 / 30);
+  assert.ok(core.hp > before + 40, `swallowed: ${core.hp}`);
+  assert.ok(sim.enemies.filter(e => e !== core).length <= 2, "the farthest two waited for room");
+  const m = core.hp;
+  sim.hurtEnemy(core, 20);
+  assert.ok(Math.abs(core.hp - (m - 10)) < 1e-9, "half of the blow");
 });

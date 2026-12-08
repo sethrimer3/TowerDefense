@@ -17,6 +17,10 @@
  *   the tip, while its body sinks into the film. When the building falls or
  *   the blob moves on, the film shrinks back and is drawn into the blob
  *   over 1.8 seconds.
+ * - **Blight Cores.** A blob reeled in by a core (`Enemy.blob.tether`) is a
+ *   teardrop: its round head leads toward the core and a tail of shrinking
+ *   kernels trails behind, longer as it speeds up. The core and its
+ *   threads are drawn over the liquid (`blight-core-art.ts`).
  * - **Merging.** Surface tension (the seams in `blob-field.ts`) holds
  *   pressing blobs apart until the battle merges them. Absorbed blobs
  *   (`DefendSim.blobFlows`) then slide into the blob that took them in, and
@@ -65,7 +69,7 @@ export function liquidMass(e: Pick<Enemy, "kind" | "hp" | "maxHp" | "blob">) {
   return brood * Math.max(0, Math.min(1, e.hp / Math.max(1e-9, e.maxHp)));
 }
 /** Radius in cells. */
-export const liquidRadius = (mass: number) => LIQUID.size * Math.cbrt(Math.max(0.5, mass));
+export const liquidRadius = (mass: number) => LIQUID.size * Math.cbrt(Math.max(BLOB_SIM.minMass, mass));
 
 type Creep = { x: number; y: number; angle: number; travelled: number; time: number; moved: number; wrap: number; wall: number; qx: number; qy: number; film: Float32Array | null; held: number; clinging: boolean };
 const creeps = sideTable<Enemy, Creep>("blobLiquid.creeps");
@@ -188,6 +192,18 @@ function splatBlob(field: BlobField, v: View, sim: LiquidSim, e: Enemy, time: nu
   const sway = still ? 0 : Math.sin(t * 1.3 + e.id * 1.7) * 0.12 * r;
   const k = v.a * v.px / KERNEL_EDGE, body = r * (1 + breath) * sink;
   const cx = e.x - hy * sway, cy = e.y + hx * sway;
+  // Reeled in by a Blight Core: a teardrop, round head first, its tail
+  // drawn out behind it the faster it flies.
+  const core = e.blob?.tether !== undefined ? sim.livingEnemy(e.blob.tether) : undefined;
+  if (core) {
+    const dx = core.x - e.x, dy = core.y - e.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
+    const C = BLOB_SIM.core, speed = Math.min(C.maxPull, C.pull * Math.max(0, t - (e.blob!.tetherT ?? t)));
+    const stretch = 0.4 + 0.6 * speed / C.maxPull;
+    field.add(sx(v, e.x), sy(v, e.y), r * 0.95 * k, 1, BODY);
+    for (const [back, size] of [[0.85, 0.68], [1.55, 0.46], [2.2, 0.28]] as const)
+      field.add(sx(v, e.x - ux * r * back * (0.6 + stretch)), sy(v, e.y - uy * r * back * (0.6 + stretch)), r * size * k, 0.8);
+    return;
+  }
   field.add(sx(v, cx), sy(v, cy), body * k, 1, BODY);
   // Front lobe reaching out, rear lobe hauled in half a cycle later.
   const reach = LIQUID.lobe + LIQUID.swing * Math.sin(phase) * moving;

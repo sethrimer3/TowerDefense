@@ -30,7 +30,7 @@ import { stepBlackHoles, stepPoison } from "./hostile-attacks.ts";
 import { stepTears, type Tear } from "./dark-blade.ts";
 import { isBlightSlime } from "./blight-slime.ts";
 import { BLIGHT_SPIDER, isBlightSpider } from "./blight-spider.ts";
-import { BLOB_SIM, blobEssence, blastBlob, initBlob, isBlobKind, kindForMass as kindForPiece, mergeBlobs, refit, type BlobPiece } from "./blobs.ts";
+import { BLOB_SIM, blobEssence, blastBlob, coreBorn, initBlob, isBlobKind, kindForMass as kindForPiece, mergeBlobs, pullBlob, refit, swallowBlobs, tetherBlobs, type BlobPiece } from "./blobs.ts";
 import { stepSiegeShots, type SiegeAim, type SiegeShot } from "./siege.ts";
 /** Real-time DEFEND simulation. Units move freely in continuous cell
  * coordinates (1 unit = 1 cell); the procedural city supplies the solid
@@ -203,7 +203,7 @@ export type Enemy = {
   aim?: SiegeAim;
   /** A Blob Darkling (`blobs.ts`): when it last merged or split. Its health
    * is its mass. Absent unless `DefendSim.blobs` made it. */
-  blob?: { t: number; into?: number; /** Surface tension worn down by pressing against other blobs (`BLOB_SIM.tension`). */ press?: number; /** The way it last meant to move. */ ax?: number; ay?: number };
+  blob?: { t: number; into?: number; /** Surface tension worn down by pressing against other blobs (`BLOB_SIM.tension`). */ press?: number; /** The way it last meant to move. */ ax?: number; ay?: number; /** A Blight Core burns in it (`BLOB_SIM.core`). */ core?: true; /** The core reeling it in on a thread, and when it caught it. */ tether?: number; tetherT?: number };
 };
 
 export type Soldier = {
@@ -321,7 +321,7 @@ export type Arrow = {
    * one, and where this leg of its flight began; absent otherwise. */
   chain?: { next: number[]; from: Point };
 };
-export type Effect = { kind: "boom" | "dust" | "spark" | "firework" | "steam" | "splat"; x: number; y: number; t: number; r: number; seed?: number; /** A Sigil tower's blue ice-fire burst. */ blue?: true; /** A Blob Darkling's splash: the mass flung, in health (`blob-liquid.ts`). */ blob?: number; /** Which way a blob splash's droplets fly, as an angle, and how far either side of it they spread; absent: all round. */ heading?: number; spread?: number };
+export type Effect = { kind: "boom" | "dust" | "spark" | "firework" | "steam" | "splat"; x: number; y: number; t: number; r: number; seed?: number; /** A Sigil tower's blue ice-fire burst. */ blue?: true; /** A Blob Darkling's splash: the mass flung, in health (`blob-liquid.ts`). */ blob?: number; /** Which way a blob splash's droplets fly, as an angle, and how far either side of it they spread; absent: all round. */ heading?: number; spread?: number; /** A blob worn too small, evaporating into black motes on the wind. */ evaporate?: true };
 /** A cannon shell in flight: lobbed from the tower to where the target was. */
 export type Shell = {
   chronoReleased?: true;
@@ -486,6 +486,8 @@ export class DefendSim {
   blobs = false;
   /** Blob pieces a blast broke off, released at the next sweep. */
   readonly blobPieces: BlobPiece[] = [];
+  /** Tethered blobs that reached their Blight Core this step. */
+  readonly blobSwallowed = new Set<Enemy>();
   /** Presentation: blobs flowing into the blob that absorbed them, aged by
    * `tick` for `BLOB_SIM.flow` seconds. */
   blobFlows: { x: number; y: number; mass: number; into: number; t: number }[] = [];
@@ -845,7 +847,7 @@ export class DefendSim {
       if (this.enemyLookupActive) for (const e of this.enemies) this.enemyLookup.set(e.id, e);
       if (!this.scenario?.passiveEnemies) for (const e of this.enemies) if (e.hp > 0) {
         const x = e.x, y = e.y;
-        stepEnemy(this, e, dt);
+        if (e.blob?.tether === undefined || !pullBlob(this, e, dt)) stepEnemy(this, e, dt);
         this.blight.travel(e, x, y);
         this.crowd.sync(e);
       }
@@ -1178,9 +1180,14 @@ export class DefendSim {
       this.waveSpawned++;
     }
     this.blobPieces.length = 0;
-    if (!this.blobs || this.time < this.blobMergeAt) return;
-    this.blobMergeAt = this.time + BLOB_SIM.mergePeriod;
-    const gone = mergeBlobs(this);
+    if (!this.blobs) return;
+    // Cores swallow what their threads brought in as it arrives.
+    const gone = this.blobSwallowed.size ? swallowBlobs(this) : new Set<Enemy>();
+    if (this.time >= this.blobMergeAt) {
+      this.blobMergeAt = this.time + BLOB_SIM.mergePeriod;
+      for (const e of mergeBlobs(this)) gone.add(e);
+      tetherBlobs(this);
+    }
     if (!gone.size) return;
     this.enemies = this.enemies.filter(e => !gone.has(e));
     // Absorbed, not killed: no kill, Essence, corpse or brood.
@@ -1216,7 +1223,7 @@ export class DefendSim {
       ...(ENEMIES[kind].shield ? { shieldHp: ENEMIES[kind].shield!.hp } : {}),
     };
     if (ENEMIES[kind].shield) this.shieldGenerators.push(enemy);
-    if (this.blobs && isBlobKind(kind)) initBlob(enemy, this.time);
+    if (this.blobs && isBlobKind(kind)) initBlob(enemy, this.time, coreBorn(this.wave, enemy.id, kind));
     if (this.enemyLookupActive) this.enemyLookup.set(enemy.id, enemy);
     return enemy;
   }
@@ -1489,6 +1496,8 @@ export class DefendSim {
     amount *= through(ENEMIES[e.kind].damageScale?.[element] ?? 1);
     if (e.brittle && e.freeze) amount *= SHATTER.brittle[1];
     if (e.venom) amount *= e.venom.more;
+    // A Blight Core's blob loses only part of each blow.
+    if (e.blob?.core) amount *= BLOB_SIM.core.guard;
     if (amount <= 0) return false;
     const hit = e.marked ? amount * (e.markDamage ?? SPOTTERS.mark[pathRank(this.bonuses.paths, "watchTower", "spotters")]) : amount;
     this.stats.current.dealt += Math.min(e.hp, hit);
@@ -1498,6 +1507,9 @@ export class DefendSim {
     }
     const massBefore = e.hp;
     e.hp -= hit;
+    // Worn below the least a blob may hold, it evaporates.
+    const evaporated = !!e.blob && e.hp > 0 && e.hp < BLOB_SIM.minMass;
+    if (evaporated) e.hp = 0;
     if (e.blob) {
       if (element === "explosion") blastBlob(this, e, hit); else refit(e);
       // Every blow sprays droplets (presentation): back towards a sword or
@@ -1512,7 +1524,9 @@ export class DefendSim {
     if (e.fortressPart) { const core = this.livingEnemy(e.fortressPart.core); if (core) refreshFortress(this, core); }
     if (e.hp <= 0) {
       const spider = isBlightSpider(e.kind);
-      this.effects.push({ kind: isBlightSlime(e.kind) || spider || e.blob ? "splat" : "spark", x: e.x, y: e.y, t: 0, r: enemySize(e) * (spider ? 1.6 : 1), ...(e.blob ? { blob: massBefore, seed: e.id } : {}) });
+      this.effects.push(evaporated
+        ? { kind: "splat", x: e.x, y: e.y, t: 0, r: enemySize(e), seed: e.id, evaporate: true }
+        : { kind: isBlightSlime(e.kind) || spider || e.blob ? "splat" : "spark", x: e.x, y: e.y, t: 0, r: enemySize(e) * (spider ? 1.6 : 1), ...(e.blob ? { blob: massBefore, seed: e.id } : {}) });
       if (e.venom) spreadVenom(this, e);
     }
     return true;
