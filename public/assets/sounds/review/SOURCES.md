@@ -92,6 +92,8 @@ Original Pixabay downloads. See the [Pixabay Content License](https://pixabay.co
 
 ## Terrain, movement, and warning candidates
 
+The game assets in this batch use short mono excerpts with edge fades and low-frequency cleanup. The sand pour supplies the grit layer, the sand scuffs and stone footfall are single steps, and each ice skid contains one scrape. Original download names are listed below.
+
 | Game asset | Original download | Pixabay listing |
 | --- | --- | --- |
 | impacts/sand-impact-01.mp3 | soumages-dry-dirt-crumble-impact-351843.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-dry-dirt-crumble-impact-351843/) |
