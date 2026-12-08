@@ -787,6 +787,7 @@ function drawEffect(b: Brush, fx: Effect) {
   if (fx.kind === "boom") return drawExplosion(c, px, fx);
   if (fx.kind === "firework") return drawFirework(b, fx);
   if (fx.kind === "steam") return drawSteam(b, fx, k);
+  if (fx.embers) return; // drawn over the liquid, with the cores
   if (fx.evaporate) return drawEvaporate(c, px, fx, k);
   if (fx.kind === "splat") { if (!(fx.blob && blobDarklingsOn() && blobField())) drawSlimeSplat(b, fx, k); return; }
   if (fx.kind === "dust" && fx.seed !== undefined) {

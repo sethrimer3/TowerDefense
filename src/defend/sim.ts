@@ -321,7 +321,7 @@ export type Arrow = {
    * one, and where this leg of its flight began; absent otherwise. */
   chain?: { next: number[]; from: Point };
 };
-export type Effect = { kind: "boom" | "dust" | "spark" | "firework" | "steam" | "splat"; x: number; y: number; t: number; r: number; seed?: number; /** A Sigil tower's blue ice-fire burst. */ blue?: true; /** A Blob Darkling's splash: the mass flung, in health (`blob-liquid.ts`). */ blob?: number; /** Which way a blob splash's droplets fly, as an angle, and how far either side of it they spread; absent: all round. */ heading?: number; spread?: number; /** A blob worn too small, evaporating into black motes on the wind. */ evaporate?: true };
+export type Effect = { kind: "boom" | "dust" | "spark" | "firework" | "steam" | "splat"; x: number; y: number; t: number; r: number; seed?: number; /** A Sigil tower's blue ice-fire burst. */ blue?: true; /** A Blob Darkling's splash: the mass flung, in health (`blob-liquid.ts`). */ blob?: number; /** Which way a blob splash's droplets fly, as an angle, and how far either side of it they spread; absent: all round. */ heading?: number; spread?: number; /** A blob worn too small, evaporating into black motes on the wind. */ evaporate?: true; /** A Blight Core guttering out: fiery embers instead. */ embers?: true };
 /** A cannon shell in flight: lobbed from the tower to where the target was. */
 export type Shell = {
   chronoReleased?: true;
@@ -1521,6 +1521,11 @@ export class DefendSim {
         const aim = dx * dx + dy * dy > 1e-6 ? { heading: blast ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx), spread: blast ? 1.9 : 1.15 } : {};
         this.effects.push({ kind: "splat", x: e.x, y: e.y, t: 0, r: enemySize(e), blob: hit * (blast ? 2 : 1), seed: (e.id * 977 + Math.round(this.time * 60)) | 0, ...aim });
       }
+    }
+    // Worn too thin to hold its eye, a Blight Core gutters out in embers.
+    if (e.blob?.core && e.hp > 0 && e.hp < BLOB_SIM.core.hold) {
+      delete e.blob.core;
+      this.effects.push({ kind: "splat", x: e.x, y: e.y, t: 0, r: enemySize(e), seed: e.id * 31 + 7, evaporate: true, embers: true });
     }
     if (flash) e.flash = 0.12;
     if (e.fortressPart) { const core = this.livingEnemy(e.fortressPart.core); if (core) refreshFortress(this, core); }

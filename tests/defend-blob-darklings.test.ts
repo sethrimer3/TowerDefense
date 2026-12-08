@@ -66,7 +66,7 @@ import { DefendSim, type Levels } from "../src/defend/sim.ts";
 import { generateCity } from "../src/defend/citygen.ts";
 import { defaultLayout, fitLayout } from "../src/defend/layout.ts";
 import { waveDifficulty } from "../src/defend/waves.ts";
-import { BLOB_MASS, BLOB_SIM, blobDamage, kindForMass, mergeBlobs } from "../src/defend/blobs.ts";
+import { BLOB_MASS, BLOB_SIM, blobDamage, coreBorn, kindForMass, mergeBlobs } from "../src/defend/blobs.ts";
 import { enemyDamage } from "../src/defend/enemy-abilities.ts";
 
 function battle(blobs = true) {
@@ -271,8 +271,8 @@ test("a blob worn below the least mass evaporates; a roster Mini is born that sm
 
 test("a Blight Core reels in the nearest five blobs, swallows them and halves each blow", () => {
   const sim = battle();
-  const core = sim.spawnAuxiliary("largeDarkling", 20, 10)!;
-  core.blob!.core = true;
+  const core = sim.spawnAuxiliary("significantDarkling", 20, 10)!;
+  core.blob!.core = true; core.hp = core.maxHp = BLOB_SIM.core.born;
   const blobs = Array.from({ length: 7 }, (_, i) => sim.spawnAuxiliary("darkling", 20 + Math.cos(i) * (1 + i * 0.3), 10 + Math.sin(i) * (1 + i * 0.3))!);
   for (const e of [core, ...blobs]) e.freeze = 60;
   const before = core.hp;
@@ -282,4 +282,18 @@ test("a Blight Core reels in the nearest five blobs, swallows them and halves ea
   const m = core.hp;
   sim.hurtEnemy(core, 20);
   assert.ok(Math.abs(core.hp - (m - 10)) < 1e-9, "half of the blow");
+});
+
+test("a Blight Core needs mass to hold its eye: Majors and up are born with it, and it gutters out in embers when worn thin", () => {
+  const sim = battle();
+  sim.wave = 12;
+  const core = sim.spawnAuxiliary("significantDarkling", 20, 10)!;
+  core.blob!.core = true; core.hp = core.maxHp = BLOB_SIM.core.born;
+  sim.hurtEnemy(core, 60);
+  assert.ok(core.blob!.core, "half of 60 leaves 470");
+  sim.hurtEnemy(core, 60);
+  assert.equal(core.blob!.core, undefined, "440 can't hold it");
+  assert.ok(core.hp > 0, "the blob lives on");
+  assert.ok(sim.effects.some(fx => fx.embers));
+  assert.equal(coreBorn(12, 1, "darkling"), false, "small kinds never carry one");
 });

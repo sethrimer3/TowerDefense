@@ -61,12 +61,15 @@ export const BLOB_SIM = {
    * Worn below it, a blob evaporates (dies, blown away as black motes); a
    * Mini Darkling from a roster is born this size. */
   minMass: 5,
-  /** Blight Cores: a blob in waves from `coreWave` on, by its id, one in
-   * `1 / coreChance`, carries a burning core. It reels in the nearest
-   * `tethers` blobs within `reach` cells on fiery threads, faster and
-   * faster (`pull` cells a second squared, up to `maxPull`), swallowing
-   * each it reaches, up to `maxMass`, and takes `guard` of every blow. */
-  core: { wave: 5, chance: 0.02, tethers: 5, reach: 3.5, pull: 2.5, maxPull: 3.5, guard: 0.5 },
+  /** Blight Cores: a Major or Significant blob in waves from `wave` on, by
+   * its id, one in `1 / chance`, carries a burning eye of a core and is
+   * born with at least `born` mass. It reels in the nearest `tethers`
+   * blobs within `reach` cells on fiery threads, faster and faster (`pull`
+   * cells a second squared, up to `maxPull`), swallowing each it reaches,
+   * up to `maxMass`, and takes `guard` of every blow. Worn under `hold`
+   * mass, too little to hold the eye, the core gutters out in embers and
+   * the blob goes on without it. */
+  core: { wave: 5, chance: 0.06, born: 500, hold: 450, tethers: 5, reach: 3.5, pull: 2.5, maxPull: 3.5, guard: 0.5 },
   /** Seconds an absorbed blob is drawn flowing into its new body. */
   flow: 0.3,
   /** Share of its mass a blow must take to fling droplets, and the most
@@ -109,16 +112,16 @@ export const blobEssence = (pooled: number) => Math.max(1, Math.round(pooled * B
 
 /** Makes a newly made Darkling a blob carrying its brood's mass. */
 export function initBlob(e: Enemy, time: number, core = false) {
-  const mass = Math.max(BLOB_SIM.minMass, BLOB_MASS[e.kind as BlobKind]);
+  const mass = Math.max(core ? BLOB_SIM.core.born : BLOB_SIM.minMass, BLOB_MASS[e.kind as BlobKind]);
   e.hp = e.maxHp = mass;
   e.blob = core ? { t: time, core: true } : { t: time };
   refit(e);
 }
 
 /** Whether a blob of `kind` made in `wave` with id `id` carries a Blight
- * Core: by its id, no random draw. Minis never do. */
+ * Core: Majors and Significants only, by its id, no random draw. */
 export const coreBorn = (wave: number, id: number, kind: EnemyKind) =>
-  wave >= BLOB_SIM.core.wave && kind !== "miniDarkling" && idHash(id, 17) < BLOB_SIM.core.chance;
+  wave >= BLOB_SIM.core.wave && (kind === "majorDarkling" || kind === "significantDarkling") && idHash(id, 17) < BLOB_SIM.core.chance;
 
 /** Sets a blob's kind from its mass. */
 export function refit(e: Enemy) {
