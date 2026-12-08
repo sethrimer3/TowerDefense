@@ -887,6 +887,9 @@ A workshop whose masons leave to repair the city. It begins with two masons and 
 ### Mason
 A Repair shop's worker. Masons repair damaged buildings and towers and rebuild destroyed ones; Wall masonry lets them mend walls, gates and wall ballistas.
 
+### Rebuild bar
+The yellow four-brick bar over a fallen building that Masons are rebuilding, under its scaffolding; a brick drops into place for each quarter of the work.
+
 ### Mending
 The Repair shop's initial skill: masons repair and rebuild every building and tower, and repair the keep while it stands. It replaced Carpentry and Advanced carpentry.
 

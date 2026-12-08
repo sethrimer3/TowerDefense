@@ -102,6 +102,7 @@ import { MagicForestArt } from "./magic-forest-art.ts";
 import { hasMagicForest } from "./magic-forest.ts";
 import { PaintBox } from "./paint-box.ts";
 import { drawHealthbars, type HealthbarMode } from "./healthbars.ts";
+import { drawRebuildBars, drawScaffolds, trackRebuilds } from "./rebuild-art.ts";
 import { CrystalCavesArt } from "./crystal-caves-art.ts";
 import { MistwoodArt } from "./mistwood-art.ts";
 import { hasMistwood } from "./mistwood.ts";
@@ -687,6 +688,7 @@ export class DefendRenderer {
     if (sim) this.outline?.drawContours(this.ctx, opts.reduceMotion ? 0 : opts.now / 1000, !!opts.pixelPortals);
     if (sim && this.lit && opts.sheen !== false) this.outline?.shineContours(this.ctx, this.lighting);
     // Health bars over the trees and contours, live each frame (not cached with combat).
+    if (sim && opts.healthbars !== "never") drawRebuildBars({ c: this.ctx, px: this.px }, sim, opts.reduceMotion);
     if (sim && opts.healthbars) drawHealthbars({ c: this.ctx, px: this.px }, sim, opts.healthbars, opts.reduceMotion);
     opts.markers?.(this.ctx,this.px);
     this.rallyFlag.draw(this.ctx, this.px, sim, sim?.warBanner?.flag && !opts.hideBanner ? sim.warBanner : null, opts);
@@ -1054,6 +1056,9 @@ export class DefendRenderer {
   private drawBattle(map: CityMap, sim: DefendSim, opts: DrawOptions) {
     const weather = opts.weather;
     this.drawBattleGround(map, sim, weather, opts.night, opts.sun);
+    // Scaffolding over the rubble masons are rebuilding, lit with the ground.
+    trackRebuilds(sim, opts.reduceMotion);
+    drawScaffolds({ c: this.ctx, px: this.px }, sim);
     if (opts.tint?.strength) {
       this.ctx.save();
       this.ctx.globalCompositeOperation = 'soft-light';
