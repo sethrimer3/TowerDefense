@@ -5,8 +5,8 @@
  * Each light's pool is baked once into a small field: radial falloff, cut by
  * every standing wall and building between the flame and the sample (that is
  * what makes buildings cast shadows), then softened. A tower's light ignores
- * its own building but is blocked by the four corner pillars holding up its
- * roof, so it throws four long shadows out into the street. Bakes are redone
+ * its own building; an archer tower's lantern hangs outside its crow's
+ * nest instead. Bakes are redone
  * only for lights near cells that fell or were rebuilt.
  *
  * Unit shadows stay cheap enough for hundreds of enemies: while baking, each
@@ -25,6 +25,7 @@ import { FIELD_H, FIELD_W, LightField, RES, poolSamples, type PoolSamples } from
 import { cellPieces } from "./paint-box.ts";
 import { FLAME, artPen, fireTongues } from "./pixel-fx.ts";
 import { angled } from "./angle-view.ts";
+import { NEST } from "./angle-recipes.ts";
 
 export type LightKind = "lantern" | "archerTower" | "cannonTower" | "watchTower" | "wizardTower" | "mageGuild" | "door";
 export type Light = {
@@ -47,6 +48,10 @@ export type Light = {
   /** How far up (cells) Angle view raises the flame onto its wall, when
    * it isn't `WALL_RISE` (the city wall's sconces). */
   rise?: number;
+  /** How far up (cells) its flame is drawn from its pool's source with
+   * Angle view off: an archer tower's lantern, lit just south of its lot
+   * but hung on the rail of the nest drawn inside it. */
+  hang?: number;
 };
 
 const SWAY = LIGHTING_CONFIG.glow.swayOffset;
@@ -104,28 +109,23 @@ function buildingLights(map: CityMap, b: Building): NewLight[] {
   return door ? [{ kind: "door", x: door.x, y: door.y, radius: 4.5, strength: 0.85, owner: b.id, inside: false, pillars: [] }] : [];
 }
 
-/** A fire inside a tower. An archer tower's roof stands on four corner
- * pillars, which block it. */
+/** A fire inside a tower; an archer tower's lantern instead, hung outside
+ * the south rail of its open crow's nest at deck height (`NEST`). A fire
+ * in the nest itself would burn among the archers and, lighting its own
+ * building, wash the nest's black outline in glow. */
 function towerFire(b: Building, radius: number): NewLight {
   const r = b.rect;
-  const inset = 0.22;
+  if (isArcherTower(b.kind))
+    return { kind: "archerTower", x: r.x + r.w / 2, y: r.y + r.h + 0.05, radius, strength: 1, owner: b.id, inside: false, pillars: [], rise: 0.05 + (NEST.z + 2) / ART, hang: 0.05 + 2.5 / ART };
   return {
-    kind: (isWizardTower(b.kind) ? "wizardTower" : isArcherTower(b.kind) ? "archerTower" : isCannonTower(b.kind) ? "cannonTower" : isMageHall(b.kind) ? "mageGuild" : b.kind) as LightKind,
+    kind: (isWizardTower(b.kind) ? "wizardTower" : isCannonTower(b.kind) ? "cannonTower" : isMageHall(b.kind) ? "mageGuild" : b.kind) as LightKind,
     x: r.x + r.w / 2,
     y: r.y + r.h / 2,
     radius,
     strength: 1,
     owner: b.id,
     inside: true,
-    pillars:
-      isArcherTower(b.kind)
-        ? [
-            [r.x + inset, r.y + inset, 0.2],
-            [r.x + r.w - inset, r.y + inset, 0.2],
-            [r.x + inset, r.y + r.h - inset, 0.2],
-            [r.x + r.w - inset, r.y + r.h - inset, 0.2],
-          ]
-        : [],
+    pillars: [],
   };
 }
 
@@ -912,14 +912,14 @@ export class DefendLighting {
   drawFlames(c: CanvasRenderingContext2D, { px, now, reduceMotion, intact }: LightFrame) {
     this.flameSprite ??= makeFlameSprite();
     const slant = angled(), lit = this.lights.filter((l) => this.active(l, intact) && !(l.back && slant));
-    const rise = (l: Light) => (slant && !l.inside ? -(l.rise ?? WALL_RISE) : 0);
+    const rise = (l: Light) => (slant && !l.inside ? -(l.rise ?? WALL_RISE) : -(l.hang ?? 0));
     c.save();
     c.globalCompositeOperation = "lighter";
     for (const l of lit) {
       const f = getTorchFlicker({ x: l.id * 7, y: l.id * 13 }, now, reduceMotion);
       const sway = getTorchSway({ x: l.id * 7, y: l.id * 13 }, now, reduceMotion);
       const b = this.burn(l);
-      const r = px * (l.kind === "lantern" || l.kind === "door" ? 0.9 : 1.4) * f * (0.4 + 0.6 * b);
+      const r = px * (l.kind === "lantern" || l.kind === "door" || l.kind === "archerTower" ? 0.9 : 1.4) * f * (0.4 + 0.6 * b);
       c.globalAlpha = Math.min(1, 0.7 * f * b);
       c.drawImage(this.flameSprite, (l.x + sway.x) * px - r, (l.y + rise(l) + sway.y) * px - r, r * 2, r * 2);
     }
@@ -929,7 +929,7 @@ export class DefendLighting {
     const dot = artPen(c, (px * ART) / TORCH_FIRE_ART), t = reduceMotion ? 0 : now / 1000;
     for (const l of lit) {
       const sway = getTorchSway({ x: l.id * 7, y: l.id * 13 }, now, reduceMotion), b = this.burn(l);
-      const small = l.kind === "lantern" || l.kind === "door";
+      const small = l.kind === "lantern" || l.kind === "door" || l.kind === "archerTower";
       c.globalAlpha = Math.min(1, b);
       fireTongues(c, dot, TORCH_FIRE, Math.round((l.x + sway.x) * TORCH_FIRE_ART), Math.round((l.y + rise(l) + sway.y * 0.5) * TORCH_FIRE_ART) + 1, l.id * 7919 + 17, t, (small ? 0.7 : 1) * (0.4 + 0.6 * b) * sway.stretch);
     }

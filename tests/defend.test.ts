@@ -386,15 +386,18 @@ test('saves round-trip and reject tampered layouts', () => {
   assert.deepEqual(decodeDefendSave({ tiles: [], keep: { x: 4, y: 6 } }).layout, startingLayout());
 });
 
-test('city lights: tower fires with corner pillars, lanterns hung on houses', async () => {
+test('city lights: a crow\'s nest lantern outside its tower, lanterns hung on houses', async () => {
   const { cityLights, roadStones } = await import('../src/defend/lighting.ts');
   let l = squareCity();
   l = placeStructure(l, 'archerTower', l.keep.tx, l.keep.ty - 3)!;
   const map = mapOf(l);
   const lights = cityLights(map);
   const archer = lights.find((x) => x.kind === 'archerTower')!;
-  assert.equal(archer.pillars.length, 4, 'four corner pillars');
-  assert.ok(archer.inside, 'the tower does not shadow its own fire');
+  const tower = map.buildings[archer.owner].rect;
+  // Hung outside the nest's south rail, so its glow never washes the nest's own outline.
+  assert.ok(!archer.inside, 'the lantern is outside its tower');
+  assert.ok(archer.y > tower.y + tower.h && archer.y < tower.y + tower.h + 0.2);
+  assert.ok(archer.x > tower.x && archer.x < tower.x + tower.w);
   const lanterns = lights.filter((x) => x.kind === 'lantern' && map.buildings[x.owner].kind === 'house');
   assert.ok(lanterns.length >= 4);
   for (const a of lanterns) {
