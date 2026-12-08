@@ -1311,10 +1311,10 @@ nav button > span img { display: block; width: 42px; height: 42px; max-width: 10
 .training-table { display: grid; gap: 8px; }
 .training-group { margin: 6px 0 0; font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #9aa6b6; }
 .training-group:first-child { margin-top: 0; }
-.training-row { display: grid; grid-template-columns: minmax(52px, 1fr) minmax(42px, auto) 18px minmax(42px, auto) minmax(64px, auto) 30px; align-items: center; gap: 6px; }
+.training-row { display: grid; grid-template-columns: minmax(52px, 1fr) minmax(80px, 1fr) minmax(64px, auto); align-items: center; gap: 6px; }
 /* The Training tab's specks sit behind the rows. */
 .training-particles { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; border-radius: inherit; }
-.training-row.active .training-box.next { border-color: #c0483c; color: #ffb3a6; }
+.training-row.active .training-values { border-color: #c0483c; color: #ffb3a6; }
 /* A rank in work: its time left, and its smiths, one fewer or one more. */
 .training-work { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
 .smith-count { display: flex; align-items: center; justify-content: space-between; gap: 4px; font-size: 11px; }
@@ -1325,9 +1325,8 @@ nav button > span img { display: block; width: 42px; height: 42px; max-width: 10
 
 .training-label { font-size: 11px; letter-spacing: 1px; color: #e3d2ad; }
 .training-label small { display: block; font-size: 9px; letter-spacing: .5px; color: #9aa6b6; }
+.training-values { text-align: center; }
 .training-box { padding: 6px 8px; min-height: 30px; display: grid; place-items: center; border: 1px solid #4a5566; border-radius: 8px; background: #111925; font-size: 12px; color: #dfe5ee; }
-.training-box.next { border-color: #6e9a70; color: #b8f0b4; }
-.training-arrow { text-align: center; color: var(--gold); font-size: 14px; }
 button.training-cost { border-color: #d8b572; color: #ffe1a1; background: #2b2718; font-size: 10px; letter-spacing: .5px; }
 button.training-cost:disabled { border-color: #4a5566; color: #7c8898; background: #111925; }
 
@@ -1438,7 +1437,6 @@ nav button { position: relative; }
 .ledger-empty { margin: 24px 0; text-align: center; font-size: 11px; }
 .ledger-card { gap: 8px; padding: 9px 8px; margin: 0; }
 .ledger-card > div { min-width: 0; }
-.ledger-next { display: block; margin-top: 3px; }
 .ledger-card h3, .ledger-skill h3 { margin: 2px 0 3px; font-size: 13px; }
 .ledger-card p, .ledger-skill p { margin: 0; font-size: 10px; line-height: 1.5; }
 .ledger-card > canvas { width: 32px; height: 32px; }
@@ -1450,7 +1448,7 @@ nav button { position: relative; }
 .ledger-glyph { flex: none; display: grid; place-items: center; width: 30px; height: 30px; font-size: 15px; }
 .ledger-stamp { flex: none; font-size: 8px; letter-spacing: 1px; text-transform: uppercase; padding: 3px 5px; }
 .ledger-half .training-group { margin: 6px 0 0; }
-.ledger-half .training-row { grid-template-columns: minmax(52px, 1fr) minmax(40px, auto) 14px minmax(40px, auto) minmax(64px, auto); gap: 5px; }
+.ledger-half .training-row { grid-template-columns: minmax(52px, 1fr) minmax(80px, 1fr) minmax(64px, auto); gap: 5px; }
 @media (max-width: 760px) {
   .ledger-body { display: block; overflow-y: auto; }
   .ledger-half { overflow: visible; margin-bottom: 8px; }
@@ -1462,7 +1460,6 @@ nav button { position: relative; }
   .ledger-card > canvas { display: none; }
 }
 .ledger-heading small { display: block; margin-top: 4px; letter-spacing: 1px; font-size: 10px; text-transform: none; }
-.training-row { grid-template-columns: minmax(52px, 1fr) minmax(42px, auto) 18px minmax(42px, auto) minmax(64px, auto); }
 
 /* ── MINE ───────────────────────────────────────────────────────────── */
 /* Like DEFEND, the mine never scrolls: its view fills the tab. */
@@ -1785,6 +1782,7 @@ nav button { position: relative; }
 .path-banner h4 { margin: 0; font-size: 11px; letter-spacing: .5px; }
 .path-banner small { display: block; margin-top: 2px; font-size: 8px; line-height: 1.35; }
 .path-tree .path-node { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 0; min-width: 0; width: 100%; font-size: 9px; line-height: 1.25; }
+.path-tree .path-name { margin-top: 3px; }
 .path-node b { font-size: 9px; letter-spacing: 1px; }
 .path-name { display: block; max-width: 100%; overflow-wrap: anywhere; }
 .path-medal { display: grid; place-items: center; width: 38px; height: 38px; box-sizing: border-box; }

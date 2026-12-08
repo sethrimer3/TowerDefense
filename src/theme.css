@@ -837,14 +837,6 @@ dialog {
     inset 0 2px 4px #000,
     0 1px 0 #ffd9a014;
 }
-.training-box.next {
-  border-color: #4f6b3a;
-  color: #c4e6a0;
-  text-shadow: 0 0 6px #7ac24a60;
-}
-.training-arrow {
-  color: #c79f5c;
-}
 button.training-box {
   border: 2px solid #150f0a;
 }
@@ -856,7 +848,7 @@ button.training-cost:disabled {
     var(--wood),
     #2a1c12;
 }
-.training-row.active .training-box.next {
+.training-row.active .training-values {
   border-color: #b8442e;
   color: #ffc0a8;
   text-shadow: 0 0 6px #ff5a3a60;
@@ -2102,6 +2094,9 @@ dialog::backdrop {
 .ug-node canvas { width: 30px; height: 30px; image-rendering: pixelated; pointer-events: none; }
 .ug-node > b { position: absolute; right: 2px; bottom: 0; font-size: 9px; color: var(--hue, #f4d999); text-shadow: 0 1px 0 #000, 1px 0 0 #000; pointer-events: none; }
 .ug-node > small { position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%); white-space: nowrap; font-size: 8px; color: #c7a8ff; text-shadow: 0 1px 0 #000; pointer-events: none; }
+:is(.defend-specialty, .banner-research) .ug-node > small { top: calc(100% + 7px); }
+:is(.defend-specialty, .banner-research) .ug-node > small,
+.path-tree .path-name { text-shadow: -1px 0 0 #000, 1px 0 0 #000, 0 -1px 0 #000, 0 1px 0 #000; }
 .ug-node.owned { box-shadow: inset 0 0 0 2px #f2c95a, inset 0 0 10px #f2c95a40, 0 0 10px #f2c95a60, 0 2px 0 #000; background: #1d1608; }
 .ug-node.next { box-shadow: inset 0 0 0 2px #e9fbff, inset 0 0 10px #57d6e050, 0 0 12px #57d6e090, 0 2px 0 #000; }
 .ug-node.locked { filter: grayscale(0.7) brightness(0.55); }

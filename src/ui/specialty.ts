@@ -1,6 +1,8 @@
+import { upgradeStats, upgradeValues } from "./upgrade-values.ts";
+import { pathEffect } from "./study-effects.ts";
 import { isEconomyBuilding, economyTree } from "./economy-tree.ts";
 import { civilianHp, rebuildSeconds, WATCHMAN } from "../defend/catalog.ts";
-import { REPAIR, REPAIR_PATHS, repairAllocated, repairCrew, respecRepair, undoRepair, upgradeRepair, type RepairRanks, type RepairPathId } from "../repair-upgrades.ts";
+import { REPAIR, repairRank, REPAIR_PATHS, repairAllocated, repairCrew, respecRepair, undoRepair, upgradeRepair, type RepairRanks, type RepairPathId } from "../repair-upgrades.ts";
 import {CHRONO,CHRONO_PATHS,chronoAllocated,chronoRank,respecChrono,undoChrono,upgradeChrono,type ChronoRanks,type ChronoPathId} from "../chrono-upgrades.ts";
 import type { CircleState } from "../magic-circle/formation.ts";
 /** A building's upgrades as the player meets them: what a path does to the
@@ -349,7 +351,12 @@ export function treeCardHtml(save: Save, kind: PaletteItem | "wallSpikes", wear:
   let title: string, text: string, level = "", stats = "", partners = "";
   if (n.kind && !n.path || n.soon) {
     ({ title, text } = nodeText(save, n));
-    if (n.kind && n.kind !== "wallSpikes") stats = kindStats(save, n.kind as PaletteItem, n.kind === kind ? wear?.path : undefined, n.kind === kind ? wear?.rank : 0);
+    if (n.kind && n.kind !== "wallSpikes") {
+      const current = kindStats(save, kind, wear?.path, wear?.rank);
+      const after = kindStats(save, n.kind);
+      stats = n.state === "owned" ? upgradeStats(current) : current === after
+        ? upgradeValues(ITEM_NAMES[kind], ITEM_NAMES[n.kind]) : upgradeStats(current, after);
+    }
     if (n.step?.type === "merge" && n.state !== "owned") {
       const found = mergePartners(save.defend, kind as never, wear);
       if (found.length) {
@@ -360,9 +367,18 @@ export function treeCardHtml(save: Save, kind: PaletteItem | "wallSpikes", wear:
   } else {
     const p = pathById(n.path!), r = p.ranks[n.rank! - 1], becomes = n.kind && n.kind !== kind ? n.kind as PaletteItem : undefined;
     title = `${n.kind ? `${ITEM_NAMES[n.kind as PaletteItem]}: ` : ""}${p.name} ${ROMAN[n.rank!]}: ${r.name}`;
-    text = `${becomes ? `Becomes a ${ITEM_NAMES[becomes]} (${TROOPS[becomes as keyof typeof TROOPS] ?? "a tower"}). ` : ""}${p.motto}. ${r.text}`;
+    const currentRank = wear?.path === p.id ? wear.rank : 0;
+    const effect = pathEffect(p.id, currentRank, n.state === "owned" ? currentRank : n.rank);
+    text = `${becomes ? `Becomes a ${ITEM_NAMES[becomes]} (${TROOPS[becomes as keyof typeof TROOPS] ?? "a tower"}). ` : ""}${effect ?? r.text}`;
     level = `Level ${n.rank} / ${p.ranks.length}`;
-    if (kind !== "wallSpikes") stats = `At this rank: ${kindStats(save, (becomes ?? kind) as PaletteItem, p.id, n.rank)}`;
+    if (!effect && kind !== "wallSpikes") {
+      const current = kindStats(save, kind, wear?.path, wear?.rank);
+      const after = kindStats(save, becomes ?? kind, p.id, n.rank);
+      stats = upgradeStats(current, n.state === "owned" ? current : after);
+      if (n.state !== "owned" && current === after) {
+        stats = upgradeValues(currentRank ? `Rank ${currentRank}` : "Off", `Rank ${n.rank}`);
+      }
+    }
   }
   const undoable = n.state === "owned" && !!undoTo(kind as never, wear, n.id);
   const back = undoable ? undoRefund(kind as never, wear, n.id) : 0;
@@ -460,7 +476,14 @@ function sideCardHtml<Id extends string>(save: Save, tree: SideTree<Id>, ranks: 
     : rank === have + 1 ? `<button class="ug-buy" data-ug-buy="${id}" ${can ? "" : "disabled"}>Buy · ${free ? "Free" : `${cost.toLocaleString("en")} Knowledge`}</button>${can ? AGAIN_BUY : ""}`
     : `<span class="ug-locked">Locked: buy the one before it · ${cost.toLocaleString("en")} Knowledge</span>`;
   const at = { ...ranks, [p.id]: rank } as Ranks<Id>;
-  return `<div class="ug-card-head"><b>${p.name} ${ROMAN[rank]}: ${step.name}</b><small>Level ${rank} / ${p.ranks.length}</small></div><p>${p.motto}. ${step.text}</p><p class="ug-stats">At this rank: ${stats(at)}</p><div class="ug-card-foot" data-ug-ignore>${state}</div>`;
+  const current = stats(ranks), after = stats(at);
+  const owned = rank <= have;
+  const values = owned ? upgradeStats(current) : current !== after ? upgradeStats(current, after)
+    : p.ranks.length === 1 ? upgradeValues("Off", "On") : upgradeValues(`Rank ${have}`, `Rank ${rank}`);
+  const detail = tree.root === "k:chronoTower" && ["storage", "focus", "amplify"].includes(p.id)
+    || tree.root === "k:nanoTower" || tree.root === "k:keep" && p.id === "bastions"
+    ? "" : `<p>${step.text}</p>`;
+  return `<div class="ug-card-head"><b>${p.name} ${ROMAN[rank]}: ${step.name}</b><small>Level ${rank} / ${p.ranks.length}</small></div>${detail}<p class="ug-stats">${values}</p><div class="ug-card-foot" data-ug-ignore>${state}</div>`;
 }
 
 const KEEP_TREE: SideTree<KeepPathId> = { root: "k:keep", icon: "keep", every: "This building", paths: KEEP_PATHS };
@@ -696,7 +719,8 @@ export const CHRONO_UI:SideUi=sideUi(CHRONO_TREE,s=>s.defend.chronoRanks,{
 export function repairStats(save: Save, ranks: RepairRanks | undefined): string {
   const b = bonuses(save), l = save.defend.levels;
   const rate = 100 / (REPAIR.seconds * (rebuildSeconds(l.rebuildSpeed) / rebuildSeconds(0)) * b.rebuild) * (1 + l.civilianCount * .1);
-  return `${repairCrew(ranks)} masons per shop · ${Number((civilianHp(l.civilianHealth) * b.repairHp).toFixed(1))} mason HP · ${Number(rate.toFixed(2))}% maximum HP repaired/s · ${Number((REPAIR.bowDamage * b.repairDamage).toFixed(1))} bow damage with Parting shot · Mending (initial): masons repair and rebuild every building and tower`;
+  const bow = repairRank(ranks, "retreatBow");
+  return `${repairCrew(ranks)} masons per shop · ${Number((civilianHp(l.civilianHealth) * b.repairHp).toFixed(1))} mason HP · ${Number(rate.toFixed(2))}% maximum HP repaired/s · Wall repairs ${repairRank(ranks, "masonry") ? "on" : "off"} · Repair triage ${repairRank(ranks, "triage") ? "on" : "off"} · ${bow ? `${Number((REPAIR.bowDamage * b.repairDamage).toFixed(1))} bow damage every ${REPAIR.bowCooldown}s` : "No bow"}`;
 }
 const REPAIR_TREE: SideTree<RepairPathId> = { root: "k:repairShop", icon: "repairShop", every: "Every Repair shop", paths: REPAIR_PATHS };
 export const REPAIR_UI: SideUi = sideUi(REPAIR_TREE, s => s.defend.repairRanks, {

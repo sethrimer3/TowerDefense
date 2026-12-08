@@ -1,3 +1,5 @@
+import { upgradeValues } from "./upgrade-values.ts";
+import { skillEffect, pathEffect } from "./study-effects.ts";
 import { economyTree, economyCard, economyLabel, isEconomyBuilding, startEconomyResearch } from "./economy-tree.ts";
 import { hasTree } from "../specializations.ts";
 import { equipmentCopy } from "../equipment.ts";
@@ -301,18 +303,19 @@ export class Ledger {
     const d = this.save.defend, w = this.wallet();
     const busy = !!this.save.forgeJob, staffed = this.freeSmiths().length > 0;
     const extras = t.extras?.includes("speed3")
-      ? [`<article class="card defend-card ledger-card"><div><small>${d.speed3 ? "UNLOCKED" : "ONE-TIME UNLOCK"}</small><h3>War drums</h3><p>Adds 3× to the battle speed button.</p></div>
+      ? [`<article class="card defend-card ledger-card"><div><small>${d.speed3 ? "UNLOCKED" : "ONE-TIME UNLOCK"}</small><h3>War drums</h3><p>Fastest battle speed ${d.speed3 ? upgradeValues("3×") : upgradeValues("2×", "3×")}</p></div>
       <button data-buy-speed3 ${d.speed3 || busy || !staffed || !canAfford(w, SPEED3_PRICE) ? "disabled" : ""}>${d.speed3 ? "Owned" : `Forge<small>${costHtml(SPEED3_PRICE)}</small><small>One smith: ${formatDuration(forgeSeconds(0, SPEED3_PRICE) * 1000)}</small>`}</button></article>`]
       : [];
     if (t.extras?.includes("keepQuarters")) {
       const lvl = d.keepQuarters ?? 0, maxed = lvl >= KEEP_QUARTERS.ranks, p = KEEP_QUARTERS.price(lvl);
-      extras.push(`<article class="card defend-card ledger-card ledger-level"><div><small>LEVEL ${lvl} / ${KEEP_QUARTERS.ranks}</small><h3>${KEEP_QUARTERS.name}</h3><p>${KEEP_QUARTERS.describe(lvl)}${maxed ? "" : `<b class="ledger-next">Next: ${KEEP_QUARTERS.describe(lvl + 1)}</b>`}</p></div>
+      const population = (rank: number) => String(Math.max(0, KEEP_QUARTERS.base - rank));
+      extras.push(`<article class="card defend-card ledger-card ledger-level"><div><small>LEVEL ${lvl} / ${KEEP_QUARTERS.ranks}</small><h3>${KEEP_QUARTERS.name}</h3><p>Keep population ${upgradeValues(population(lvl), population(maxed ? lvl : lvl + 1))}</p></div>
         <button data-buy-quarters ${maxed || busy || !staffed || !canAfford(w, p) ? "disabled" : ""}>${maxed ? "Maxed" : `Forge<small>${costHtml(p)}</small><small>One smith: ${formatDuration(forgeSeconds(lvl, p) * 1000)}</small>`}</button></article>`);
     }
     const levels = (t.upgrades ?? []).map((id) => {
       const u = UPGRADES.find((u) => u.id === id)!, lvl = d.levels[id], maxed = lvl >= u.maxLevel;
       const p = u.price ? u.price(lvl) : upgradePrice(lvl);
-      return `<article class="card defend-card ledger-card ledger-level"><div><small>LEVEL ${lvl} / ${u.maxLevel}</small><h3>${u.name}</h3><p>${u.describe(lvl)}${maxed ? "" : `<b class="ledger-next">Next: ${u.describe(lvl + 1)}</b>`}</p></div>
+      return `<article class="card defend-card ledger-card ledger-level"><div><small>LEVEL ${lvl} / ${u.maxLevel}</small><h3>${u.name}</h3><p>${upgradeValues(u.describe(lvl), u.describe(maxed ? lvl : lvl + 1))}</p></div>
         <button data-upgrade="${id}" ${maxed || busy || !staffed || !canAfford(w, p) ? "disabled" : ""}>${maxed ? "Maxed" : `Forge<small>${costHtml(p)}</small><small>One smith: ${formatDuration(forgeSeconds(lvl, p) * 1000)}</small>`}</button></article>`;
     });
     const smithy = t.training?.length ? this.smithyHtml(t.training) : "";
@@ -330,7 +333,7 @@ export class Ledger {
     const gear=this.selectedEquipment(kind);if(!gear)return '';
     return `<p class="ledger-scope">${TILE_NAMES[kind]} · individual equipment</p>${(['hp','power'] as const).map(id=>{
       const rank=gear[id],price={copper:1+5*rank*rank};
-      return `<article class="card defend-card ledger-card"><div><h3>${id==='hp'?'Armour & vitality':'Weapons & power'}</h3><p>+5% ${id==='hp'?'building and trained troop health':'damage'} per rank, for this copy only.</p><b>Rank ${rank}/50 · +${rank*5}%</b></div><button data-gear="${id}" ${rank>=50||this.save.forgeJob||!this.freeSmiths().length||!canAfford(this.wallet(),price)?'disabled':''}>Forge<small>${costHtml(price)}</small><small>One smith: ${formatDuration(forgeSeconds(rank,price)*1000)}</small></button></article>`;
+      return `<article class="card defend-card ledger-card"><div><h3>${id==='hp'?'Armour & vitality':'Weapons & power'}</h3><p>${id==='hp'?'Building and trained troop health':'Damage'} bonus ${upgradeValues(`+${rank * 5}%`, `+${Math.min(50, rank + 1) * 5}%`)}</p><b>Rank ${rank}/50</b></div><button data-gear="${id}" ${rank>=50||this.save.forgeJob||!this.freeSmiths().length||!canAfford(this.wallet(),price)?'disabled':''}>Forge<small>${costHtml(price)}</small><small>One smith: ${formatDuration(forgeSeconds(rank,price)*1000)}</small></button></article>`;
     }).join('')}`;
   }
 
@@ -432,7 +435,7 @@ export class Ledger {
         : maxed
         ? `<button class="training-box training-cost" disabled aria-label="${t.name} is fully upgraded">Max</button>`
         : `<button class="training-box training-cost metal-${metal}" data-train="${t.id}" ${affordable && free.length ? "" : "disabled"} aria-label="Upgrade ${t.name} to ${shown(next)} for ${price}, taking one smith ${takes}" title="${why}">${costHtml({ [metal]: amount })}</button>`;
-      return `<div class="training-row${job ? " active" : ""}" role="listitem" data-training-row="${t.id}"><span class="training-label">${t.name}<small>${t.seconds ? `+${t.seconds} s a rank, up to ${shown(t.max * t.per)}` : `+${t.per}% a rank, up to ${t.max * t.per}%`}${maxed ? "" : ` · one smith takes ${takes}`}</small></span><span class="training-box">${shown(now)}</span><span class="training-arrow" aria-hidden="true">→</span><span class="training-box next">${shown(next)}</span>${buy}</div>`;
+      return `<div class="training-row${job ? " active" : ""}" role="listitem" data-training-row="${t.id}"><span class="training-label">${t.name}<small>${maxed ? "" : `One smith takes ${takes}`}</small></span><span class="training-box training-values">${upgradeValues(shown(now), shown(maxed && !job ? now : next))}</span>${buy}</div>`;
     };
     return `<h4 class="training-group">At the smithy</h4>
       <div class="training-table" role="list" aria-label="Smithy upgrades">${ids.map((id) => row(TRAINING.find((t) => t.id === id)!)).join("")}</div>`;
@@ -451,14 +454,14 @@ export class Ledger {
     let name: string, text: string, icon: string, label: string, hue = "storm";
     if (job.kind === "skill") {
       const skill = SKILLS[job.id];
-      name = skill.name; text = skill.text; label = `Rank ${job.rank + 1} / ${skill.max}`;
+      name = skill.name; text = skillEffect(this.save, job.id, job.rank, job.rank + 1); label = `Rank ${job.rank + 1} / ${skill.max}`;
       icon = `<span class="research-skill-glyph" aria-hidden="true">${skillIcon(job.id)}</span>`;
       this.researchFocus = `[data-learn="${job.id}"]`;
     } else {
       const path = pathById(job.id), crown = job.kind === "evolution";
       const rank = path.ranks[job.rank];
       name = crown ? path.legacyCrown!.name : rank.name;
-      text = crown ? path.legacyCrown!.text : rank.text;
+      text = crown ? path.legacyCrown!.text : pathEffect(path.id, job.rank, job.rank + 1) ?? rank.text;
       hue = crown ? "gold" : path.hue;
       label = `${path.name} · ${crown ? "Crown" : `Rank ${ROMAN[job.rank]}`}`;
       icon = `<canvas data-path-icon="${crown ? "crown" : rank.icon}:${hue}" aria-hidden="true"></canvas>`;
@@ -537,7 +540,7 @@ export class Ledger {
       const active = save.researchJob?.kind === "skill" && save.researchJob.id === id;
       const busy = !!save.researchJob;
       const why = maxed || active ? "" : busy ? "Researchers are working on the current project" : missing.length ? `Needs ${missing.join(" and ")} first` : !available ? "Locked" : !canBuy ? `Needs ${price} Knowledge, have ${whole(save.knowledge)}` : "";
-      return `<article class="ledger-skill ${level ? "owned" : ""} ${available ? "" : "locked"}"><span class="ledger-glyph" aria-hidden="true">${skillIcon(id)}</span><div><small>${level} / ${skill.max} RANKS</small><h3>${name}</h3><p>${skill.text}.${why ? ` <em>${why}.</em>` : ""}</p></div>
+      return `<article class="ledger-skill ${level ? "owned" : ""} ${available ? "" : "locked"}"><span class="ledger-glyph" aria-hidden="true">${skillIcon(id)}</span><div><small>${level} / ${skill.max} RANKS</small><h3>${name}</h3><p>${skillEffect(save, id, level, maxed ? level : level + 1)}.${why ? ` <em>${why}.</em>` : ""}</p></div>
         <button data-learn="${id}" ${maxed || !canBuy || busy || (!researchers && !save.settings.instantResearch) ? "disabled" : ""}>${maxed ? tr("common.mastered") : active ? `Researching<small data-research-timer>${this.researchTimeLeft()}</small>` : `${tr("common.learn")}<small>${price} Knowledge</small><small>${this.researchHint(level)}</small>`}</button></article>`;
     };
     if (t.id === "warBanner") {
@@ -550,7 +553,7 @@ export class Ledger {
       const detail = key === "bomb"
         ? `<article class="ledger-skill"><div><h3>Bomb</h3></div></article>`
         : rank === level ? skillCard("gunpowder", `Gunpowder ${ROMAN[rank]}`)
-        : `<article class="ledger-skill ${learned ? "owned" : "locked"}"><span class="ledger-glyph" aria-hidden="true">${SKILLS.gunpowder.icon}</span><div><small>RANK ${ROMAN[rank]}</small><h3>Gunpowder ${ROMAN[rank]}</h3><p>+${SKILLS.gunpowder.effect.per}% bomb damage this rank; +${SKILLS.gunpowder.effect.per * (rank + 1)}% from Gunpowder in total.</p></div><button disabled>${learned ? "Researched" : "Learn the previous rank first"}</button></article>`;
+        : `<article class="ledger-skill ${learned ? "owned" : "locked"}"><span class="ledger-glyph" aria-hidden="true">${SKILLS.gunpowder.icon}</span><div><small>RANK ${ROMAN[rank]}</small><h3>Gunpowder ${ROMAN[rank]}</h3><p>${skillEffect(save, "gunpowder", level, learned ? level : rank + 1)}</p></div><button disabled>${learned ? "Researched" : "Learn the previous rank first"}</button></article>`;
       return `<div class="banner-research"><h3>Bomb · Knowledge tree</h3><div data-bomb-tree></div><div class="banner-tree-detail" aria-live="polite">${detail}</div></div>`;
     }
     if(t.id==='mine'||t.id==='library'){
@@ -666,7 +669,7 @@ export class Ledger {
       action = active ? `<span data-research-timer>${this.researchTimeLeft()}</span>` : `<button data-learn-path="${p.id}" ${why ? "disabled" : ""}>Research unlock<small>${r.cost} Knowledge</small><small>${this.researchHint(st.rank)}</small></button>${why ? `<em>${why}.</em>` : i === 0 ? `<em>${isSpell(t.id) ? "Unlocks this path for the spell." : `Unlocks this rank for every ${t.name}. Choose it as you place one in Defend.`}</em>` : ""}`;
     }
     return `<div class="path-detail hue-${p.hue}"><span class="path-medal"><canvas data-path-icon="${r.icon}:${p.hue}"></canvas></span>
-      <div><small>${p.name.toUpperCase()} · RANK ${ROMAN[i]} OF ${ROMAN[p.ranks.length - 1]}</small><h3>${r.name}</h3><p>${r.text}.</p></div><div class="path-act">${action}</div></div>`;
+      <div><small>${p.name.toUpperCase()} · RANK ${ROMAN[i]} OF ${ROMAN[p.ranks.length - 1]}</small><h3>${r.name}</h3><p>${pathEffect(p.id, st.rank, i < st.rank ? st.rank : i + 1) ?? r.text}.</p></div><div class="path-act">${action}</div></div>`;
   }
 
   private learnPath(id: PathId) {
