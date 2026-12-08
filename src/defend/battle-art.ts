@@ -23,7 +23,7 @@ import {drawChrono} from "./chrono-art.ts";
 import { drawFortress } from "./fortress-art.ts";
 import { drawIceEnemy } from "./ice-enemy-art.ts";
 import { enemySize } from "./catalog.ts";
-import { drawEnemyHealthbars, trackHealthbarPeak } from "./healthbars.ts";
+import { drawHealthbars, type HealthbarMode } from "./healthbars.ts";
 import { drawZoneEnemyBody, zoneEnemyRows } from "./zone-enemy-art.ts";
 import { drawBlackHoles, drawHostileMarks, drawPoisonClouds } from "./hostile-art.ts";
 import { drawFirework, drawSiegeEngine, drawSiegeShots, siegeLights } from "./siege-art.ts";
@@ -78,11 +78,10 @@ function rimOf(c: CanvasRenderingContext2D) {
   return rims;
 }
 
-/** Struck buildings flash pale for a moment; hurt houses and walls darken,
- * and other hurt structures wear a health bar. */
+/** Struck buildings flash pale for a moment (hurt houses and walls darken in
+ * their art; other structures' health bars are `healthbars.ts`'s). */
 export function drawDamage(b: Brush, sim: DefendSim) {
   drawStrikes(b, sim);
-  drawHurt(b, sim);
 }
 
 /** How pale a struck building flashes at first (a translucent fill, cheap
@@ -104,26 +103,6 @@ function drawStrikes({ c, px }: Brush, sim: DefendSim) {
   }
 }
 
-function drawHurt(b: Brush, sim: DefendSim) {
-  for (const bd of sim.map.buildings) {
-    const hp = sim.hp[bd.id],
-      max = sim.maxHp[bd.id];
-    // Houses and walls show their hurt only in their art's damage stages.
-    if (!sim.intact(bd) || hp >= max || bd.kind === "keep" || bd.kind === "house" || bd.kind === "wall" || bd.kind === "gate") continue;
-    healthBar(b, bd, hp / max);
-  }
-}
-
-function healthBar({ c, px }: Brush, bd: Building, frac: number) {
-  const r = bd.rect;
-  const bw = r.w * px,
-    bh = Math.max(2, px * 0.22);
-  c.fillStyle = "rgba(0,0,0,0.7)";
-  c.fillRect(r.x * px, r.y * px - bh - 1, bw, bh);
-  c.fillStyle = frac > 0.5 ? "#8fcf6a" : frac > 0.25 ? "#e3b14c" : "#d9635a";
-  c.fillRect(r.x * px, r.y * px - bh - 1, bw * frac, bh);
-}
-
 /** How brightly a torch at (x, y) still burns, 0 (out) to 1. */
 export type Burning = (x: number, y: number, id: number) => number;
 
@@ -142,9 +121,7 @@ function enemyInk(e: Enemy) {
 /** Units, projectiles and effects. Units carry no drawn torch: their glow
  * is the lighting's hand-torch light alone, the torch implied (`torches` is
  * unused here, kept for callers). */
-export function drawUnits(b: Brush, sim: DefendSim, torches: Burning | null, healthbars = false, timing?: { entityMs: number }, simple: Simple = {}, outline?: UnitOutline, sides?: UnitInks, contours?: { defer?: boolean }) {
-  // Track the wave peak even when the setting is off.
-  if (!healthbars) trackHealthbarPeak(sim);
+export function drawUnits(b: Brush, sim: DefendSim, torches: Burning | null, healthbars: HealthbarMode | false = false, timing?: { entityMs: number }, simple: Simple = {}, outline?: UnitOutline, sides?: UnitInks, contours?: { defer?: boolean }) {
   drawFortressRubble(b, sim);
   drawFortressFootfalls(b, sim, simple.reduceMotion);
   for (const e of sim.enemies) drawWormShadow(b, e, sim.time, simple.effects !== false, simple.reduceMotion);
@@ -249,7 +226,7 @@ export function drawUnits(b: Brush, sim: DefendSim, torches: Burning | null, hea
   drawFrostBursts(b.c, b.px, sim);
   drawStaggered(b.c, b.px, sim);
   drawDrops(b.c, b.px, sim, simple.reduceMotion, !simple.troops);
-  if (healthbars) drawEnemyHealthbars(b, sim);
+  if (healthbars) drawHealthbars(b, sim, healthbars, simple.reduceMotion);
 }
 
 /** Watch-tower radii, very faint. */

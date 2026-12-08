@@ -1,53 +1,262 @@
+/** Brick health bars over units and buildings: four bricks side by side in
+ * the keep's health-bar colours (`ui/brick-wall.ts`), chipped away as health
+ * falls. When they show is the player's `healthbars` setting; a bar that
+ * shows stays five seconds after its last trigger, then fades out over a
+ * quarter second, and a new trigger brings it straight back.
+ *
+ * Presentation only: what each bar remembers (last health, last cooldown,
+ * its fade, its chips) lives in a WeakMap per battle, on the battle clock,
+ * so a paused battle holds its bars and the simulation never changes. */
 import { gaitPosition } from "./blight-gait.ts";
 import { isBlightWorm } from "./blight-worm-tuning.ts";
 import { enemySize } from "./catalog.ts";
-import { ENEMIES } from "./catalog.ts";
+import { garrisoned } from "./garrison-icons.ts";
+import { CRACK, FACE, HOLE, LIGHT, MORTAR, SHADE } from "../ui/brick-wall.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
 import type { Brush } from "./battle-art.ts";
 
-export const MAX_ENEMY_HEALTHBARS = 8;
-const peaks = new WeakMap<DefendSim, { wave: number; cost: number }>();
+/** Always; while attacking or taking damage; on any change of health; never. */
+export type HealthbarMode = "always" | "action" | "change" | "never";
 
-/** Presentation only: relative to the actual random wave, not its number.
- * Keep the peak after strong enemies die so weak survivors don't gain bars. */
-export function trackHealthbarPeak(sim: DefendSim): number {
-  let peak = peaks.get(sim);
-  if (!peak || peak.wave !== sim.wave) peak = { wave: sim.wave, cost: 0 };
-  for (const kind of sim.spawnQueue) peak.cost = Math.max(peak.cost, ENEMIES[kind].cost);
-  for (const e of sim.enemies) peak.cost = Math.max(peak.cost, ENEMIES[e.kind].cost);
-  peaks.set(sim, peak);
-  return Math.max(100, peak.cost / 4);
+/** Seconds a bar stays after its last trigger, then seconds it takes to fade. */
+export const HEALTHBAR_HOLD = 5, HEALTHBAR_FADE = 0.25;
+/** The bar in bar pixels (a bar pixel is about half an art pixel on screen):
+ * four 3×2 bricks in a mortar bed one pixel thick. */
+export const BAR_W = 17, BAR_H = 4;
+const BRICKS = 4, BRICK_W = 3, BRICK_H = 2, STEP = BRICK_W + 1;
+/** A broken-off chip's life, how fast it falls, and chip slots a bar keeps. */
+const CHIP_LIFE = 0.5, GRAVITY = 80, CHIPS = 4;
+/** How long the freshly lost stretch of brick crumbles: bright, then cracked. */
+const CRUMBLE = 0.3, CRUMBLE_BRIGHT = 0.12;
+/** Buildings that show their hurt otherwise: the keep has its own bar, houses
+ * and walls their damage stages. */
+const NO_BAR = new Set(["keep", "house", "wall", "gate"]);
+
+type Bar = {
+  /** Health share and cooldown when last drawn, to spot hits and attacks. */
+  frac: number; cd: number;
+  /** Battle time of the last trigger (−∞: none yet). */
+  last: number;
+  /** The frame it was last seen, to forget the gone. */
+  seen: number;
+  /** The share lost in the current crumble, from `frac` up to `ghost`, and when it began. */
+  ghost: number; ghostT: number;
+  /** Per chip: start time, x (bar pixels), x speed, y speed. */
+  chips: Float32Array; next: number;
+};
+
+class Tracker {
+  readonly enemies = new Map<number, Bar>();
+  readonly soldiers = new Map<number, Bar>();
+  readonly civilians = new Map<number, Bar>();
+  readonly buildings = new Map<number, Bar>();
+  frame = 0; time = -Infinity;
+}
+const trackers = new WeakMap<DefendSim, Tracker>();
+
+/** One bar to draw this frame: reused objects, so a frame allocates nothing. */
+type Shown = { bar: Bar; x: number; y: number; alpha: number };
+const shown: Shown[] = [];
+let count = 0;
+const wormSeen = new Set<string>();
+
+function newBar(frac: number, cd: number, frame: number): Bar {
+  const chips = new Float32Array(CHIPS * 4);
+  for (let i = 0; i < CHIPS; i++) chips[i * 4] = -Infinity;
+  return { frac, cd, last: -Infinity, seen: frame, ghost: frac, ghostT: -Infinity, chips, next: 0 };
 }
 
-const compare = (a: Enemy, b: Enemy) => ENEMIES[b.kind].cost - ENEMIES[a.kind].cost || a.hp / a.maxHp - b.hp / b.maxHp || a.id - b.id;
+/** Where a health share's edge falls along the bar, in bar pixels. */
+export function edgeX(frac: number): number {
+  const f = Math.max(0, Math.min(1, frac)) * BRICKS, i = Math.min(BRICKS - 1, Math.floor(f));
+  return 1 + i * STEP + BRICK_W * (f - i);
+}
 
-/** Keep only the eight displayed enemies, in the same stable priority order. */
-export function healthbarEnemies(sim: DefendSim): Enemy[] {
-  const threshold = trackHealthbarPeak(sim), best: Enemy[] = [];
-  const wormShown = new Set<string>();
+/** Small deterministic noise for chip flight, 0–1. */
+const noise = (a: number, b: number) => {
+  const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+};
+
+/** Notes this frame's health and cooldown, returning true when the bar is triggered. */
+function note(bar: Bar, id: number, frac: number, cd: number, now: number, mode: HealthbarMode): boolean {
+  const was = bar.frac;
+  let trigger = false;
+  if (frac < was - 1e-9) {
+    trigger = mode !== "never";
+    if (now - bar.ghostT >= CRUMBLE) bar.ghost = was;
+    bar.ghostT = now;
+    // A chip from the new edge, and another as a whole brick breaks.
+    const broke = Math.floor(was * BRICKS - 1e-9) !== Math.floor(frac * BRICKS - 1e-9);
+    for (let n = broke ? 2 : 1; n > 0; n--) {
+      const slot = bar.next++ % CHIPS, k = slot * 4, r = noise(id, bar.next);
+      bar.chips[k] = now; bar.chips[k + 1] = edgeX(frac) + (n - 1) * 0.5;
+      bar.chips[k + 2] = (r - 0.3) * 24; bar.chips[k + 3] = -(14 + noise(bar.next, id) * 10);
+    }
+  } else if (frac > was + 1e-9) {
+    trigger = mode === "change";
+    if (frac >= bar.ghost) bar.ghostT = -Infinity;
+  }
+  if (mode === "action" && cd > bar.cd + 1e-6) trigger = true;
+  bar.frac = frac; bar.cd = cd;
+  if (trigger) bar.last = now;
+  return trigger;
+}
+
+/** How opaque a bar is: whole for `HEALTHBAR_HOLD` seconds after its trigger, then fading. */
+export function barAlpha(last: number, now: number, mode: HealthbarMode): number {
+  if (mode === "always") return 1;
+  if (mode === "never") return 0;
+  const age = now - last;
+  if (age < HEALTHBAR_HOLD) return 1;
+  return Math.max(0, 1 - (age - HEALTHBAR_HOLD) / HEALTHBAR_FADE);
+}
+
+function track(map: Map<number, Bar>, t: Tracker, id: number, frac: number, cd: number, now: number, mode: HealthbarMode): Bar {
+  let bar = map.get(id);
+  if (!bar) { bar = newBar(frac, cd, t.frame); map.set(id, bar); }
+  else note(bar, id, frac, cd, now, mode);
+  bar.seen = t.frame;
+  return bar;
+}
+
+function queue(bar: Bar, x: number, y: number, alpha: number) {
+  const s = shown[count] ??= { bar, x: 0, y: 0, alpha: 0 };
+  s.bar = bar; s.x = x; s.y = y; s.alpha = alpha; count++;
+}
+
+/** The bars' tracker for `sim`, started afresh when its clock runs backwards (a replay or a resume). */
+function trackerFor(sim: DefendSim): Tracker {
+  let t = trackers.get(sim);
+  if (!t || sim.time < t.time - 0.5) { t = new Tracker(); trackers.set(sim, t); }
+  t.time = sim.time; t.frame++;
+  return t;
+}
+
+/** Every bar that shows now, tracked and queued; returns how many. Exported for tests. */
+export function collectHealthbars(sim: DefendSim, mode: HealthbarMode, px: number): number {
+  count = 0;
+  if (mode === "never") return 0;
+  const t = trackerFor(sim), now = sim.time, k = barPixel(px), half = BAR_W * k / 2, lift = (BAR_H + 1) * k;
+  wormSeen.clear();
   for (const e of sim.enemies) {
-    if (e.fortressPart || e.hp <= 0 || isBlightWorm(e.kind) && e.untargetable || (e.burrow && e.burrow > 0) || e.leader !== undefined || ENEMIES[e.kind].cost < threshold) continue;
-    if (isBlightWorm(e.kind)) { if (wormShown.has(e.kind)) continue; wormShown.add(e.kind); }
-    let i = best.length;
-    while (i > 0 && compare(e, best[i - 1]) < 0) i--;
-    if (i >= MAX_ENEMY_HEALTHBARS) continue;
-    best.splice(i, 0, e);
-    if (best.length > MAX_ENEMY_HEALTHBARS) best.pop();
+    if (e.raidProxy || e.fortressPart || e.hp <= 0 || isBlightWorm(e.kind) && e.untargetable || (e.burrow && e.burrow > 0) || e.leader !== undefined) continue;
+    let hp = e.hp, max = e.maxHp;
+    // A Blight Worm shows one bar a kind, for all its living segments.
+    if (isBlightWorm(e.kind)) {
+      if (wormSeen.has(e.kind)) continue;
+      wormSeen.add(e.kind); hp = 0; max = 0;
+      for (const o of sim.enemies) if (o.kind === e.kind && o.hp > 0) { hp += o.hp; max += o.maxHp; }
+    }
+    const bar = track(t.enemies, t, e.id, max > 0 ? hp / max : 0, e.cd, now, mode);
+    const alpha = barAlpha(bar.last, now, mode);
+    if (alpha <= 0) continue;
+    const at = gaitPosition(e, now);
+    queue(bar, Math.round(at.x * px - half), Math.round((at.y - enemySize(e) / 2) * px) - lift, alpha);
   }
-  return best;
+  for (const u of sim.soldiers) {
+    if (u.hp <= 0 || garrisoned(u)) continue;
+    const bar = track(t.soldiers, t, u.id, u.maxHp > 0 ? u.hp / u.maxHp : 0, u.cd, now, mode);
+    const alpha = barAlpha(bar.last, now, mode);
+    if (alpha > 0) queue(bar, Math.round(u.x * px - half), Math.round((u.y - 0.45) * px) - lift, alpha);
+  }
+  for (const u of sim.civilians) {
+    if (u.hp <= 0) continue;
+    const bar = track(t.civilians, t, u.id, u.maxHp > 0 ? u.hp / u.maxHp : 0, u.bowCd ?? 0, now, mode);
+    const alpha = barAlpha(bar.last, now, mode);
+    if (alpha > 0) queue(bar, Math.round(u.x * px - half), Math.round((u.y - 0.35) * px) - lift, alpha);
+  }
+  const cooldowns = sim.towerCooldowns;
+  for (const b of sim.map.buildings) {
+    if (b.hidden || NO_BAR.has(b.kind) || !sim.intact(b)) continue;
+    const max = sim.maxHp[b.id];
+    if (!(max > 0)) continue;
+    const bar = track(t.buildings, t, b.id, sim.hp[b.id] / max, cooldowns.get(b.id) ?? 0, now, mode);
+    const alpha = barAlpha(bar.last, now, mode);
+    if (alpha > 0) queue(bar, Math.round((b.rect.x + b.rect.w / 2) * px - half), Math.round(b.rect.y * px) - lift, alpha);
+  }
+  if (t.frame % 120 === 0) for (const map of [t.enemies, t.soldiers, t.civilians, t.buildings]) for (const [id, bar] of map) if (bar.seen !== t.frame) map.delete(id);
+  return count;
 }
 
-export function drawEnemyHealthbars({ c, px }: Brush, sim: DefendSim) {
-  for (const e of healthbarEnemies(sim)) {
-    const width = Math.max(12, Math.round(px * 1.2)), height = Math.max(2, Math.round(px * .1));
-    const at = gaitPosition(e, sim.time);
-    const x = Math.round(at.x * px - width / 2);
-    const y = Math.round(at.y * px - enemySize(e) * px / 2 - height - 4);
-    c.fillStyle = "#170e12"; c.fillRect(x - 1, y - 1, width + 2, height + 2);
-    const segments = isBlightWorm(e.kind) ? sim.enemies.filter(o => o.kind === e.kind && o.hp > 0) : [e];
-    const hp = segments.reduce((sum, o) => sum + o.hp, 0), maxHp = segments.reduce((sum, o) => sum + o.maxHp, 0);
-    const ratio = Math.max(0, Math.min(1, hp / maxHp));
-    c.fillStyle = ratio > .5 ? "#85bd68" : ratio > .25 ? "#e2b65a" : "#d85b59";
-    c.fillRect(x, y, Math.round(width * ratio), height);
+/** A bar pixel in canvas units: half an art pixel, so a bar is about a cell
+ * wide at every zoom. */
+export const barPixel = (px: number) => px / 16;
+
+/** Fills the stretch of bricks from share `from` to share `to` (mortar left
+ * between), onto the current path. */
+function bricks(c: CanvasRenderingContext2D, x: number, y: number, k: number, from: number, to: number) {
+  for (let i = 0; i < BRICKS; i++) {
+    const a = Math.max(0, Math.min(1, from * BRICKS - i)), b = Math.max(0, Math.min(1, to * BRICKS - i));
+    if (b <= a) continue;
+    const x0 = Math.ceil(a * BRICK_W - 1e-9) * k, x1 = Math.ceil(b * BRICK_W - 1e-9) * k;
+    if (x1 > x0) c.rect(x + (1 + i * STEP) * k + x0, y + k, x1 - x0, BRICK_H * k);
   }
+}
+
+/** The whole bar, every brick standing, one pixel a bar pixel; drawn scaled. */
+let whole: HTMLCanvasElement | null = null;
+function sprite(): HTMLCanvasElement {
+  if (whole) return whole;
+  const k = 1, s = whole = document.createElement("canvas");
+  s.width = BAR_W * k; s.height = BAR_H * k;
+  const c = s.getContext("2d")!;
+  c.fillStyle = MORTAR; c.fillRect(0, 0, s.width, s.height);
+  for (let i = 0; i < BRICKS; i++) {
+    const x = (1 + i * STEP) * k, y = k;
+    c.fillStyle = FACE; c.fillRect(x, y, BRICK_W * k, BRICK_H * k);
+    c.fillStyle = LIGHT; c.fillRect(x, y, (BRICK_W - 1) * k, k);
+    c.fillStyle = SHADE; c.fillRect(x + (BRICK_W - 1) * k, y, k, BRICK_H * k);
+  }
+  return s;
+}
+
+/** Draws every bar that shows (`collectHealthbars` first), a few passes over
+ * them all: whole bars stamped from one sprite, the holes of lost brick, the
+ * crumbling stretch and the falling chips. */
+function paintHealthbars(c: CanvasRenderingContext2D, px: number, now: number, reduceMotion: boolean) {
+  if (!count) return;
+  const k = barPixel(px), image = sprite(), w = BAR_W * k, h = BAR_H * k, alpha0 = c.globalAlpha;
+  const smooth = c.imageSmoothingEnabled; c.imageSmoothingEnabled = false;
+  let alpha = alpha0;
+  const set = (a: number) => { if (a * alpha0 !== alpha) c.globalAlpha = alpha = a * alpha0; };
+  for (let i = 0; i < count; i++) { const s = shown[i]; set(s.alpha); c.drawImage(image, s.x, s.y, w, h); }
+  // Lost brick: one path while the alpha holds.
+  c.fillStyle = HOLE; c.beginPath();
+  for (let i = 0; i < count; i++) {
+    const s = shown[i];
+    if (s.bar.frac >= 1) continue;
+    if (s.alpha * alpha0 !== alpha) { c.fill(); c.beginPath(); set(s.alpha); }
+    bricks(c, s.x, s.y, k, s.bar.frac, 1);
+  }
+  c.fill();
+  if (!reduceMotion) for (let i = 0; i < count; i++) {
+    const s = shown[i], bar = s.bar, age = now - bar.ghostT;
+    if (age >= 0 && age < CRUMBLE && bar.ghost > bar.frac) {
+      set(s.alpha); c.fillStyle = age < CRUMBLE_BRIGHT ? LIGHT : CRACK;
+      c.beginPath(); bricks(c, s.x, s.y, k, bar.frac, bar.ghost); c.fill();
+    }
+    for (let n = 0; n < CHIPS; n++) {
+      const j = n * 4, t = now - bar.chips[j];
+      if (!(t >= 0 && t < CHIP_LIFE)) continue;
+      const cx = bar.chips[j + 1] + bar.chips[j + 2] * t, cy = 1 + bar.chips[j + 3] * t + GRAVITY * t * t / 2;
+      set(s.alpha * (1 - t / CHIP_LIFE * 0.5)); c.fillStyle = n % 2 ? LIGHT : FACE;
+      c.fillRect(s.x + Math.round(cx) * k, s.y + Math.round(cy) * k, k, k);
+    }
+  }
+  if (alpha !== alpha0) c.globalAlpha = alpha0;
+  c.imageSmoothingEnabled = smooth;
+}
+
+/** Brick health bars for every unit and building that shows one under `mode`. */
+export function drawHealthbars({ c, px }: Brush, sim: DefendSim, mode: HealthbarMode, reduceMotion = false) {
+  if (collectHealthbars(sim, mode, px)) paintHealthbars(c, px, sim.time, reduceMotion);
+}
+
+/** The enemies whose bars show now, in drawing order. For tests. */
+export function healthbarEnemies(sim: DefendSim, mode: HealthbarMode = "always"): Enemy[] {
+  collectHealthbars(sim, mode, 32);
+  const t = trackers.get(sim)!, out: Enemy[] = [];
+  for (let i = 0; i < count; i++) for (const e of sim.enemies) if (t.enemies.get(e.id) === shown[i].bar) out.push(e);
+  return out;
 }

@@ -653,6 +653,8 @@ export class DefendSim {
   private nextId = 1;
   private terrain: FieldTerrain;
   private towers = new Towers();
+  /** Seconds until each tower may fire again; read only, for health bars. */
+  get towerCooldowns(): ReadonlyMap<number, number> { return this.towers.cooldown; }
   private barracks = new Barracks();
   /** Wizard towers' turns and rests (the renderer reads their charge). */
   readonly wizards = new Wizards();

@@ -102,6 +102,7 @@ import { hasForest } from "./forest.ts";
 import { MagicForestArt } from "./magic-forest-art.ts";
 import { hasMagicForest } from "./magic-forest.ts";
 import { PaintBox } from "./paint-box.ts";
+import { drawHealthbars, type HealthbarMode } from "./healthbars.ts";
 import { CrystalCavesArt } from "./crystal-caves-art.ts";
 import { MistwoodArt } from "./mistwood-art.ts";
 import { hasMistwood } from "./mistwood.ts";
@@ -138,7 +139,8 @@ export type DrawOptions = {
   reduceMotion: boolean;
   /** Draw the live park grass and pond effects. */
   effects?: boolean;
-  healthbars?: boolean;
+  /** When units and buildings show brick health bars (`healthbars.ts`); absent, never. */
+  healthbars?: HealthbarMode;
   /** Enemies as plain squares (the Settings page's Simple enemies). */
   simpleEnemies?: boolean;
   /** Your troops as plain squares (Simple troops). */
@@ -685,6 +687,8 @@ export class DefendRenderer {
     this.darkDrain.draw(this.ctx, this.px, sim, opts.now, blightNight, this.protectCombat ? this.actors : null);
     if (sim) this.outline?.drawContours(this.ctx, opts.reduceMotion ? 0 : opts.now / 1000, !!opts.pixelPortals);
     if (sim && this.lit && opts.sheen !== false) this.outline?.shineContours(this.ctx, this.lighting);
+    // Health bars over the trees and contours, live each frame (not cached with combat).
+    if (sim && opts.healthbars) drawHealthbars({ c: this.ctx, px: this.px }, sim, opts.healthbars, opts.reduceMotion);
     opts.markers?.(this.ctx,this.px);
     this.rallyFlag.draw(this.ctx, this.px, sim, sim?.warBanner?.flag && !opts.hideBanner ? sim.warBanner : null, opts);
     if (sim?.warBanner && !sim.warBanner.flag && !opts.hideBanner) drawWarBanner(this.ctx, this.px, sim.warBanner, bannerReach(sim), { t: opts.now / 1000, reduceMotion: opts.reduceMotion });
@@ -1089,7 +1093,7 @@ export class DefendRenderer {
     else {
       // Combat art advances on the fixed simulation clock. Keep screen pixels
       // (including artPen's camera snapping), never rescale a cached frame.
-      const key = `${sim.time}:${sim.mapVersion}:${sim.effects.length}:${sim.scorches.length}:${sim.enemies.length}:${sim.soldiers.length}:${sim.civilians.length}:${this.px}:${c.canvas.width}:${c.canvas.height}:${this.cam.s}:${this.cam.x}:${this.cam.y}:${!!torches}:${opts.healthbars === true}:${!!opts.simpleEnemies}:${!!opts.simpleTroops}:${!!opts.mergedOutlines}:${opts.reduceMotion}:${opts.sheen !== false}:${this.protectCombat}:${pixelKey()}:${cornersKey()}:${+blobDarklingsOn()}${opts.sides ? ":" + sim.soldiers.map(u => `${u.id}=${opts.sides!.ink(u.id) ?? ""}`).join(",") : ""}`;
+      const key = `${sim.time}:${sim.mapVersion}:${sim.effects.length}:${sim.scorches.length}:${sim.enemies.length}:${sim.soldiers.length}:${sim.civilians.length}:${this.px}:${c.canvas.width}:${c.canvas.height}:${this.cam.s}:${this.cam.x}:${this.cam.y}:${!!torches}:${!!opts.simpleEnemies}:${!!opts.simpleTroops}:${!!opts.mergedOutlines}:${opts.reduceMotion}:${opts.sheen !== false}:${this.protectCombat}:${pixelKey()}:${cornersKey()}:${+blobDarklingsOn()}${opts.sides ? ":" + sim.soldiers.map(u => `${u.id}=${opts.sides!.ink(u.id) ?? ""}`).join(",") : ""}`;
       // Below the simulation's 30 Hz every frame repaints the cache: the extra
       // screen-sized clear and copy only add to the frame, so paint straight
       // onto the board until a frame comes round that the cache would have kept.
@@ -1142,7 +1146,7 @@ export class DefendRenderer {
       box.reset();
       actors.setTransform(c.getTransform()); actors.imageSmoothingEnabled = false;
     }
-    drawUnits({ c: actors, px: this.px }, sim, torches, opts.healthbars === true, opts.timings ? this.timings : undefined, { enemies: opts.simpleEnemies, troops: opts.simpleTroops, reduceMotion: opts.reduceMotion, merged: !!opts.mergedOutlines, effects: opts.effects !== false }, (this.outline ??= new UnitOutline()), opts.sides, { defer: true });
+    drawUnits({ c: actors, px: this.px }, sim, torches, false, opts.timings ? this.timings : undefined, { enemies: opts.simpleEnemies, troops: opts.simpleTroops, reduceMotion: opts.reduceMotion, merged: !!opts.mergedOutlines, effects: opts.effects !== false }, (this.outline ??= new UnitOutline()), opts.sides, { defer: true });
     this.dark.draw(actors, this.px, sim);
     if (actors !== c) {
       const pieces = this.actorsBox!.pieces();
