@@ -1,4 +1,5 @@
 /** The large Blight walker's charged lob and indiscriminate pulsing blast. */
+import { reportBattleSound } from "./battle-sound-events.ts";
 import { dist, sq } from "../exact.ts";
 import { ENEMIES } from "./catalog.ts";
 import { enemyDamage } from "./enemy-abilities.ts";
@@ -33,12 +34,14 @@ export function stepPlasmaTurret(sim: DefendSim, part: Enemy, dt: number) {
     const target = building ? nearestPoint(building.rect, part.x, part.y) : foe;
     if (!target) return true;
     part.plasmaCharge = { elapsed: 0, x: target.x, y: target.y };
+    reportBattleSound(sim, "plasmaCharge");
     part.aim = { x: target.x, y: target.y };
   }
   const charge = part.plasmaCharge;
   charge.elapsed = Math.min(BLIGHT_PLASMA.charge, charge.elapsed + Math.max(0, dt));
   if (charge.elapsed + 1e-9 < BLIGHT_PLASMA.charge) return true;
   const length = dist(charge.x - part.x, charge.y - part.y);
+  reportBattleSound(sim, "plasmaDischarge");
   sim.plasmaShots.push({ x0: part.x, y0: part.y, x1: charge.x, y1: charge.y, t: 0,
     dur: 1.5 + length / 7, ballRadius: plasmaBallRadius(part.kind, 1),
     damage: enemyDamage(sim, part), seed: part.id * 7919 + (part.plasmaFired ?? 0) * 997 });

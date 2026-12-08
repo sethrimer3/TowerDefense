@@ -1,3 +1,4 @@
+import { reportBattleSound } from "./battle-sound-events.ts";
 import { rangeScale } from "./building-orders.ts";
 import { enemyFlying } from "./catalog.ts";
 import {captureShot,shotField,chronoTarget} from "./chrono.ts";
@@ -226,6 +227,7 @@ export function stepBallistaBolts(sim: DefendSim, dt: number) {
     for (const e of hit) {
       if (bolt.hits.length >= bolt.pierce) break;
       bolt.hits.push(e.id);
+      reportBattleSound(sim, "ballistaHit");
       if (bolt.burst) {
         // Thunderbolts: the first strike bursts, sparing your own people.
         delete bolt.burst;

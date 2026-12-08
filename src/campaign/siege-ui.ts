@@ -3,6 +3,8 @@ import { SquadBar } from "./siege-squad-bar.ts";
 import { SiegeSquads } from "./siege-squads.ts";
 import { SiegeVictory } from "./siege-victory.ts";
 import { play } from "../sound.ts";
+import { QUIET, type Scene } from "../ambience.ts";
+import { BattleSound } from "../defend/battle-sound.ts";
 import { SiegeFlags } from "./siege-flags.ts";
 /** Siege controls over the native two-sided Defend battle. */
 import { t } from "../i18n/index.ts";
@@ -52,6 +54,8 @@ export class SiegePage {
   private notice = "";
   private freshCamera = true;
   private readonly banners = new Banners();
+  private readonly attackerSound = new BattleSound(true);
+  private readonly defenderSound = new BattleSound(true);
   private readonly troops = new TroopBox();
   /** The tapped building's level, hung over it. */
   private readonly level = document.createElement("div");
@@ -162,6 +166,7 @@ export class SiegePage {
             this.render();
             return;
           }
+          play("siegeHorn");
           if (raid.state === "offered") {
             raid.state = "started";
             this.host.store();
@@ -245,6 +250,7 @@ export class SiegePage {
           this.refresh();
           return;
         }
+        play("siegeHorn");
         if (raid.state === "offered") {
           raid.state = "started";
           this.host.store();
@@ -283,6 +289,11 @@ export class SiegePage {
     this.refresh();
     this.draw();
   }
+  ambience(): Scene {
+    return this.view === "battle" && !this.paused && this.sim.phase === "battle"
+      ? { ...QUIET, siege: 1 } : QUIET;
+  }
+
   frame(now: number) {
     this.now = now;
     if (this.view !== "battle") {
@@ -292,7 +303,12 @@ export class SiegePage {
     const dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0;
     this.last = now;
     if (!this.paused) {
+      const fighting = this.sim.phase === "battle";
       this.sim.step(dt);
+      if (fighting && dt > 0) {
+        this.attackerSound.hear(this.sim.raid.attack);
+        this.defenderSound.hear(this.sim.raid.defense);
+      }
       if(this.victory)for(const b of this.victory.advance(dt))play(b.kind==='keep'?'keepFall':b.kind==='house'?'houseFall':'stoneFall');
     }
     if (!this.rewarded && (this.sim.phase === "won" || this.sim.phase === "lost")) {

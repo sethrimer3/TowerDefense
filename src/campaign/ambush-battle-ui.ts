@@ -13,7 +13,7 @@ import { paintPathIcons } from "../ui/path-badge.ts";
 import type { IconItem } from "../defend/structure-art.ts";
 import { artLook } from "../defend/tower-art.ts";
 import type { AmbushBuilding } from "./ambush-sim.ts";
-import { SpellBar } from "../ui/spell-bar.ts";
+import { playStrike, SpellBar } from "../ui/spell-bar.ts";
 import { KeepBricks } from "../defend/keep-bricks.ts";
 import { iconImg, iconUrl } from "./ambush-icons.ts";
 import { levelUnlocked } from "./levels.ts";
@@ -336,7 +336,10 @@ export class AmbushBattlePage {
     const p = this.renderer.toCell(e.clientX, e.clientY),
       b = this.at(p.fx, p.fy);
     if (this.spellBar?.armed) {
-      if (this.sim.cast(this.spellBar.armed, { x: p.fx, y: p.fy })) this.spellBar.cancel();
+      if (this.sim.cast(this.spellBar.armed, { x: p.fx, y: p.fy })) {
+        playStrike(this.spellBar.armed);
+        this.spellBar.cancel();
+      }
       this.refresh();
       return;
     }

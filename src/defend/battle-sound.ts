@@ -1,3 +1,4 @@
+import { battleSoundEvents, resolvedArrows } from "./battle-sound-events.ts";
 import { play, type Cue } from "../sound.ts";
 import type { Fireball } from "./mages.ts";
 import type { Arrow, Civilian, DefendSim, Soldier } from "./sim.ts";
@@ -6,6 +7,8 @@ import type { Arrow, Civilian, DefendSim, Soldier } from "./sim.ts";
 const MELEE = new Set<Soldier["kind"]>(["sword", "brawler", "assassin", "spearman", "hoplite", "lancer", "hero", "undead", "reinforcement"]);
 /** A blast at least this wide (in cells) is heard as the big explosion. */
 const BIG_BLAST = 1.8;
+const SPEAR = new Set<Soldier["kind"]>(["spearman", "hoplite", "lancer"]);
+const BLADE = new Set<Soldier["kind"]>(["sword", "assassin", "hero"]);
 
 /** The battle as heard from the walls: each frame, what was loosed, cast,
  * burst or brought down since the last one becomes a cue, louder the more
@@ -17,6 +20,9 @@ export class BattleSound {
   private heard = new WeakSet<object>();
   private sim: DefendSim | null = null;
   private mapVersion = 0;
+  private openGates = new Set<number>();
+
+  constructor(private readonly siege = false) {}
   /** Last frame's arrows, fireballs, troops and people. */
   private arrows: Arrow[] = [];
   private fireballs: Fireball[] = [];
@@ -33,21 +39,42 @@ export class BattleSound {
       this.sim = sim;
       this.heard = new WeakSet();
       this.mapVersion = sim.mapVersion;
+      this.openGates = new Set(sim.gateOpen.keys());
       this.arrows = this.fireballs = this.soldiers = this.civilians = [];
       this.standing = Uint8Array.from(sim.map.buildings, (b) => (sim.hp[b.id] > 0 ? 1 : 0));
     }
-    const count = (list: readonly object[]) => {
+    const count = <T extends object>(list: readonly T[], onNew?: (item: T) => void) => {
       let n = 0;
       for (const o of list) if (!this.heard.has(o)) {
         this.heard.add(o);
         n++;
+        onNew?.(o);
       }
       return n;
     };
     const cue = (c: Cue, n: number, loud: number) => {
       if (n > 0) play(c, loud * Math.min(1.6, 0.75 + 0.25 * Math.log2(n)));
     };
-    cue("arrow", count(sim.arrows), 0.5);
+    let flying = 0;
+    const arrows = count(sim.arrows, (a) => {
+      if (!a.shot && (a.sky || a.bowJavelin || Math.hypot(a.tx - a.x, a.ty - a.y) > 3)) flying++;
+    });
+    cue("arrow", arrows, 0.5);
+    cue("arrowFlight", flying, 0.35);
+    const events = battleSoundEvents(sim);
+    for (const [event, n] of events) cue(event, n, event === "plasmaCharge" || event === "plasmaDischarge" ? 0.85 : 0.55);
+    events.clear();
+    let opened = 0, closed = 0;
+    for (const id of sim.gateOpen.keys()) if (!this.openGates.has(id)) {
+      this.openGates.add(id);
+      opened++;
+    }
+    for (const id of this.openGates) if (!sim.gateOpen.has(id)) {
+      this.openGates.delete(id);
+      if (sim.hp[id] > 0) closed++;
+    }
+    cue("gateOpen", opened, 0.55);
+    cue("gateClose", closed, 0.55);
     cue("cannon", count(sim.shells), 0.55);
     cue("thunk", count(sim.nanoShells), 0.5);
     cue("cannon", count(sim.siegeShots), 0.5);
@@ -107,7 +134,7 @@ export class BattleSound {
       }
       this.standing[b.id] = up;
     }
-    cue("keepFall", keep, 1);
+    if (!this.siege) cue("keepFall", keep, 1);
     cue("houseFall", houses, 0.6);
     cue("stoneFall", stones, 0.6);
     return houses + stones + keep;
@@ -124,18 +151,24 @@ export class BattleSound {
       for (const o of before) if (!still.has(o) && hits(o)) n++;
       return n;
     };
-    cue("arrowHit", gone(this.arrows, sim.arrows, (a) => a.shot !== "rocket" && !a.pierce && !a.sky), 0.55);
+    cue("arrowHit", gone(this.arrows, sim.arrows, (a) => a.shot !== "rocket" && !a.pierce && !a.sky && !resolvedArrows.has(a)), 0.55);
     cue("fireballHit", gone(this.fireballs, sim.fireballs, () => true), 0.5);
     this.arrows = sim.arrows;
     this.fireballs = sim.fireballs;
-    let strokes = 0;
+    let punches = 0, swords = 0, spears = 0;
     for (const s of sim.soldiers) {
       if (!MELEE.has(s.kind)) continue;
       const was = this.cooldowns.get(s);
-      if (was !== undefined && s.cd > was + 0.05) strokes++;
+      if (was !== undefined && s.cd > was + 0.05) {
+        if (SPEAR.has(s.kind)) spears++;
+        else if (BLADE.has(s.kind)) swords++;
+        else punches++;
+      }
       this.cooldowns.set(s, s.cd);
     }
-    cue("punch", strokes, 0.5);
+    cue("punch", punches, 0.5);
+    cue("swordHit", swords, 0.5);
+    cue("spearHit", spears, 0.5);
     let dead = 0;
     for (const s of this.soldiers) if (s.hp <= 0 && !s.called?.left && !this.heard.has(s)) {
       this.heard.add(s);
