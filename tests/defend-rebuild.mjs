@@ -126,6 +126,10 @@ try {
       for (const angle of [false, true]) for (const [w, h] of [[1, 1], [2, 2], [2, 3], [4, 4]]) card(`${w}x${h}${angle ? ' angle' : ''}`, (w + 1) * 48, (h + 2) * 48, c => {
         const sim = fake(w, h, w * h > 1 ? 1 : 0, 0); setAngled(angle); sim.map.buildings[0].rect.y = 1.2; trackRebuilds(sim); drawScaffolds({ c, px: 48 }, sim); drawRebuildBars({ c, px: 48 }, sim);
       });
+      // Close up, as on a zoomed-in phone.
+      for (const angle of [false, true]) card(`4x4 close${angle ? ' angle' : ''}`, 5 * 96, 6.5 * 96, c => {
+        const sim = fake(4, 4, 1, 0); setAngled(angle); sim.map.buildings[0].rect.y = 1.2; trackRebuilds(sim); drawScaffolds({ c, px: 96 }, sim); drawRebuildBars({ c, px: 96 }, sim);
+      });
       setAngled(false);
     });
     await page.screenshot({ path: `${out}/rebuild-art.png`, fullPage: true });

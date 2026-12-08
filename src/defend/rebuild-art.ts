@@ -10,6 +10,7 @@
 import { ART } from "./art-scale.ts";
 import { angled } from "./angle-view.ts";
 import { drawSprite, rgba, sprite } from "./damage-art.ts";
+import { hash } from "./grid.ts";
 import { BAR_H, BAR_W, barPixel } from "./healthbars.ts";
 import { MORTAR } from "../ui/brick-wall.ts";
 import type { Building } from "./citygen.ts";
@@ -132,9 +133,22 @@ export function drawScaffolds({ c, px }: Brush, sim: DefendSim) {
 /** The scaffolding for a `w`×`h` lot, `rise` art pixels tall (0: seen from
  * above). No outline ring: its poles and planks are a pixel or two thick, and
  * a ring round each would bury the rubble under black. */
-export const scaffoldSprite = (w: number, h: number, rise: number) => sprite(`scaffold:${w}x${h}:${rise}`, w * ART, h * ART + rise, () => scaffoldPixels(w, h, rise), false);
+export const scaffoldSprite = (w: number, h: number, rise: number) => sprite(`scaffold2:${w}x${h}:${rise}`, w * ART, h * ART + rise, () => scaffoldPixels(w, h, rise), false);
 
-const POLE = 0x5e3f22, POLE_TOP = 0xa77a46, LEDGER = 0x8a6234, PLANK = 0xc9995a, PLANK_EDGE = 0x9c7240, BRACE = 0x74512b, ROPE = 0xd8c38c;
+/** Timber tones (light, face, shade, grain): fresh pine, weathered boards
+ * gone silver-brown, and a reddish oak, mixed plank by plank. */
+const WOODS = [
+  [0xf0c987, 0xd49d55, 0x9a6531, 0xb47a3c],
+  [0xd2b48a, 0xab8d63, 0x735c40, 0x8f7552],
+  [0xe2a46a, 0xbd7a42, 0x83502a, 0x9e6234],
+] as const;
+/** Round poles: lit side, shaded side and bark; end grain ring and heart. */
+const POLE_LIGHT = 0xa8743f, POLE_DARK = 0x4f3119, BARK = 0x5f3c20, END_RING = 0xe7c58d, END_HEART = 0xa7773f;
+/** Rope lashings, nail heads, a brick stack and a mortar bucket. */
+const ROPE = 0xeedba4, ROPE_DARK = 0xb39762, NAIL = 0x4a3d36;
+const BRICK = 0xb24f33, BRICK_LIGHT = 0xd5704e, BRICK_DARK = 0x7a2f1d, BUCKET = 0x6c5a4a, BUCKET_RIM = 0x9d8b78, MORTAR_WET = 0xc9c1b2;
+/** The deck's shadow on the rubble below. */
+const SHADOW = 0x140b05, SHADOW_ALPHA = 110;
 
 /** Where a run of `n` bays `size` art pixels long puts its poles (2 wide). */
 function poles(size: number, n: number): number[] {
@@ -143,44 +157,101 @@ function poles(size: number, n: number): number[] {
   return out;
 }
 
-/** The scaffolding's art: poles at each bay's corners, ledgers between them,
- * walkways of planks along the north and south runs, a brace in every other bay between; seen at a slant (`rise`
- * over 0), its deck stands `rise` pixels up on the front poles, braced. */
+/** The scaffolding's art: round poles at each bay's corners lashed with
+ * rope, two-tone ledgers between them, walkways of grained planks (fresh,
+ * weathered and oak mixed, nailed at the ends) along the north and south
+ * runs, a brace in every other bay between, and on larger lots a stack of
+ * bricks and a mortar bucket waiting on a walkway; the whole deck casts a
+ * soft shadow on the rubble. Seen at a slant (`rise` over 0), the deck
+ * stands `rise` pixels up on its front poles, braced, with a ladder. */
 export function scaffoldPixels(w: number, h: number, rise: number): Uint32Array {
   const W = w * ART, H = h * ART + rise, out = new Uint32Array(W * H);
-  const put = (x: number, y: number, c: number) => { if (x >= 0 && y >= 0 && x < W && y < H) out[y * W + x] = rgba(c); };
+  const put = (x: number, y: number, c: number, a = 255) => { if (x >= 0 && y >= 0 && x < W && y < H) out[y * W + x] = rgba(c, a); };
   const xs = poles(W, w), ys = poles(h * ART, h);
-  const line = (x0: number, y0: number, x1: number, y1: number, c: number) => {
+  const line = (x0: number, y0: number, x1: number, y1: number, c: number, dx = 0, dy = 0, shade = -1) => {
     const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-    for (let i = 0; i <= n; i++) put(Math.round(x0 + ((x1 - x0) * i) / (n || 1)), Math.round(y0 + ((y1 - y0) * i) / (n || 1)), c);
+    for (let i = 0; i <= n; i++) {
+      const x = Math.round(x0 + ((x1 - x0) * i) / (n || 1)), y = Math.round(y0 + ((y1 - y0) * i) / (n || 1));
+      if (shade >= 0) put(x + dx, y + dy, shade);
+      put(x, y, c);
+    }
   };
+  const wood = (k: number) => WOODS[hash(w, h, k, 91) % WOODS.length];
+  /** A plank from (x0, y) to (x1, y), `rows` tall, grained, knotted now and then. */
+  const plank = (x0: number, x1: number, y: number, rows: number, k: number, edge = false) => {
+    const [light, face, shade, grain] = wood(k);
+    for (let x = x0; x <= x1; x++) for (let r = 0; r < rows; r++) {
+      // Grain runs along the board in short streaks; sun catches its top.
+      const n = hash(k, x >> 1, r, 7) % 6;
+      const c = r === rows - 1 ? (edge ? shade : n < 2 ? shade : grain) : n === 0 ? grain : n === 1 && r === 0 ? light : face;
+      put(x, y + r, c);
+    }
+    if (x1 - x0 >= 4 && rows >= 3 && hash(k, 13) % 3 === 0) put(x0 + 2 + (hash(k, 17) % (x1 - x0 - 3)), y + 1, shade);
+    // Nailed down over the ledger at its west end, every other board.
+    if (rows >= 2 && hash(k, 29) % 2) put(x0, y, NAIL);
+  };
+  const lash = (x: number, y: number) => { put(x, y, ROPE); put(x + 1, y, ROPE_DARK); };
+
+  // The deck's shadow, a pixel down and right over the rubble.
+  const shadowDeck = (x0: number, x1: number, y0: number, y1: number) => {
+    for (let y = y0 + 1; y <= y1 + 1; y++) for (let x = x0 + 1; x <= x1 + 1; x++) put(x, y, SHADOW, SHADOW_ALPHA);
+  };
+  for (const y of ys) shadowDeck(xs[0], xs[xs.length - 1] + 1, y, y + 1);
+  for (const x of xs) shadowDeck(x, x + 1, ys[0], ys[ys.length - 1] + 1);
+  const walk = (j: number) => j === 0 || j === ys.length - 2;
+  for (let j = 0; j + 1 < ys.length; j++) if (walk(j)) {
+    const y0 = j === 0 ? ys[j] + 2 : ys[j + 1] - 4;
+    shadowDeck(xs[0] + 2, xs[xs.length - 1] - 1, y0, y0 + 3);
+  }
+
   // The front face, below the deck: poles down to the ground, a ledger
-  // halfway, and a brace across each bay.
+  // halfway, a brace across each bay and a ladder up the first.
   if (rise) {
     const top = h * ART - 2, bottom = H - 1, mid = top + Math.round((bottom - top) / 2);
     for (let i = 0; i + 1 < xs.length; i++) {
-      const a = xs[i] + 1, b = xs[i + 1];
-      if (i % 2) line(a, top + 1, b, mid, BRACE); else line(a, mid, b, top + 1, BRACE);
-      if (i % 2) line(a, mid, b, bottom, BRACE); else line(a, bottom, b, mid, BRACE);
+      const a = xs[i] + 2, b = xs[i + 1] - 1, [, face, shade] = wood(200 + i);
+      if (i === 0 && b - a >= 2) {
+        // A ladder: two rails, rungs every other row.
+        for (let y = top + 1; y <= bottom; y++) { put(a, y, shade); put(a + 2, y, shade); if ((y - top) % 2 === 0) put(a + 1, y, face); }
+        continue;
+      }
+      if (i % 2) line(a, top + 1, b, mid, face, 0, 1, shade); else line(a, mid, b, top + 1, face, 0, 1, shade);
+      if (i % 2) line(a, mid, b, bottom, face, 0, 1, shade); else line(a, bottom, b, mid, face, 0, 1, shade);
     }
-    for (let x = xs[0]; x <= xs[xs.length - 1] + 1; x++) put(x, mid, LEDGER);
-    for (const x of xs) for (let y = top; y <= bottom; y++) { put(x, y, POLE); put(x + 1, y, y === mid ? ROPE : LEDGER); }
+    plank(xs[0], xs[xs.length - 1] + 1, mid, 2, 300);
+    for (const x of xs) {
+      for (let y = top; y <= bottom; y++) { put(x, y, (y + x) % 4 === 0 ? BARK : POLE_LIGHT); put(x + 1, y, POLE_DARK); }
+      lash(x, mid); lash(x, mid + 1);
+    }
   }
-  // The deck, seen from above: ledgers joining the poles, plank
-  // walkways along the north and south runs and a brace in every other bay.
-  for (const y of ys) for (let x = xs[0]; x <= xs[xs.length - 1] + 1; x++) put(x, y + 1, LEDGER);
-  for (const x of xs) for (let y = ys[0]; y <= ys[ys.length - 1] + 1; y++) put(x + 1, y, LEDGER);
+  // The deck, seen from above: ledgers joining the poles, then the walkways and braces.
+  for (let j = 0; j < ys.length; j++) plank(xs[0], xs[xs.length - 1] + 1, ys[j], 2, 400 + j);
+  for (let i = 0; i < xs.length; i++) {
+    const [light, , shade] = wood(500 + i);
+    for (let y = ys[0]; y <= ys[ys.length - 1] + 1; y++) { put(xs[i], y, light); put(xs[i] + 1, y, shade); }
+  }
   for (let j = 0; j + 1 < ys.length; j++) for (let i = 0; i + 1 < xs.length; i++) {
     const x0 = xs[i] + 2, x1 = xs[i + 1] - 1, y0 = ys[j] + 2, y1 = ys[j + 1] - 1;
-    if (j === 0 || j === ys.length - 2) {
-      // A walkway of boards along the north and south runs, the rubble
-      // showing between its two planks and the ledger.
+    if (walk(j)) {
+      // A walkway of two boards along the north and south runs.
       const top = j === 0 ? y0 : y1 - 3;
-      for (let y = top; y <= top + 3; y++) for (let x = x0; x <= x1; x++) put(x, y, y - top === 1 ? PLANK_EDGE : PLANK);
-    } else if ((i + j) % 2 === 0) line(x0, y0, x1, y1, BRACE);
+      plank(x0 - 1, x1 + 1, top, 2, j * 97 + i * 2);
+      plank(x0 - 1, x1 + 1, top + 2, 2, j * 97 + i * 2 + 1, true);
+    } else if ((i + j) % 2 === 0) {
+      const [, face, shade] = wood(600 + i + j * 31);
+      line(x0, y0, x1, y1, face, 0, 1, shade);
+    }
   }
-  // Pole tops, lashed with rope where the ledgers meet.
-  for (const y of ys) for (const x of xs) { put(x, y, POLE_TOP); put(x + 1, y, POLE); put(x, y + 1, POLE); put(x + 1, y + 1, ROPE); }
+  // On larger lots, bricks and a bucket of mortar wait on the south walkway.
+  if (w >= 2 && h >= 2) {
+    const by = ys[ys.length - 1] - 4, bx = xs[xs.length - 1] - 4;
+    for (let r = 0; r < 2; r++) for (let x = 0; x < 3; x++) put(bx + x, by + r, r ? (x === 2 ? BRICK_DARK : BRICK) : BRICK_LIGHT);
+    const ux = xs[0] + 3;
+    put(ux, by, BUCKET_RIM); put(ux + 1, by, MORTAR_WET); put(ux + 2, by, BUCKET_RIM);
+    put(ux, by + 1, BUCKET); put(ux + 1, by + 1, BUCKET); put(ux + 2, by + 1, BUCKET);
+  }
+  // Pole tops, end grain showing, lashed with rope where the ledgers meet.
+  for (const y of ys) for (const x of xs) { put(x, y, END_RING); put(x + 1, y, END_HEART); put(x, y + 1, ROPE); put(x + 1, y + 1, ROPE_DARK); }
   return out;
 }
 
