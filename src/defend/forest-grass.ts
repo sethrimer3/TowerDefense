@@ -166,11 +166,23 @@ function swaying(plans: readonly (Blade[] | null)[], prior?: { sway: Swaying; pl
   return o;
 }
 
+/** `plans`' blades' tree, lean, height and colour, in order. */
+function bladeFields(plans: readonly (ForestBlade[] | null)[]) {
+  const n = plans.reduce((k, b) => k + (b?.length ?? 0), 0);
+  const o = { under: new Int32Array(n), splay: new Float32Array(n), h: new Uint8Array(n), color: new Uint8Array(n) };
+  let k = 0;
+  for (const list of plans) if (list) for (const b of list) { o.under[k] = b.under; o.splay[k] = b.splay; o.h[k] = b.h; o.color[k] = b.color; k++; }
+  return o;
+}
+
 /** Draws the forest's grass, kept by the renderer. */
 export class ForestGrass {
   private plan: ForestPlan | null = null;
   private plans: (ForestBlade[] | null)[] = [];
   private sway: Swaying | null = null;
+  /** Each blade's own numbers in flat arrays, in paint order, so the paint
+   * reads them straight through rather than from each blade's object. */
+  private fields: { under: Int32Array; splay: Float32Array; h: Uint8Array; color: Uint8Array } | null = null;
   /** Up to `CROWD` walkers (indices) by each cell their blades bend in,
    * refilled each paint. */
   private slots = new Int32Array(CELLS_W * CELLS_H * CROWD);
@@ -188,6 +200,7 @@ export class ForestGrass {
     this.plans = forestBlades(plan, prior);
     this.plan = plan;
     this.sway = swaying(this.plans, before);
+    this.fields = bladeFields(this.plans);
     this.stir.clear();
     this.builtAt = -Infinity;
   }
@@ -267,6 +280,7 @@ export class ForestGrass {
     const t = f.now / 1000, wind = WIND[f.wind], sw = this.sway!, trees = this.plan!.trees;
     const S1 = Math.sin(t * 2.1), C1 = Math.cos(t * 2.1), S2 = Math.sin(t * 3.7), C2 = Math.cos(t * 3.7), S3 = Math.sin(-t * 1.6), C3 = Math.cos(-t * 1.6), S4 = Math.sin(t * 12), C4 = Math.cos(t * 12);
     // With no Blight trodden anywhere yet, every exposure reads 0.
+    const fl = this.fields!;
     const blight = f.blight?.touched.length ? f.blight : undefined, damage = f.damage, faced = f.faced, hangRows = f.hangRows ?? 0;
     let k = 0;
     for (let i = 0; i < this.plans.length; i++) {
@@ -279,21 +293,21 @@ export class ForestGrass {
       }
       const walkers = crowd ? group : undefined, hang = !!faced?.[i];
       for (let n = 0; n < list.length; n++) {
-        const b = list[n], gx = sw.gx[k], gy = sw.gy[k], j = k++;
-        if ((b.under >= 0 && (!damage || damage.upright(trees[b.under]))) || !turfAt(gx, gy)) continue;
+        const gx = sw.gx[k], gy = sw.gy[k], j = k++, under = fl.under[j];
+        if ((under >= 0 && (!damage || damage.upright(trees[under]))) || !turfAt(gx, gy)) continue;
         if (hang && gy % ART < hangRows) continue;
         const shade = shadedAt(gx, gy) ? SHADOW : 0;
         palette = blight && blight.at(gx / ART, gy / ART) >= BLIGHT_TRAIL.grass ? DEAD_PALETTE32 : PALETTE32;
         // Held still: the parks' own way.
         if (f.reduceMotion) {
-          paintBlade(put, b, gx, gy, t, wind, stir, walkers, true, shade);
+          paintBlade(put, list[n], gx, gy, t, wind, stir, walkers, true, shade);
           continue;
         }
         // As `paintBlade`: steady lean, a slow sway, gusts sweeping across
         // in bands, the wobble after someone passes...
         const sway = (sw.s1[j] * C1 + sw.c1[j] * S1) * 0.5 + (sw.s2[j] * C2 + sw.c2[j] * S2) * 0.2;
         const band = sw.s3[j] * C3 + sw.c3[j] * S3, gust = band > 0 ? band * band * band * 1.6 : 0;
-        let lean = b.splay + blow * (0.35 + sway * 0.45 + gust) + (stir ? stir * (sw.s4[j] * C4 + sw.c4[j] * S4) * 1.6 : 0);
+        let lean = fl.splay[j] + blow * (0.35 + sway * 0.45 + gust) + (stir ? stir * (sw.s4[j] * C4 + sw.c4[j] * S4) * 1.6 : 0);
         // ...and parted and pressed down round whoever walks through.
         let press = 0;
         if (walkers)
@@ -304,14 +318,14 @@ export class ForestGrass {
             if (p > press) press = p;
             lean += p * 3 * (dx >= 0 ? 1 : -1);
           }
-        const curve = CURVE[b.h], h = press ? Math.max(1, Math.round(b.h * (1 - press * 0.5))) : b.h;
+        const bh = fl.h[j], color = fl.color[j], curve = CURVE[bh], h = press ? Math.max(1, Math.round(bh * (1 - press * 0.5))) : bh;
         // Runs of pixels sharing a column, dark at the root, light at the tip.
         let lastX = gx, start = 0;
         for (let q = 1; q <= h; q++) {
           const bx = q === h ? -1 : gx + Math.round(lean * curve[q]);
           if (q !== h && bx === lastX) continue;
           if (lastX >= 0 && lastX < W) {
-            const colour = palette[shade + (start === 0 ? b.color % 2 : q >= h - 1 ? b.color + 2 : b.color + 1)];
+            const colour = palette[shade + (start === 0 ? color % 2 : q >= h - 1 ? color + 2 : color + 1)];
             for (let y = Math.max(0, gy - q + 1), end = Math.min(H, gy - start + 1); y < end; y++) px[y * W + lastX] = colour;
           }
           start = q;
