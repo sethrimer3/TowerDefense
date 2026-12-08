@@ -1,3 +1,4 @@
+import { skillEffect } from "./study-effects.ts";
 /** One Knowledge tree shared by city tiles and the Study. Purchases keep the
  * existing skill saves, prices, prerequisites and staffed research clock. */
 import type { Save } from '../save.ts';
@@ -74,6 +75,6 @@ export function economyCard(save: Save, kind: EconomyBuilding, node: string, res
   const enabled = !owned && next && offer.canBuy && !job && unlocked && (researchers > 0 || save.settings.instantResearch);
   const time = active ? researchLeft(save, researchers) : researchSeconds(step.rank - 1) * 1000 / Math.max(1, researchers);
   return `<div class="ug-card-head"><b>${skill.name} · Rank ${step.rank}</b><small>${level} / ${skill.max} ranks</small></div>
-    <p>${skill.text}.</p><p>${why}</p>
+    <p>${skillEffect(save, step.id, level, owned ? level : step.rank)}.</p><p>${why}</p>
     <button class="ug-buy" data-economy-buy="${node}" ${enabled ? '' : 'disabled'}>${owned ? 'Researched' : active ? 'Researching' : 'Learn'}<small>${owned ? '' : `${skillCost(step.id, step.rank - 1)} Knowledge`}</small>${owned ? '' : `<small>${Number.isFinite(time) ? duration(time) : 'Paused: assign a researcher'}</small>`}</button>`;
 }

@@ -492,8 +492,7 @@ function paintBuildingAt(p: Paint, b: Building) {
     const ax = Math.round(a.x * px), ay = Math.round(a.y * px);
     const art = { x: ax, y: ay, w: Math.round((a.x + a.w) * px) - ax, h: Math.round((a.y + a.h) * px) - ay, px };
     if (sim && !sim.intact(b)) {
-      paintArt(p, b.woodGate ? woodGateRubbleSprite(side, lotSeed(b)) : gateRubbleSprite(side, lotSeed(b)), art);
-      return paintRebuilding(p, b);
+      return paintArt(p, b.woodGate ? woodGateRubbleSprite(side, lotSeed(b)) : gateRubbleSprite(side, lotSeed(b)), art);
     }
     // Seen at a slant, a stone gate is its block model (`angledGate`), as
     // tall as its lot and its depth, drawn lifted by that depth.
@@ -505,8 +504,7 @@ function paintBuildingAt(p: Paint, b: Building) {
   }
   if (b.kind === "wallBallista") {
     if (sim && !sim.intact(b)) {
-      paintArt(p, sprite(`bastion:rubble:${lotSeed(b)}`, r.w * ART, r.h * ART, () => bastionRubblePixels(lotSeed(b))), box);
-      return paintRebuilding(p, b);
+      return paintArt(p, sprite(`bastion:rubble:${lotSeed(b)}`, r.w * ART, r.h * ART, () => bastionRubblePixels(lotSeed(b))), box);
     }
     if (angleView && !p.flat) {
       const a = angledBastion(p.area, stageOf(sim, b), lotSeed(b));
@@ -516,10 +514,10 @@ function paintBuildingAt(p: Paint, b: Building) {
   }
   if (sim && !sim.intact(b)) {
     if (b.kind === "keep") return paintKeepRubble(c, box);
-    if (paintPixelRubble(p, b)) return paintRebuilding(p, b);
-    if (b.kind === "house") paintArt(p, houseRubbleSprite(r.w, r.h, b.variant, roofSeed(r.x, r.y, r.w, r.h)), box);
-    else paintStructureRubble(c, b.kind, box, lotSeed(b));
-    return paintRebuilding(p, b);
+    // Masons' scaffolding and rebuild bar are drawn over it each frame (`rebuild-art.ts`).
+    if (paintPixelRubble(p, b)) return;
+    if (b.kind === "house") return paintArt(p, houseRubbleSprite(r.w, r.h, b.variant, roofSeed(r.x, r.y, r.w, r.h)), box);
+    return paintStructureRubble(c, b.kind, box, lotSeed(b));
   }
   // A cloudborne palace floats over its lot (`sky-palace-art.ts`), leaving its mooring.
   if (aloft(p, b)) {
@@ -595,21 +593,6 @@ export function standingKey(sim: DefendSim) {
   let k = 0;
   for (const b of sim.map.buildings) k = (Math.imul(k, 31) + (sim.intact(b) ? 1 : 0) + shapeOf(b)) | 0;
   return k;
-}
-
-/** Partially rebuilt: finished sections show as fresh timber framing over
- * the rubble. */
-function paintRebuilding({ c, px, solid }: Paint, b: Building) {
-  for (const i of b.cells) {
-    if (!solid(i)) continue;
-    const cx = i % CELLS_W,
-      cy = (i - cx) / CELLS_W;
-    c.fillStyle = "#9c8356";
-    c.fillRect(cx * px + 1, cy * px + 1, px - 2, px - 2);
-    c.strokeStyle = "#5b4a2e";
-    c.lineWidth = Math.max(1, px * 0.08);
-    c.strokeRect(cx * px + 1.5, cy * px + 1.5, px - 3, px - 3);
-  }
 }
 
 /** A cached sprite of art pixels drawn up over `box` (canvas pixels). */

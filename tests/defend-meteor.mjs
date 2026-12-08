@@ -64,7 +64,10 @@ try {
     });
     assert.equal(await page.locator('[data-spell-path]').count(), 1, 'only Plain before research');
     await page.locator('[data-pick="starfall:0"]').click();
+    assert.match(await page.locator('.path-detail').innerText(), /\(1 --> 3\)/);
     await page.locator('[data-learn-path="starfall"]').click();
+    await page.locator('[data-pick="starfall:0"]').click();
+    assert.match(await page.locator('.path-detail').innerText(), /Impacts \(3\)/);
     await page.locator('[data-pick="frostComet:0"]').click();
     await page.locator('[data-learn-path="frostComet"]').click();
     assert.equal(await page.locator('[data-spell-path]').count(), 3);
