@@ -1,3 +1,4 @@
+import { reportBattleSound } from "./battle-sound-events.ts";
 import { restoreOrders } from "./building-controls.ts";
 import { rangeScale } from "./building-orders.ts";
 import { decodeOrders, orderKey, ordersOf, targetComparator, type BuildingOrders } from "./building-orders.ts";
@@ -1224,6 +1225,7 @@ export class DefendSim {
       ...(kind === "burrowingMole" ? { burrow: 1 } : {}),
       ...(ENEMIES[kind].shield ? { shieldHp: ENEMIES[kind].shield!.hp } : {}),
     };
+    if (kind === "burrowingMole") reportBattleSound(this, "burrowRumble");
     if (ENEMIES[kind].shield) this.shieldGenerators.push(enemy);
     if (isBlobKind(kind)) { this.blobs = true; initBlob(enemy, this.time); }
     if (this.enemyLookupActive) this.enemyLookup.set(enemy.id, enemy);
@@ -1554,9 +1556,16 @@ export class DefendSim {
     if (this.hp[id] <= 0 || this.aloft(id)) return;
     amount *= wardBuilding(this, id);
     if (Number.isFinite(amount) && amount > 0) this.stats.current[id === this.keepId ? "keep" : "city"] += Math.min(this.hp[id], amount);
+    const before = this.hp[id];
     this.hp[id] -= amount;
     this.flash[id] = BUILDING_FLASH;
-    if (this.hp[id] <= 0) this.collapse(this.map.buildings[id]);
+    const b = this.map.buildings[id];
+    if (this.hp[id] <= 0) this.collapse(b);
+    else if (this.hp[id] <= this.maxHp[id] * .5 && before > this.maxHp[id] * .5) {
+      if (b.kind === "gate") reportBattleSound(this, "gateTimberSplit");
+      else if (!b.fence && (b.kind === "wall" || b.kind === "wallBallista" || b.kind === "keep"))
+        reportBattleSound(this, "masonryCrack");
+    }
   }
 
   /** A magic boat's water sinks building `id` whole: it goes under and

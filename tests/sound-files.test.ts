@@ -6,6 +6,13 @@ import { fileURLToPath } from "node:url";
 import { blendLoop, RECORDED_PATHS, recordingUrl } from "../src/sound-files.ts";
 import { reviewPlaybackRate } from "../src/sound-review.ts";
 
+import { battleSoundEvents, reportGroundHit } from "../src/defend/battle-sound-events.ts";
+import { CellType, generateCity } from "../src/defend/citygen.ts";
+import { defaultLayout, fitLayout, placeCityTile, placeGate } from "../src/defend/layout.ts";
+import { cellAt } from "../src/defend/pathing.ts";
+import { defaultDefendSave } from "../src/defend/progress.ts";
+import { DefendSim } from "../src/defend/sim.ts";
+
 const ROOT = fileURLToPath(new URL("../public/assets/sounds/", import.meta.url));
 
 test("every listed sound has its file, and every file is listed", () => {
@@ -41,4 +48,39 @@ test("a cross-faded loop runs from its end into its start without a jump", () =>
   assert.equal(dst[f + 10], src[f + 10]);
   // Without the blend the cut would jump.
   assert.ok(step(src[0], src[len - 1]) > worst * 2);
+});
+
+test("desert ground reports impact and grit, while a real skid reports one scrape", () => {
+  const sim = new DefendSim(generateCity(fitLayout(defaultLayout()), 11), defaultDefendSave().levels, 11);
+  const events = battleSoundEvents(sim);
+  sim.wave = 21;
+  reportGroundHit(sim, 1.5, 1.5);
+  assert.deepEqual([...events], [["sandHit", 1], ["sandGrit", 1]]);
+
+  events.clear();
+  sim.wave = 81;
+  const unit = { x: 1.5, y: 1.5 };
+  sim.map.type[cellAt(unit.x, unit.y)] = CellType.WATER;
+  sim.iceMotion.move(sim, unit, .15, 0, .05, true);
+  for (let n = 0; n < 2; n++) {
+    const [x, y] = sim.iceMotion.move(sim, unit, -.15, 0, .05, true);
+    sim.iceMotion.slide(sim, unit, x, y, true);
+  }
+  assert.deepEqual([...events], [["iceSkid", 1]]);
+});
+
+test("a standing gate and the keep each give one distinct half-health warning", () => {
+  const start = defaultLayout(), { tx, ty } = start.keep;
+  const layout = placeGate(placeCityTile(start, tx, ty - 1)!, { tx, ty: ty - 1, side: "n" })!;
+  const sim = new DefendSim(generateCity(fitLayout(layout), 11), defaultDefendSave().levels, 11);
+  const gate = sim.map.buildings.find((b) => b.kind === "gate")!;
+  const events = battleSoundEvents(sim);
+  for (const { id } of [gate, sim.keep]) {
+    sim.damageBuilding(id, sim.maxHp[id] * .6);
+    sim.damageBuilding(id, sim.maxHp[id] * .1);
+  }
+  assert.deepEqual([...events], [["gateTimberSplit", 1], ["masonryCrack", 1]]);
+  events.clear();
+  sim.damageBuilding(gate.id, sim.maxHp[gate.id]);
+  assert.equal(events.size, 0);
 });

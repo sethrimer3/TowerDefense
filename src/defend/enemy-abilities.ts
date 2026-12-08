@@ -1,3 +1,4 @@
+import { reportBattleSound } from "./battle-sound-events.ts";
 import { isBlightWorm } from "./blight-worm-tuning.ts";
 import { stepFortress, fortressLegs } from "./fortress.ts";
 import { dist, sq } from "../exact.ts";
@@ -41,12 +42,15 @@ export function stepAbilities(sim: DefendSim, e: Enemy, dt: number): boolean {
     return true;
   }
   if (e.kind === "burrowingMole") {
-    e.burrow = (e.burrow ?? 1);
+    e.burrow ??= 1;
     if (e.burrow > 0) {
       const goal = sim.streets.map(i => ({ i, ...cellCenter(i) }))
         .find(c => sim.map.city[c.i] && !sim.solid[c.i]) ?? center(sim.keep.rect);
       sim.moveToward(e, goal, { speed: enemySpeed(sim, e), dt, flying: true });
-      if (dist(goal.x - e.x, goal.y - e.y) < .3 && !blocked(sim.solid, e.x, e.y)) e.burrow = 0;
+      if (dist(goal.x - e.x, goal.y - e.y) < .3 && !blocked(sim.solid, e.x, e.y)) {
+        e.burrow = 0;
+        reportBattleSound(sim, "burrowEmergence");
+      }
       return true;
     }
   }
