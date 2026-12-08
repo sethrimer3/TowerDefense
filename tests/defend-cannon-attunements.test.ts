@@ -6,7 +6,7 @@ import { nextSteps, fullTree, upgradeBuilding, allocated } from "../src/speciali
 import { DefendSim, type Enemy, type Soldier } from "../src/defend/sim.ts";
 import { CellType, generateCity } from "../src/defend/citygen.ts";
 import { defaultLayout, fitLayout } from "../src/defend/layout.ts";
-import { Towers, stepShells, cannonTowerRange } from "../src/defend/towers.ts";
+import { Towers, stepShells, cannonTowerRange, CANNON_MIN } from "../src/defend/towers.ts";
 import { fireMine, mineAim, mineCount, stepMines, type Mine } from "../src/defend/mines.ts";
 import { stepBlazes } from "../src/defend/mages.ts";
 import { quench } from "../src/defend/fire-ice.ts";
@@ -186,4 +186,13 @@ test("Minelayer firing respects tower cadence and capacity is independent per ow
   const other = { ...b, id: sim.map.buildings.length, structureUid: 43 }; sim.map.buildings.push(other);
   for (let i = 1; i < 15; i++) fireMine(sim, b);
   assert.ok(!fireMine(sim, b)); assert.ok(fireMine(sim, other));
+});
+
+test("Cannon, battery and mortar reaches show the dead zone they can't fire into; the minelayer's doesn't", () => {
+  for (const kind of ["cannonTower", "batteryTower", "mortarTower"] as const) {
+    const { sim, b } = scene(kind);
+    assert.equal(reachOf(b, sim)[0].min, CANNON_MIN, kind);
+  }
+  const { sim, b } = scene("minelayerTower");
+  assert.equal(reachOf(b, sim)[0].min, undefined);
 });
