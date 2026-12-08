@@ -71,14 +71,14 @@ export class RallyFlagArt {
     if (opts.reduceMotion) this.leaving = [];
     this.leaving = this.leaving.filter((l) => {
       const pose = liftPose(opts.now - l.since);
-      if (pose) drawRallyFlag(c, px, l.at, { t, reduceMotion: false, ...pose });
+      if (pose) drawRallyFlag(c, px, l.at, { t, reduceMotion: false, muster: true, ...pose });
       return !!pose;
     });
     if (!flag) return;
     const age = opts.now - this.since;
     const ring = ringPose(age);
     if (ring) drawRing(c, px, flag, ring);
-    drawRallyFlag(c, px, flag, { t, reduceMotion: opts.reduceMotion, ...dropPose(age) });
+    drawRallyFlag(c, px, flag, { t, reduceMotion: opts.reduceMotion, muster: true, ...dropPose(age) });
   }
 }
 

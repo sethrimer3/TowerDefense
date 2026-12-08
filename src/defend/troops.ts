@@ -56,7 +56,7 @@ import { CELLS_W, CELLS_H, CELL_COUNT, cellX, cellY } from "./grid.ts";
 import { cellAt, cellCenter, center, findPath, firstSorted, nearest, type PathLimits, type Point } from "./pathing.ts";
 import type { DefendSim, Enemy, Soldier } from "./sim.ts";
 import { answerBanner, MARCH_SIGHT, type WarBanner } from "./war-banner.ts";
-import { bannerFor, deployment, postOf, postPath, strollStreets, TRAINS, within } from "./deployment.ts";
+import { bannerFor, CLOSE_FIGHT, deployment, postOf, postPath, strollStreets, TRAINS, within } from "./deployment.ts";
 import { BERSERK, CRUSADE, HALBERD, SKIRMISH, VOLLEY, pathRank } from "../knowledge-paths.ts";
 import { bigGame, bulletOf, pierceOf, sniperRange, sniperReload } from "./snipers.ts";
 import { railShot, squadSize } from "./revolutionary.ts";
@@ -190,7 +190,7 @@ class Patrol {
 
   constructor(
     private sim: DefendSim,
-    s: Soldier,
+    private s: Soldier,
   ) {
     this.home = sim.map.buildings[s.home];
     this.hc = postOf(sim, s) ?? center(this.home.rect);
@@ -202,15 +202,22 @@ class Patrol {
     this.citywide = !Number.isFinite(this.leash);
   }
 
+  /** Right by the troop (`CLOSE_FIGHT`), in or out of its range. */
+  close(e: Enemy) {
+    return !!this.bounds && Math.abs(e.x - this.s.x) <= CLOSE_FIGHT && Math.abs(e.y - this.s.y) <= CLOSE_FIGHT;
+  }
+
   covers(e: Enemy) {
     const { hc, leash } = this;
-    return (this.citywide ? inCity(this.sim, e) : Math.abs(e.x-hc.x)<=leash && Math.abs(e.y-hc.y)<=leash) && within(this.bounds, e);
+    return ((this.citywide ? inCity(this.sim, e) : Math.abs(e.x-hc.x)<=leash && Math.abs(e.y-hc.y)<=leash) && within(this.bounds, e)) || this.close(e);
   }
 
   /** Enemies it may go after, nearest `s` first (a headhunter's toughest first). */
   candidates(s: Soldier) {
     const near = this.citywide ? this.sim.enemies.filter((e) => this.covers(e)) : this.sim.enemiesInSquare(this.hc.x, this.hc.y, this.leash);
     const all = (this.bounds && !this.citywide ? near.filter((e) => within(this.bounds, e)) : near).filter(groundMeleeTarget);
+    // An enemy right by it is fair game, even just out of its range.
+    if (this.bounds) for (const e of this.sim.enemiesNear(s.x, s.y, CLOSE_FIGHT)) if (!within(this.bounds, e) && groundMeleeTarget(e)) all.push(e);
     const mode=ordersOf(this.sim,this.sim.map.buildings[s.home]).targetMode;
     return firstSorted(all, mode?targetComparator(this.sim,mode,s,all):this.toughest ? toughestFirst(s) : byDistanceFrom(s), 3);
   }

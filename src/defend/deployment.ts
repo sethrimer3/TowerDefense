@@ -1,12 +1,16 @@
-import { rangeScale, type OrderSource } from "./building-orders.ts";
+import { ordersOf, rangeScale, type OrderSource } from "./building-orders.ts";
 import { clampToSquare, inSquare, type Square } from "./square-range-art.ts";
 /** DEFEND deployment: how far a troop building's troops may go from it.
  * Each troop has a base deployment range by kind (`DEPLOY_RANGE`, stronger
  * troops further), times the Smithy's Deployment range (`Bonuses.deployRange`),
- * measured from its home building's middle. Troops never step out of it
- * (`fence`, after each troop's step), hunt and stroll only within it, and
- * answer the war banner or a rally flag only when it stands inside it
- * (`bannerFor`).
+ * measured from its home building's middle. Troops hunt and stroll only
+ * within it, and answer the war banner or the rally flag only when it
+ * stands inside it (`bannerFor`): Rally the realm (`Bonuses.rallyAnywhere`)
+ * lets them answer the rally flag anywhere, and a building's `flagOff`
+ * order has its troops ignore the rally flag. They may walk out of it on
+ * the way somewhere inside it (round through a gate, say), while answering
+ * the banner, or to fight an enemy right by them; any other step that
+ * takes them further out is taken back (`fence`, after each troop's step).
  *
  * The player may aim a troop building in battle (`DefendSim.rallies`): its
  * rally point is where its troops go when they have nothing to fight
@@ -76,7 +80,8 @@ export function deployment(sim: DefendSim, s: Soldier): Circle | null {
 export const within = (d: Circle | null, p: Point, pad = 0) => !d || inSquare({...d,r:d.r+pad},p.x,p.y);
 
 /** The war banner or rally flag, if `s` may answer it: only one standing
- * inside its deployment range. */
+ * inside its deployment range, though with Rally the realm the rally flag
+ * anywhere; never the rally flag when its building's `flagOff` order is set. */
 export function bannerFor(sim: DefendSim, s: Soldier): WarBanner | null {
   const post=s.home>=0&&sim.scenario?.unrestricted&&sim.map.buildings[s.home]?.hidden?sim.rallies.get(s.home):undefined;
   if(post){
@@ -89,17 +94,36 @@ export function bannerFor(sim: DefendSim, s: Soldier): WarBanner | null {
     flag.refresh(sim);return flag;
   }
   const w = sim.warBanner;
-  return w && within(deployment(sim, s), w) ? w : null;
+  if (!w) return null;
+  if (w.flag) {
+    if (s.home >= 0 && ordersOf(sim, sim.map.buildings[s.home]).flagOff) return null;
+    if (sim.bonuses.rallyAnywhere) return w;
+  }
+  return within(deployment(sim, s), w) ? w : null;
+}
+
+/** How near (cells) an enemy must be for a troop to step out of its range to fight it. */
+export const CLOSE_FIGHT = 2;
+
+/** Whether `s`, stepping out past its range `d`, is on its way somewhere it
+ * may go: down a route that ends inside it, or at an enemy right by it. */
+function boundIn(sim: DefendSim, s: Soldier, d: Circle) {
+  const end = s.path[s.path.length - 1];
+  if (end !== undefined && within(d, cellCenter(end))) return true;
+  return s.target >= 0 && sim.enemiesNear(s.x, s.y, CLOSE_FIGHT).some((e) => e.id === s.target);
 }
 
 /** After `s`'s step from (x0, y0): a step that took it further out past its
- * deployment range is taken back, and its route with it. */
+ * deployment range is taken back, and its route with it, unless it is
+ * answering the banner or rally flag or on its way somewhere inside
+ * (`boundIn`). */
 export function fence(sim: DefendSim, s: Soldier, x0: number, y0: number) {
   if (s.x === x0 && s.y === y0) return;
   const d = deployment(sim, s);
   if (!d) return;
   const now = Math.max(Math.abs(s.x-d.x), Math.abs(s.y-d.y));
   if (inSquare(d,s.x,s.y) || now <= Math.max(Math.abs(x0-d.x),Math.abs(y0-d.y))) return;
+  if (bannerFor(sim, s) || boundIn(sim, s, d)) return;
   s.x = x0;
   s.y = y0;
   s.path = [];

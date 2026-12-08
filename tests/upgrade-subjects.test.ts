@@ -58,7 +58,7 @@ test("War banner and Bombs have standalone Knowledge trees under Spells", () => 
   const save = defaults(); save.knowledge = 100000;
   assert.equal(skillPurchase(save, "warBanner").available, true, "no unrelated tower prerequisite");
   let graph = bannerTree(save);
-  assert.equal(graph.length, 8);
+  assert.equal(graph.length, 9);
   assert.deepEqual(graph.filter(n => !n.parent).map(n => n.id), ["warBanner"]);
   assert.equal(graph.find(n => n.id === "warBanner")!.state, "next");
   assert.equal(graph.find(n => n.id === "bannerDefense")!.state, "locked");
@@ -70,6 +70,7 @@ test("War banner and Bombs have standalone Knowledge trees under Spells", () => 
   for (const id of ["bannerDamage", "bannerMarch", "bannerLife"]) assert.equal(graph.find(n => n.id === id)!.state, "next");
   assert.equal(graph.find(n => n.id === "bannerRegen")!.parent, "bannerLife");
   assert.equal(graph.find(n => n.id === "bannerRegen")!.state, "locked");
+  assert.equal(graph.find(n => n.id === "rallyAnywhere")!.parent, "warBanner");
   save.settings.devCommand = true;
   assert.ok(bannerTree(save).every(n => n.state === "owned"), "developer research matches the displayed ranks");
 });

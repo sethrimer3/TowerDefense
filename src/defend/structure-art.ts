@@ -858,6 +858,9 @@ const CLOTH_L = 11, CLOTH_D = 5;
 const RED = [0x7a2022, 0xa8302a, 0xd2412f], GOLD = [0x9c7a34, 0xd2a84a, 0xf0cf6a];
 /** The rally flag's cloth and stripe: blue with a pale band. */
 const BLUE = [0x1f3f7a, 0x2c5cb0, 0x4682d8], PALE = [0x9fb4cf, 0xcfdcec, 0xf2f6fb];
+/** The board-wide rally flag's cloth and stripe: ivory with a blue band,
+ * longer than a building's flag and cut to a point. */
+const IVORY = [0xb8ad94, 0xe2d9c2, 0xfbf6e8], MUSTER_L = 14;
 
 /** The banner, seen from above, as `FLAG_W × FLAG_H` RGBA pixels at time
  * `t` (seconds): red cloth with a gold stripe and a swallowtail, each
@@ -865,27 +868,29 @@ const BLUE = [0x1f3f7a, 0x2c5cb0, 0x4682d8], PALE = [0x9fb4cf, 0xcfdcec, 0xf2f6f
  * a one-pixel outline, a shadow on the roof below, and the pole's gold cap.
  * The ripple steps at 12 frames a second, like a sprite; under reduced
  * motion it holds still. */
-export function flagPixels(t: number, reduceMotion: boolean, blue = false, face?: Flag, burn = 0, unfurl = 1): Uint32Array {
-  const [field, band] = blue ? [BLUE, PALE] : [RED, GOLD];
+export function flagPixels(t: number, reduceMotion: boolean, blue = false, face?: Flag, burn = 0, unfurl = 1, muster = false): Uint32Array {
+  const [field, band] = muster ? [IVORY, BLUE] : blue ? [BLUE, PALE] : [RED, GOLD];
+  const length = muster ? MUSTER_L : CLOTH_L;
   const out = new Uint32Array(FLAG_W * FLAG_H);
   const tick = reduceMotion ? 0 : Math.floor(t * 12) / 12;
   // 0 off the cloth, else 1 + shade index (+ 3 on the stripe).
   const cloth = new Uint8Array(FLAG_W * FLAG_H);
   const colors = face ? profilePixels(face) : undefined, custom = new Uint32Array(FLAG_W * FLAG_H);
-  for (let i = 0; i < CLOTH_L; i++) {
-    if (i >= Math.max(1,CLOTH_L*unfurl)) continue;
+  for (let i = 0; i < length; i++) {
+    if (i >= Math.max(1,length*unfurl)) continue;
     const phase = tick * 6 - i * 0.5;
-    const lift = Math.round(Math.sin(phase) * 1.6 * ((i + 1) / CLOTH_L));
+    const lift = Math.round(Math.sin(phase) * 1.6 * ((i + 1) / length));
     const fold = Math.cos(phase);
     const tone = fold > 0.35 ? 2 : fold < -0.35 ? 0 : 1;
     for (let j = 0; j < CLOTH_D; j++) {
       if (j >= CLOTH_D * (1-Math.max(0,Math.min(1,burn)))) continue;
-      // The swallowtail: the last column's middle is cut away.
-      if (i === CLOTH_L - 1 && j > 0 && j < CLOTH_D - 1) continue;
+      // The swallowtail: the last column's middle is cut away; the
+      // board-wide flag tapers to a point instead.
+      if (muster ? Math.abs(j - (CLOTH_D - 1) / 2) > (length - 1 - i) : i === CLOTH_L - 1 && j > 0 && j < CLOTH_D - 1) continue;
       const x = POLE + 1 + i, y = POLE - 2 + j + lift;
       cloth[y * FLAG_W + x] = 1 + tone + (j === (CLOTH_D - 1) / 2 ? 3 : 0);
       if (colors) {
-        const rgb=colors[Math.floor(j*24/CLOTH_D)*16+Math.floor(i*16/CLOTH_L)], shade=[.7,.88,1.08][tone];
+        const rgb=colors[Math.floor(j*24/CLOTH_D)*16+Math.floor(i*16/length)], shade=[.7,.88,1.08][tone];
         custom[y*FLAG_W+x]=(Math.min(255,Math.round((rgb>>>16)*shade))<<16)|(Math.min(255,Math.round(((rgb>>>8)&255)*shade))<<8)|Math.min(255,Math.round((rgb&255)*shade));
       }
     }
@@ -908,7 +913,7 @@ export function flagPixels(t: number, reduceMotion: boolean, blue = false, face?
       const rim = x === POLE - 2 || y === POLE - 2 || x === POLE + 1 || y === POLE + 1;
       if (!rim) out[y * FLAG_W + x] = rgba(x === POLE - 1 && y === POLE - 1 ? 0xf6e2a8 : K.finial);
     }
-  return !face && !burn && unfurl===1 ? sourcePixels(ART_NAMES.banner(blue,Math.floor(t*12)%12),FLAG_W,FLAG_H,()=>out) : out;
+  return !face && !burn && unfurl===1 && !muster ? sourcePixels(ART_NAMES.banner(blue,Math.floor(t*12)%12),FLAG_W,FLAG_H,()=>out) : out;
 }
 
 let flagCanvas: HTMLCanvasElement | null = null, flagKey = "";
@@ -949,15 +954,17 @@ export function drawWarBanner(c: CanvasRenderingContext2D, px: number, at: { x: 
   drawFlag(c, px, { x, y, t: pose.t, reduceMotion: pose.reduceMotion }, false);
 }
 
-let rallyCanvas: HTMLCanvasElement | null = null;
+let rallyCanvas: HTMLCanvasElement | null = null, musterCanvas: HTMLCanvasElement | null = null;
 
-/** The rally flag a double tap plants: the banner's shape in blue, with no
- * ring, since it lends its troops nothing. */
+/** A rally flag: a building's own (the banner's shape in blue), or with
+ * `muster` the board-wide one a double tap plants (ivory with a blue band,
+ * longer and pointed). No ring: it lends its troops nothing. */
 export function drawRallyFlag(
   c: CanvasRenderingContext2D, px: number, at: { x: number; y: number },
-  pose: { t: number; reduceMotion: boolean; alpha?: number; rise?: number; scale?: number; face?: Flag },
+  pose: { t: number; reduceMotion: boolean; alpha?: number; rise?: number; scale?: number; face?: Flag; muster?: boolean },
 ) {
-  rallyCanvas = spriteCanvas(flagPixels(pose.t, pose.reduceMotion, true, pose.face), FLAG_W, FLAG_H, rallyCanvas ?? undefined);
+  const pixels = flagPixels(pose.t, pose.reduceMotion, true, pose.face, 0, 1, !!pose.muster);
+  const sprite = pose.muster ? (musterCanvas = spriteCanvas(pixels, FLAG_W, FLAG_H, musterCanvas ?? undefined)) : (rallyCanvas = spriteCanvas(pixels, FLAG_W, FLAG_H, rallyCanvas ?? undefined));
   // `rise` lifts it that many cells off its spot and `scale` grows it about
   // the pole's foot, as if nearer the eye: for dropping in and flying off.
   const s = (px / ART) * (pose.scale ?? 1);
@@ -965,8 +972,20 @@ export function drawRallyFlag(
   c.save();
   c.imageSmoothingEnabled = false;
   c.globalAlpha = pose.alpha ?? 1;
-  drawSprite(c, rallyCanvas, x - POLE * s, y - POLE * s, FLAG_W * s, FLAG_H * s);
+  drawSprite(c, sprite, x - POLE * s, y - POLE * s, FLAG_W * s, FLAG_H * s);
   c.restore();
+}
+
+/** The board-wide rally flag, still, cropped round its cloth into canvas
+ * `c` (the building panel's Rally flag switch). */
+export function paintMusterIcon(c: HTMLCanvasElement) {
+  const x0 = POLE - 2, y0 = POLE - 5, w = 19, h = 13;
+  const sprite = spriteCanvas(flagPixels(STILL_T, true, true, undefined, 0, 1, true), FLAG_W, FLAG_H);
+  c.width = w; c.height = h;
+  const g = c.getContext("2d");
+  if (!g) return;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(sprite, x0, y0, w, h, 0, 0, w, h);
 }
 
 export const keepRubblePixels=()=>sourcePixels(ART_NAMES.rubble(ART_NAMES.keep),KEEP,KEEP,drawnKeepRubblePixels);

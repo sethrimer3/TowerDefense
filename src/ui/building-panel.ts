@@ -4,7 +4,9 @@
  * the building). It stands on the right, or on the left when the right
  * would cover the building. Top to bottom: the building's name, its
  * portrait, its kills this battle, the targeting modes, the range slider,
- * the rally flag or crosshairs, then Upgrades and Remove. Upgrades opens
+ * the rally flag or crosshairs, for troop buildings a switch by the
+ * board-wide rally flag's sprite (whether its troops answer that flag,
+ * the `flagOff` order), then Upgrades and Remove. Upgrades opens
  * a small tree inside the panel: what the building has climbed, a button
  * for each next upgrade, Downgrade, and the whole tree.
  *
@@ -13,7 +15,7 @@
 import { t } from "../i18n/index.ts";
 import { TARGET_MODES, MENU_RANGE, snapRange, setMenuRange, type MenuControls, type TargetMode } from "./building-menu.ts";
 import { menuIconImg, type MenuIcon } from "./building-menu-icons.ts";
-import { paintIcon, type IconItem } from "../defend/structure-art.ts";
+import { paintIcon, paintMusterIcon, type IconItem } from "../defend/structure-art.ts";
 import { paintPathIcons } from "./path-badge.ts";
 import { iconCanvas, installCurrencyArt } from "./currency-icons.ts";
 import { controlsOf, aimPoint } from "../defend/building-controls.ts";
@@ -62,6 +64,8 @@ export type PanelSpec = {
   mode?: TargetMode;
   range?: number;
   aimSet?: boolean;
+  /** Troops answer the board-wide rally flag (no `flagOff` order). */
+  answersFlag?: boolean;
   remove: boolean;
   tree?: PanelTree | null;
   /** The small tree shows in place of the controls. */
@@ -86,6 +90,7 @@ export function panelTreeHtml(tree: PanelTree, back = ""): string {
 
 /** The panel's markup. Hooks: `data-bp="close" | "upgrades" | "back" |
  * "remove" | "aim" | "downgrade" | "tree"`, `data-bp-mode`, `data-bp-buy`,
+ * the rally flag switch's `data-bp-follow`,
  * and the range slider's `data-bm="range"` (as the square menu's, so
  * `setMenuRange` updates it). */
 export function buildingPanelHtml(spec: PanelSpec): string {
@@ -101,7 +106,9 @@ export function buildingPanelHtml(spec: PanelSpec): string {
       TARGET_MODES.map((m) => `<button type="button" class="bp-icon" data-bp-mode="${m}" role="radio" aria-checked="${m === mode}" title="${esc(t(`menu.mode.${m}`))}" aria-label="${esc(t(`menu.mode.${m}`))}">${menuIconImg(MODE_ICON[m])}</button>`).join("") +
       `</div><p class="bp-mode-name" data-bp="mode-name">${esc(t(`menu.mode.${mode}`))}</p>` +
       `<label class="bp-range"><span>${t("menu.range")}</span><input type="range" data-bm="range" min="${MENU_RANGE.min}" max="${MENU_RANGE.max}" step="${MENU_RANGE.step}" value="${range}" aria-label="${esc(t("menu.range"))}" style="--fill:${fill}%"><span data-bm="range-value">${range}%</span></label>` +
-      `<button type="button" class="bp-aim" data-bp="aim" aria-pressed="${!!spec.aimSet}">${menuIconImg(icon)}<span>${esc(aim)}</span></button>`;
+      `<button type="button" class="bp-aim" data-bp="aim" aria-pressed="${!!spec.aimSet}">${menuIconImg(icon)}<span>${esc(aim)}</span></button>` +
+      (troops ? `<label class="bp-follow"><canvas class="bp-muster" data-muster width="19" height="13" aria-hidden="true"></canvas>` +
+        `<input type="checkbox" role="switch" data-bp-follow${spec.answersFlag === false ? "" : " checked"} aria-label="${esc(t("panel.followFlag"))}"><span class="bp-switch" aria-hidden="true"></span></label>` : "");
   }
   const actions =
     `<div class="bp-actions"><button type="button" class="bp-upgrades" data-bp="upgrades" aria-expanded="${!!spec.treeOpen}">${menuIconImg("tree")}<span>${t("panel.upgrades")}</span></button>` +
@@ -154,17 +161,26 @@ export class BuildingPanel {
     const wrapper = document.createElement("div");
     wrapper.innerHTML = buildingPanelHtml({
       controls: this.controls, name: spec.name, portrait: this.host.portrait(b), kills: this.kills,
-      mode: o.targetMode, range: o.rangePercent, aimSet: !!(this.controls === "troops" ? o.rally : o.crosshair),
+      mode: o.targetMode, range: o.rangePercent, aimSet: !!(this.controls === "troops" ? o.rally : o.crosshair), answersFlag: !o.flagOff,
       remove: !!spec.remove, tree, treeOpen: !!tree,
     });
     const el = (this.element = wrapper.firstElementChild as HTMLElement);
     for (const c of Array.from(el.querySelectorAll<HTMLCanvasElement>("canvas[data-icon]"))) paintIcon(c, c.dataset.icon as IconItem);
+    for (const c of Array.from(el.querySelectorAll<HTMLCanvasElement>("canvas[data-muster]"))) paintMusterIcon(c);
     paintPathIcons(el);
     installCurrencyArt(el);
     if (!same && !reducedMotion()) el.classList.add("opening");
     this.host.board().append(el);
     el.onpointerdown = (e) => e.stopPropagation();
     el.onclick = (e) => this.click(b, el, e);
+    const follow = el.querySelector<HTMLInputElement>("[data-bp-follow]");
+    if (follow)
+      follow.onchange = () => {
+        const next = { ...this.host.orders(b) };
+        if (follow.checked) delete next.flagOff;
+        else next.flagOff = true;
+        this.host.change(b, next);
+      };
     const slider = el.querySelector<HTMLInputElement>('[data-bm="range"]');
     if (slider)
       slider.oninput = () => {

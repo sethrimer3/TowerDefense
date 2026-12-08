@@ -2363,6 +2363,12 @@ nav button:disabled {opacity:.45;}
 .building-panel .bp-range input::-moz-range-progress { height: 10px; background: #d1a446; }
 .building-panel .bp-range input::-moz-range-thumb { width: 10px; height: 18px; border: 2px solid #0c0a0a; border-radius: 0; background: #f2c14e; }
 .building-panel.placing .bp-aim { outline: 2px solid var(--brass-hi); }
+.building-panel .bp-switch { border: 2px solid #0c0a0a; background: #1a120b; box-shadow: inset 0 0 0 1px #00000080, 0 2px 0 #000000b0; }
+.building-panel .bp-follow input:checked + .bp-switch { background: #d1a446; }
+.building-panel .bp-switch::after { border: 2px solid #0c0a0a; background: #6b5a44; }
+.building-panel .bp-follow input:checked + .bp-switch::after { background: linear-gradient(to right, #fff1b0, #f2c14e 45%, #a77818); }
+.building-panel .bp-follow input:focus-visible + .bp-switch { outline: 2px solid var(--brass-hi); outline-offset: 1px; }
+.reduce-motion .building-panel .bp-switch::after { transition: none; }
 .building-panel .bp-climbed.bp-here { outline: 2px solid #f2c14e; outline-offset: 1px; }
 .building-panel .bp-link { background: var(--brass); }
 .building-panel .bp-next { border-color: #6e4c1c; }

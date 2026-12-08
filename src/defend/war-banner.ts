@@ -116,7 +116,9 @@ export class WarBanner {
    * it has reached the banner's ground, the nearest within `RALLY_REACH` of
    * the banner. */
   foe(sim: DefendSim, s: Soldier, sight: number): Enemy | null {
-    const eligible = (e: Enemy) => within(deployment(sim,s),e) && (s.kind === "valkyrie" || !isMelee(s) || groundMeleeTarget(e));
+    // Rally the realm: troops at a rally flag fight round it wherever it stands.
+    const bounds = this.flag && sim.bonuses.rallyAnywhere ? null : deployment(sim,s);
+    const eligible = (e: Enemy) => within(bounds,e) && (s.kind === "valkyrie" || !isMelee(s) || groundMeleeTarget(e));
     const close = sight > 0 ? sim.troopTarget(s,sight,eligible) : null;
     if (close) return close;
     const reach = this.reach(sim);

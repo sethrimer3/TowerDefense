@@ -90,7 +90,7 @@ const LEGACY_SUBJECTS: Subject[] = [
     id: "spells", name: "Spells", sprite: "knowledge", blurb: "Bombs, the War banner and strike spells used from the Skills palette in battle.",
     topics: [
       { id: "battle", name: "Bombs", icon: "bomb", upgrades: ["bombSafe"], training: ["bombDamage"], extras: ["bomb"], skills: ["gunpowder"] },
-      { id: "warBanner", name: "War banner", icon: "banner", skills: ["warBanner", "bannerCooldown", "bannerDefense", "bannerReach", "bannerDamage", "bannerMarch", "bannerLife", "bannerRegen"] },
+      { id: "warBanner", name: "War banner", icon: "banner", skills: ["warBanner", "bannerCooldown", "bannerDefense", "bannerReach", "bannerDamage", "bannerMarch", "bannerLife", "bannerRegen", "rallyAnywhere"] },
       { id: "necromancy", name: "Necromancy", icon: "necromancy", training: ["undeadHp", "undeadDamage", "graveTime"] },
       { id: "meteor", name: "Meteor strike", icon: "meteor", training: ["meteorDamage", "meteorRadius"] },
       { id: "frostNova", name: "Frost nova", icon: "frostNova", training: ["frostTime", "frostRadius"] },

@@ -1,7 +1,7 @@
 import { STRUCTURES, UPGRADES, type StructureKind, type UpgradeId } from "../defend/catalog.ts";
 import { buildingPathsOf } from "../specializations.ts";
 import { TRAINING, type TrainingId } from "../progression.ts";
-import { SKILLS, SKILL_IDS, type SkillId } from "../skill-trees.ts";
+import { LATER_SKILLS, SKILLS, SKILL_IDS, type SkillId } from "../skill-trees.ts";
 import { KEEP_PATHS } from "../keep-upgrades.ts";
 import { WALL_PATHS } from "../wall-upgrades.ts";
 import { GATE_PATHS } from "../gate-upgrades.ts";
@@ -80,6 +80,7 @@ export function forgeState(band: number) {
   return {
     levels: Object.fromEntries(UPGRADES.map((u) => [u.id, Math.round(u.maxLevel * fraction)])) as Record<UpgradeId, number>,
     training: Object.fromEntries(TRAINING.map((t) => [t.id, Math.round(t.max * fraction)])) as Record<TrainingId, number>,
-    skills: Object.fromEntries(SKILL_IDS.map((id) => [id, Math.round(SKILLS[id].max * fraction)])) as Record<SkillId, number>,
+    // Skills newer than the ceiling stay unranked, so castles keep to it.
+    skills: Object.fromEntries(SKILL_IDS.map((id) => [id, (LATER_SKILLS as readonly SkillId[]).includes(id) ? 0 : Math.round(SKILLS[id].max * fraction)])) as Record<SkillId, number>,
   };
 }
