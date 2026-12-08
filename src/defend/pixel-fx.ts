@@ -52,6 +52,55 @@ export function fireTongues(c: Ctx, dot: ReturnType<typeof artPen>, fire: readon
   }
 }
 
+/** A flame seen from straight above, centred on art pixel (bx, by), for
+ * the top-down board (`fireTongues` is the same fire seen from the side):
+ * a ragged blot of fire, white-hot at the heart through yellow and orange
+ * to red at its edge, its tongues licking out and falling back each on its
+ * own beat, sparks thrown outward. `fire` runs hottest first; `size`
+ * scales the reach. Drawn in runs along each row. */
+export function fireFromAbove(c: Ctx, dot: ReturnType<typeof artPen>, fire: readonly string[], bx: number, by: number, seed: number, t: number, size = 1) {
+  const n = 6, reach = 5 * size, base = reach * 0.5;
+  const tongues: { a: number; len: number }[] = [];
+  for (let k = 0; k < n; k++) {
+    const u = (s: number) => hash01(seed, k, s);
+    tongues.push({
+      a: ((k + u(1850) * 0.7) / n) * Math.PI * 2 + Math.sin(t * (0.6 + u(1851)) + k) * 0.4,
+      len: (reach - base) * (0.5 + 0.5 * Math.sin(t * (4 + u(1852) * 3) + u(1853) * 6.3)),
+    });
+  }
+  // How far the fire reaches toward angle `a`.
+  const edge = (a: number) => {
+    let out = 0;
+    for (const g of tongues) out = Math.max(out, g.len * Math.max(0, Math.cos(a - g.a)) ** 6);
+    return base + out;
+  };
+  const band = (f: number) => (f < 0.22 ? 0 : f < 0.45 ? 1 : f < 0.72 ? 2 : 3);
+  const R = Math.ceil(reach) + 1;
+  for (let y = -R; y <= R; y++) {
+    let run = -1, from = 0;
+    for (let x = -R; x <= R + 1; x++) {
+      let b = -1;
+      if (x <= R) {
+        const d = Math.hypot(x, y);
+        const f = d / edge(Math.atan2(y, x));
+        if (f <= 1) b = band(f);
+      }
+      if (b === run) continue;
+      if (run >= 0) { c.fillStyle = fire[run]; dot(bx + from, by + y, x - from, 1); }
+      run = b; from = x;
+    }
+  }
+  // Sparks thrown out past the tongues, fading through the palette.
+  for (let k = 0; k < 3; k++) {
+    const u = (s: number) => hash01(seed, k, s);
+    const age = (t * (0.6 + u(1854) * 0.5) + u(1855)) % 1;
+    if (age > 0.7) continue;
+    const a = u(1856) * Math.PI * 2 + age * 1.5, d = reach + 0.5 + age * 3 * size;
+    c.fillStyle = age < 0.3 ? fire[1] : fire[2];
+    dot(Math.round(bx + Math.cos(a) * d), Math.round(by + Math.sin(a) * d));
+  }
+}
+
 /** Draws a baked sprite (one canvas pixel an art pixel) with its top left at
  * art pixel (ax, ay), without smoothing. */
 export function blit(c: Ctx, px: number, img: HTMLCanvasElement, ax: number, ay: number) {
