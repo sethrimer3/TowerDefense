@@ -1,4 +1,4 @@
-// Blight Spider and Blob Darklings art check: the spider skittering in four
+// Blight Spider and Blight Blobs art check: the spider skittering in four
 // headings and its death burst, then one Darkling horde drawn as squares
 // and as blobs (crawl frames, hurt blobs shrinking, merged masses), all
 // through the battle's unit pass with contours. Writes
@@ -23,7 +23,6 @@ try {
     const { UnitOutline } = await import('/src/defend/unit-outline.ts');
     const { setPixelArt } = await import('/src/defend/pixel-sprites.ts');
     const { paintPortrait } = await import('/src/defend/journal-portrait.ts');
-    const { setBlobDarklings } = await import('/src/defend/blob-darklings.ts');
     document.body.innerHTML = ''; document.body.style.cssText = 'margin:0;padding:16px;background:#211d26;color:#eacb96;font:14px monospace';
     const gallery = document.createElement('div'); gallery.style.cssText = 'display:flex;flex-wrap:wrap;gap:10px'; document.body.append(gallery);
     const sim = new DefendSim(generateCity(fitLayout(defaultLayout()), 3), Object.fromEntries(UPGRADES.map(u => [u.id, 0])), 4);
@@ -57,21 +56,22 @@ try {
       sim.enemies = crowd;
       for (let k = 0; k <= frames; k++) { for (const e of crowd) e.x += ENEMIES[e.kind].speed * .033; sim.time = 50 + k * .033; draw(k === frames ? c : scratch()); }
     };
-    setBlobDarklings(false);
-    card('squares', c => march(c, horde(), 30), S);
-    setBlobDarklings(true);
-    for (const f of [10, 20, 30]) card(`blobs, frame ${f}`, c => march(c, horde(), f), S);
-    card('blobs hurt to 30–100%', c => march(c, horde().map((e, i) => ({ ...e, hp: e.maxHp * (.3 + (i % 4) * .23) })), 30), S);
+    card('Darkling squares', c => march(c, horde(), 30), S);
+    const blobKinds = ['lesserBlightBlob', 'blightBlob', 'greaterBlightBlob', 'vastBlightBlob', 'blightBlob'];
+    const blobby = crowd => crowd.map((e, i) => ({ ...e, kind: blobKinds[i % 5], hp: ENEMIES[blobKinds[i % 5]].hp * e.hp / e.maxHp, maxHp: ENEMIES[blobKinds[i % 5]].hp, blob: { t: 0 } }));
+    sim.blobs = true;
+    for (const f of [10, 20, 30]) card(`blobs, frame ${f}`, c => march(c, blobby(horde()), f), S);
+    card('blobs hurt to 30–100%', c => march(c, blobby(horde().map((e, i) => ({ ...e, hp: e.maxHp * (.3 + (i % 4) * .23) }))), 30), S);
     card('blobs packed', c => {
       const crowd = Array.from({ length: 60 }, (_, i) => enemy(kinds[1 + i % 3], 300 + i, 2 + (i % 10) * .4, 2 + Math.floor(i / 10) * .45));
-      march(c, crowd, 30);
+      march(c, blobby(crowd), 30);
     }, S);
     // In the battle: a packed horde pooling into bigger blobs, then a blast
     // breaking the biggest apart. Drawn around the horde.
     const live = new DefendSim(generateCity(fitLayout(defaultLayout()), 3), Object.fromEntries(UPGRADES.map(u => [u.id, 0])), 4);
-    live.breakT = 1e9; live.soldiers = []; live.civilians = []; live.blobs = true;
+    live.breakT = 1e9; live.soldiers = []; live.civilians = [];
     live.beginManualWave(12, 1000, 60);
-    for (let i = 0; i < 60; i++) { const e = live.spawnAuxiliary(i % 7 ? 'darkling' : 'largeDarkling', 20 + (i % 10) * .3, 10 + Math.floor(i / 10) * .3); e.freeze = 30; }
+    for (let i = 0; i < 60; i++) { const e = live.spawnAuxiliary(i % 7 ? 'lesserBlightBlob' : 'blightBlob', 20 + (i % 10) * .3, 10 + Math.floor(i / 10) * .3); e.freeze = 30; }
     const view = (c, focus) => { c.save(); c.translate(S / 2 - focus.x * px, S / 2 - focus.y * px); const was = sim; drawUnits({ c, px }, live, null, false, undefined, { merged: true }, outline, undefined, {}); c.restore(); };
     const centre = () => { const n = live.enemies.length || 1; return { x: live.enemies.reduce((s, e) => s + e.x, 0) / n, y: live.enemies.reduce((s, e) => s + e.y, 0) / n }; };
     const run = (seconds, c) => { for (let t = 0; t < seconds; t += 1 / 30) { live.step(1 / 30); view(scratch(), centre()); } view(c, centre()); };
@@ -84,8 +84,8 @@ try {
       for (let t = 0; t < .2; t += 1 / 30) { live.step(1 / 30); view(scratch(), centre()); }
       view(c, centre());
     }, S);
-    setBlobDarklings(false);
-    for (const kind of ['blightSpider']) {
+    sim.blobs = false;
+    for (const kind of ['blightSpider', 'blightCore']) {
       const p = document.createElement('canvas'); paintPortrait(p, kind); p.style.cssText = 'width:96px;height:96px;image-rendering:pixelated';
       const box = document.createElement('div'); box.style.cssText = 'background:#302b32;padding:6px'; box.append('journal', document.createElement('br'), p); gallery.append(box);
     }

@@ -103,7 +103,7 @@ function flyAtKeep(t: Turn) {
 }
 
 /** Where in each cell it walks: its own offset, wider and slowly
- * wandering for Blob Darklings (`blobLane`) so they spread over the trail
+ * wandering for Blight Blobs (`blobLane`) so they spread over the trail
  * instead of queueing nose to tail. */
 const laneX = (sim: DefendSim, e: Enemy) => (e.blob ? blobLane(sim.time, e, 0) : e.jx);
 const laneY = (sim: DefendSim, e: Enemy) => (e.blob ? blobLane(sim.time, e, 1) : e.jy);

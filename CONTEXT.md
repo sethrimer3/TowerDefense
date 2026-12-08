@@ -830,11 +830,11 @@ A Dark One enemy consisting of a five-by-five black art-pixel square with a port
 **Blight Spider**:
 A Dark One spider that skitters among the Darkling hordes of the odd waves 3 to 19. Killing it bursts its body, throwing six Darklings out in a ring round it.
 
-**Blob Darkling**:
-A Darkling, with the Blob darklings setting, as a creeping glob of liquid tar instead of a square: it oozes forward, and every blow sprays droplets off it. Its health is its mass: born with its whole brood's health, it shrinks as it is hurt and dies whole instead of splitting. Surface tension holds touching blobs apart for a while, pressed flat against each other. Enough pressing merges them into a larger blob with a ripple. Blobs held against a building spread round it, and a big blast breaks one into smaller blobs. Worn too small, it evaporates into black motes on the wind.
+**Blight Blob**:
+A Dark One enemy of its own, apart from the Darklings: a creeping glob of liquid tar that oozes forward, and every blow sprays droplets off it. It comes as Lesser, plain, Greater and Vast Blight Blobs, by mass. Its health is its mass: it shrinks as it is hurt and dies whole instead of splitting. Surface tension holds touching blobs apart for a while, pressed flat against each other. Enough pressing merges them into a larger blob with a ripple. Blobs held against a building spread round it, and a big blast breaks one into smaller blobs. Worn too small, it evaporates into black motes on the wind.
 
 **Blight Core**:
-A burning eye inside a big Blob Darkling, watching the blobs around it. It casts fiery threads to the five nearest blobs and reels them in to swallow them, growing its blob, and its blob loses only half as much to every blow. Worn too small to hold it, the core gutters out in embers.
+A Dark One enemy: a burning eye inside a big Blight Blob, watching the blobs around it. It casts fiery threads to the five nearest blobs and reels them in to swallow them, growing its blob, and its blob loses only half as much to every blow. Worn too small to hold it, the core gutters out in embers and leaves a plain Blight Blob.
 
 **Blight Worm**:
 A Dark One boss of fifty touching five-by-five art-pixel segments. It wanders and bounces on the surface, turning back toward the city more often when far away, each segment striking in turn, then burrows as an immune shadow straight toward a random standing building. It bounces at the playing-field edges and emerges after reaching that target and spending one uninterrupted second outside placed building tiles. Dirt sprays heavily from each head and lightly from the body; underground damage is one quarter of its former strength. Heads take four times damage; cuts create independent worms, and each destroyed segment releases three Significant Darklings. Pieces of three segments or fewer die and release their offspring.

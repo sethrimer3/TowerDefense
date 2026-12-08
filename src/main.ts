@@ -27,7 +27,6 @@ import { Chamber, Descent } from "./ui/chamber.ts";
 import { paintIcon, type IconItem } from "./defend/structure-art.ts";
 import { onPixelArt, setPixelArt } from "./defend/pixel-sprites.ts";
 import { setSceneryOutlines, setStillAir } from "./defend/scenery-looks.ts";
-import { setBlobDarklings } from "./defend/blob-darklings.ts";
 import { setAngleView, setLegacyWalls } from "./defend/city-layer.ts";
 import { ORTHO_PARTS, setOrthogonal, type OutlinePart } from "./defend/outline-corners.ts";
 import { renderSettingsPage } from "./ui/settings-page.ts";
@@ -67,7 +66,6 @@ fitViewport();
 setLegacyWalls(save.settings.legacyWalls);
 setAngleView(save.settings.angleView);
 applyOrthogonal();
-setBlobDarklings(save.settings.blobDarklings);
 installSeal();
 buildShell(document.querySelector<HTMLDivElement>("#app")!, save.settings.legacyGraphics);
 installScrollArrows();
@@ -245,7 +243,6 @@ const defendPage = new DefendPage(el("defend"), {
   setCrispZoom: (value) => { save.settings.crispZoom = value; store(); },
   angleView: () => save.settings.angleView,
   setAngleView: (value) => { save.settings.angleView = value; setAngleView(value); store(); },
-  setBlobDarklings: (value) => { save.settings.blobDarklings = value; setBlobDarklings(value); store(); },
   orthogonal: (part) => save.settings[ORTHO_SETTING[part]],
   setOrthogonal: (part, value) => { save.settings[ORTHO_SETTING[part]] = value; setOrthogonal(part, value); store(); },
   showEmpty: () => save.settings.showEmpty,
@@ -474,7 +471,6 @@ function refreshCurrencies() {
   applyOrthogonal();
   setSceneryOutlines(save.settings.sceneryOutlines);
   setStillAir(save.settings.stillAir);
-  setBlobDarklings(save.settings.blobDarklings);
   const show = (id: string, n: number) => {
     const value = whole(n), before = shown.get(id);
     el(id).textContent = dev ? "∞" : compact(value);

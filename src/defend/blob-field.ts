@@ -1,4 +1,4 @@
-/** Liquid Blob Darklings on the GPU: every blob is splatted as a few soft
+/** Liquid Blight Blobs on the GPU: every blob is splatted as a few soft
  * kernels into a field, and the field is drawn where it passes a
  * threshold, so liquid runs together like drops of tar (metaballs). One
  * instanced draw fills the field and one full-screen pass shades it.

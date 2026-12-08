@@ -91,7 +91,6 @@ import { ZONE_STORIES, zoneStory, type ZoneStory } from "./zone-stories.ts";
 import { StoryScroll } from "../ui/story-scroll.ts";
 import type { Box, Tutorial } from "../ui/tutorial.ts";
 import { inspectable, type Armed } from "./inspect.ts";
-import { blobDarklingsOn } from "./blob-darklings.ts";
 import type { OutlinePart } from "./outline-corners.ts";
 import { clearSnapshot, loadSnapshot, resumeSnapshot, storeSnapshot, takeSnapshot, type BattlePage } from "./battle-snapshot.ts";
 import { BUILD_ID } from "../build-id.ts";
@@ -164,7 +163,6 @@ export type DefendHost = {
    * Settings page's Angle view, also the board's own checkbox). */
   angleView?(): boolean;
   setAngleView?(value: boolean): void;
-  setBlobDarklings?(value: boolean): void;
   /** Orthogonal outlines per part (Settings, also the board's checkboxes). */
   orthogonal?(part: OutlinePart): boolean;
   setOrthogonal?(part: OutlinePart, value: boolean): void;
@@ -520,7 +518,7 @@ export class DefendPage {
             <div class="defend-specialty" id="defend-specialty" role="dialog" aria-label="Specialization" hidden></div>
             <div class="defend-banner" id="defend-banner" role="dialog" aria-label="The keep has fallen" hidden></div>
             <div class="defend-message" id="defend-message" aria-live="polite"></div>
-            <div class="defend-crisp">${ORTHO_BOXES.map(([part, label]) => `<label><input type="checkbox" data-ortho="${part}"> ${label}</label>`).join("")}<label><input type="checkbox" id="defend-blobs"> Blob darklings</label><label><input type="checkbox" id="defend-angle"> Angle view</label><label><input type="checkbox" id="defend-crisp"> Crisp pixels</label></div></div>
+            <div class="defend-crisp">${ORTHO_BOXES.map(([part, label]) => `<label><input type="checkbox" data-ortho="${part}"> ${label}</label>`).join("")}<label><input type="checkbox" id="defend-angle"> Angle view</label><label><input type="checkbox" id="defend-crisp"> Crisp pixels</label></div></div>
         </div>
       </div>
       <dialog class="defend-journal-dialog" aria-labelledby="defend-journal-title"></dialog>
@@ -537,14 +535,6 @@ export class DefendPage {
     crisp.checked = !!this.host.crispZoom?.();
     crisp.onchange = () => {
       this.host.setCrispZoom?.(crisp.checked);
-      this.draw();
-    };
-    const blobs = this.root.querySelector<HTMLInputElement>("#defend-blobs")!;
-    blobs.checked = blobDarklingsOn();
-    blobs.onchange = () => {
-      this.host.setBlobDarklings?.(blobs.checked);
-      // Darklings released from now on are blobs (or squares) in this run too.
-      if (this.sim) this.sim.blobs = blobs.checked;
       this.draw();
     };
     const angle = this.root.querySelector<HTMLInputElement>("#defend-angle")!;
@@ -1296,7 +1286,6 @@ export class DefendPage {
     // The keep's guards fight in Defend, mustering where the watchmen walked.
     this.menu.dismiss();
     this.sim = new DefendSim(map, { ...this.save.levels }, (defendRandom("rolls")() * 2147483648) | 0, { ...this.bonuses(), watch: cityWatch(this.save.keepRanks) });
-    this.sim.blobs = blobDarklingsOn();
     this.snapAt = 0;
     restoreOrders(this.sim);
     // Kills for the side panel: tallied by the building whose shot, troop or fire landed the blow.
@@ -1537,8 +1526,6 @@ export class DefendPage {
     this.renderer.maxDpr = this.host.resolution?.() ?? 0;
     const box = this.root.querySelector<HTMLInputElement>("#defend-crisp");
     if (box && box.checked !== crisp) box.checked = crisp;
-    const blobBox = this.root.querySelector<HTMLInputElement>("#defend-blobs");
-    if (blobBox && blobBox.checked !== blobDarklingsOn()) blobBox.checked = blobDarklingsOn();
     const angle = this.root.querySelector<HTMLInputElement>("#defend-angle");
     if (angle && angle.checked !== !!this.host.angleView?.()) angle.checked = !!this.host.angleView?.();
     this.root.querySelectorAll<HTMLInputElement>("[data-ortho]").forEach((box) => {
