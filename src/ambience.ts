@@ -1,6 +1,7 @@
 import { stream } from "./random.ts";
-import { audioGraph, soundOn } from "./sound.ts";
-import { bed, type Bed } from "./sound-files.ts";
+import { approvedReviewPaths, audioGraph, soundOn } from "./sound.ts";
+import { bed, reviewedBed, reviewedShot, type Bed } from "./sound-files.ts";
+import { reviewPlaybackRate, reviewTakes } from "./sound-review.ts";
 
 /** The world's background sound: looping beds of rain, wind, blowing sand
  * and crickets made in code, recorded beds (each land's wind, the old mine's
@@ -40,6 +41,7 @@ export type Scene = {
    * under it): the green lands', the Highlands' or the desert's;
    * absent, the made wind alone. */
   land?: "forest" | "frozen" | "desert";
+  siege?: number;
 };
 
 /** Silence: what a page with no outdoors hears. */
@@ -55,6 +57,17 @@ const RECORDED: Record<Bed, number> = { windForest: 0.5, windFrozen: 0.55, windD
 const LAND_WIND = { forest: "windForest", frozen: "windFrozen", desert: "windDesert" } as const satisfies Record<NonNullable<Scene["land"]>, Bed>;
 /** Seconds a layer takes to ease most of the way to a new level. */
 const EASE = 1.2;
+
+const REVIEW_BEDS = {
+  rain: reviewTakes("ambience/steady-rain"),
+  downpour: reviewTakes("ambience/downpour", "ambience/thunderstorm"),
+  forest: reviewTakes("ambience/forest-wildlife"),
+  cave: reviewTakes("ambience/cave-drips"),
+  siege: reviewTakes("battle/siege-battle"),
+};
+const OWL = reviewTakes("ambience/owl-call");
+type ReviewBed = keyof typeof REVIEW_BEDS;
+type ReviewLoop = { path: string; source: AudioBufferSourceNode; gain: GainNode };
 
 type Graph = {
   ctx: AudioContext;
@@ -73,6 +86,7 @@ type Graph = {
   /** The recorded beds' gains, and whether each has started looping (it
    * starts once its file has loaded, the first time it's wanted). */
   recorded: Record<Bed, { gain: GainNode; playing: boolean }>;
+  reviews: Partial<Record<ReviewBed, ReviewLoop>>;
 };
 
 let graph: Graph | null = null;
@@ -98,15 +112,22 @@ export function hear(next: Scene) {
   if (s.land) want[LAND_WIND[s.land]] = s.wind * (0.8 + 0.2 * gust.wind);
   for (const name of Object.keys(want) as Bed[]) record(g, name, want[name], t);
   const landWind = !!s.land && g.recorded[LAND_WIND[s.land]].playing, fireRecorded = g.recorded.fireCrackle.playing;
-  ease(g.rain.gain, s.rain * BED.rain, t);
-  ease(g.roar.gain, Math.max(0, s.rain - 0.5) * 2 * BED.roar, t);
+  const storm = Math.max(0, s.rain - 0.5) * 2;
+  const rainRecorded = reviewLoop(g, "rain", (s.rain - storm * 0.45) * 0.27, t);
+  const stormRecorded = reviewLoop(g, "downpour", storm * 0.28, t);
+  const forest = reviewLoop(g, "forest", s.birds * (1 - Math.min(1, s.rain * 1.5)) * 0.18, t);
+  const cave = reviewLoop(g, "cave", s.drips * 0.14, t);
+  reviewLoop(g, "siege", (s.siege ?? 0) * 0.15, t);
+  const rainCovered = rainRecorded || stormRecorded;
+  ease(g.rain.gain, rainCovered ? 0 : s.rain * BED.rain, t);
+  ease(g.roar.gain, stormRecorded ? 0 : storm * BED.roar, t);
   ease(g.wind.gain, s.wind * BED.wind * gust.wind * (landWind ? 0.3 : 1), t);
   ease(g.howl.gain, s.howl * BED.howl * gust.howl, t);
   ease(g.sand.gain, s.sand * BED.sand * gust.sand * (landWind && s.land === "desert" ? 0.4 : 1), t);
   ease(g.crickets.gain, s.night * (1 - Math.min(1, s.rain * 1.6)) * BED.crickets, t);
   ease(g.fire.gain, fireRecorded ? 0 : s.fire * BED.fire, t);
   ease(g.muffle.frequency, 18000 - s.muffle * 16800, t);
-  if (!quiet) scatter(g, s, t);
+  if (!quiet) scatter(g, forest || cave || stormRecorded ? { ...s, birds: forest ? 0 : s.birds, drips: cave ? 0 : s.drips, thunder: stormRecorded ? 0 : s.thunder } : s, t);
 }
 // Hidden, the frames stop: fade out at once, and back in on return.
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => hear(scene));
@@ -140,6 +161,52 @@ function record(g: Graph, name: Bed, level: number, t: number) {
     }
   }
   if (r.playing) ease(r.gain.gain, level * RECORDED[name], t);
+}
+
+/** Crossfade to a ready approved take and stop stale sources after they fade. */
+function reviewLoop(g: Graph, name: ReviewBed, level: number, t: number): boolean {
+  const previous = g.reviews[name];
+  const paths = level > 0 ? approvedReviewPaths(REVIEW_BEDS[name]) : [];
+  if (previous && paths.includes(previous.path)) {
+    ease(previous.gain.gain, level, t);
+    return true;
+  }
+  if (previous) {
+    ease(previous.gain.gain, 0, t);
+    previous.source.stop(t + EASE * 2);
+    delete g.reviews[name];
+  }
+  for (const path of paths) {
+    const buffer = reviewedBed(g.ctx, path);
+    if (!buffer) continue;
+    const source = g.ctx.createBufferSource(), gain = g.ctx.createGain();
+    source.buffer = buffer;
+    source.loop = true;
+    gain.gain.value = 0;
+    source.connect(gain).connect(name === "cave" ? g.room : g.bus);
+    source.onended = () => gain.disconnect();
+    source.start(t, rand() * buffer.duration);
+    g.reviews[name] = { path, source, gain };
+    ease(gain.gain, level, t);
+    return true;
+  }
+  return false;
+}
+
+function reviewOwl(g: Graph, t: number, level: number): boolean {
+  const buffers = approvedReviewPaths(OWL).flatMap((path) => {
+    const buffer = reviewedShot(g.ctx, path);
+    return buffer ? [buffer] : [];
+  });
+  if (!buffers.length) return false;
+  const source = g.ctx.createBufferSource(), gain = g.ctx.createGain();
+  source.buffer = buffers[Math.floor(rand() * buffers.length)];
+  source.playbackRate.value = reviewPlaybackRate(rand());
+  gain.gain.value = level * 0.16;
+  source.connect(gain).connect(g.bus);
+  source.onended = () => gain.disconnect();
+  source.start(t);
+  return true;
 }
 
 /** The level each param was last sent toward, so a steady scene schedules
@@ -193,7 +260,7 @@ function build(): Graph | null {
   const rainBuf = rainBed(ctx), windBuf = brownLoop(ctx), hissBuf = whiteLoop(ctx);
   const recorded = (to: AudioNode) => ({ gain: layer(to), playing: false });
   const g: Graph = {
-    ctx, bus, room, muffle, hall,
+    ctx, bus, room, muffle, hall, reviews: {},
     recorded: {
       windForest: recorded(bus), windFrozen: recorded(bus), windDesert: recorded(bus), mine: recorded(bus),
       fireCrackle: recorded(room), fireBurning: recorded(room),
@@ -230,7 +297,7 @@ function scatter(g: Graph, s: Scene, t: number) {
     sing(g, t + rand() * 0.2, s.birds * (1 - Math.min(1, s.rain * 1.5)));
   } else if (s.birds <= 0.05) due.bird = t + rand() * 2;
   if (s.night > 0.3 && t >= due.owl) {
-    if (due.owl) hoot(g, t, s.night);
+    if (due.owl && !reviewOwl(g, t, s.night)) hoot(g, t, s.night);
     due.owl = t + 35 + rand() * 65;
   } else if (s.night <= 0.3) due.owl = t + 6 + rand() * 20;
   if (s.thunder > 0 && t >= due.thunder) {

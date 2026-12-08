@@ -439,6 +439,9 @@ export class MineSim {
   private burning: number[] = [];
   private rainOwed = 0;
   private hits: [number, number, Material][] = [];
+  /** Work audible on the Mine page, excluded from saves. */
+  pickStrokes = 0;
+  anvilStrokes = 0;
   /** Paid out but not yet collected by the page (`collect`). */
   private owed = noMetals();
   private reserved = new Int32Array(CELLS);
@@ -1440,6 +1443,7 @@ export class MineSim {
       m.action = trade === "forge" ? "smelt" : "smith";
       if (s.until === 0 || s.until <= walk) s.until = s.t + pace;
       if (s.t >= s.until) {
+        if (trade === "smith") this.anvilStrokes++;
         this.craft(trade);
         s.until = s.t + (this.craftTicks(trade) || 1);
       }
@@ -1820,6 +1824,7 @@ export class MineSim {
       return;
     }
     m.fall = 0;
+    if (m.working && m.action === "dig" && (this.tick + m.id) % TICK_HZ === 0) this.pickStrokes++;
     if (m.working && (m.action === "dig" || m.action === "build") && this.tick % TICK_HZ === 0) this.workLight(m);
     if (m.timer > 0) {
       if (--m.timer === 0 && m.working) {

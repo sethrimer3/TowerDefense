@@ -72,6 +72,7 @@ type Slot<T> = { state: "loading" } | { state: "ready"; value: T } | { state: "f
 const shots = new Map<OneShot, Slot<AudioBuffer[]>>();
 const beds = new Map<Bed, Slot<AudioBuffer>>();
 const reviewed = new Map<string, Slot<AudioBuffer>>();
+const reviewLoops = new Map<string, Slot<AudioBuffer>>();
 
 async function decode(ctx: BaseAudioContext, path: string): Promise<AudioBuffer> {
   const res = await fetch(recordingUrl(path));
@@ -105,6 +106,11 @@ export function preloadOneShots(ctx: BaseAudioContext) {
 /** Loads approved recordings as their gameplay cues first need them. */
 export function reviewedShot(ctx: BaseAudioContext, path: string): AudioBuffer | null {
   return fetchInto(reviewed, path, () => decode(ctx, path));
+}
+
+/** Decode and crossfade an approved ambience recording. */
+export function reviewedBed(ctx: BaseAudioContext, path: string): AudioBuffer | null {
+  return fetchInto(reviewLoops, path, async () => crossfadeLoop(ctx, await decode(ctx, path), LOOP_FADE));
 }
 
 /** Bed `name` as a seamless loop, or null while it loads. */

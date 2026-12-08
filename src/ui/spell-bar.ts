@@ -19,13 +19,19 @@ export function spellClocks(sim: DefendSim) {
   };
 }
 export function castStrike(sim: DefendSim, spell: StrikeSpell, at: { x: number; y: number }) {
-  return spell === "meteor"
+  const cast = spell === "meteor"
     ? sim.castMeteor(at)
     : spell === "frostNova"
       ? sim.castFrostNova(at)
       : spell === "reinforcements"
         ? sim.castReinforcements(at)
         : sim.castNecromancy(at) >= 0;
+  if (cast) playStrike(spell);
+  return cast;
+}
+export function playStrike(spell: StrikeSpell) {
+  const cues = { meteor: "meteor", frostNova: "nova", reinforcements: "muster", necromancy: "raise" } as const;
+  play(cues[spell]);
 }
 export type SpellBarGate = {
   ready: (spell: StrikeSpell) => boolean;

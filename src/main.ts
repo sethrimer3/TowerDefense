@@ -692,7 +692,10 @@ function frame(time: number) {
     store();
   }
   teach();
-  hear(save.settings.ambienceOff ? QUIET : tab === "defend" ? defendPage.ambience() : tab === "mine" ? minePage.ambience() : tab === "library" ? libraryPage.ambience() : QUIET);
+  const siegeShowing = tab === "defend" && combatMode === "siege";
+  hear(save.settings.ambienceOff ? QUIET : siegeShowing ? siegePage.ambience()
+    : tab === "defend" ? defendPage.ambience()
+    : tab === "mine" ? minePage.ambience() : tab === "library" ? libraryPage.ambience() : QUIET);
   if (time - lastTick >= 1000) {
     lastTick = time;
     // Not yet confirmed, or the device slept or its clock moved: ask again.

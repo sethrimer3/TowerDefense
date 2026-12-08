@@ -132,6 +132,8 @@ export class MinePage {
   /** Runs the mine up to wall-clock time `now`, within a slice of the frame
    * (a bigger one while catching up), and pays what it earned. */
   advance(now: number, keepWith = 0) {
+    this.pickHeard = this.sim.pickStrokes;
+    this.anvilHeard = this.sim.anvilStrokes;
     if (this.host.active?.() === false) { this.last = now; this.owed = 0; return; }
     const gap = Math.max(0, now - this.last);
     this.last = now;
@@ -661,10 +663,17 @@ export class MinePage {
     };
   }
 
+  private pickHeard = 0;
+  private anvilHeard = 0;
+
   /** Draws the mine (when the tab shows). */
   frame(time: number) {
     if (!this.renderer) return;
     this.renderer.refWidth = this.root.querySelector<HTMLElement>("#mine-body")?.clientWidth ?? 0;
+    if (!this.sim.catchingUp) {
+      if (this.sim.pickStrokes > this.pickHeard) play("pickaxe", 0.48);
+      if (this.sim.anvilStrokes > this.anvilHeard) play("anvil", 0.45);
+    }
     this.renderer.draw(this.sim, time, this.host.effects());
     this.refresh();
   }

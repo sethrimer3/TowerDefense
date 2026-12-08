@@ -383,6 +383,10 @@ export class LibrarySim {
   readonly butts = [BUTT_FULL, BUTT_FULL];
   /** Books sorted into their colour's bay, and read by the professors. */
   sorted = 0;
+  /** Visible work sounds, excluded from saves. */
+  pagesOpened = 0;
+  booksShelved = 0;
+  bucketsThrown = 0;
   read = 0;
   /** The books on the return shelf (colours), read and waiting to go out. */
   returns: number[] = [];
@@ -685,6 +689,7 @@ export class LibrarySim {
     return [...this.reach(to), {
       kind: "work", t: 0.8, action: "place", done: () => {
         if (l.carrying && !this.slots[to] && !this.burntSlots[to]) {
+          this.booksShelved++;
           this.slots[to] = l.carrying;
           this.enchanted[to] = l.rune ? 1 : 0;
           l.carrying = 0;
@@ -1518,6 +1523,7 @@ export class LibrarySim {
     stand = Math.max(-6, Math.min(W + 6, stand));
     steps.push({ kind: "walk", x: stand }, {
       kind: "work", t: 0.5 / drill.speed + 0.2, action: "throw", done: () => {
+        this.bucketsThrown++;
         const n = Math.round(5 + 3 * drill.water);
         this.fire.splash(l.x + (target.x > l.x ? 2 : -2), FLOOR - 4, target.x, target.y, n, (0.32 * l.water * 3) / n, this.rng, 0.45 + Math.abs(target.x - l.x) / 220);
         l.water = 0;
@@ -1747,6 +1753,7 @@ export class LibrarySim {
       s.done?.();
       return dt - s.t;
     }
+    if ((s.action === "read" || s.action === "study") && s.action !== l.action && l.carrying) this.pagesOpened++;
     l.action = s.action;
     if (s.face) l.facing = s.face;
     if (s.action === "study") {

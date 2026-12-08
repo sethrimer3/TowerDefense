@@ -109,6 +109,9 @@ export class LibraryPage {
   /** Spend queued time in ordinary simulation steps, within a frame budget.
    * Knowledge is paid for those steps only, at the rate they actually had. */
   advance(now: number, keepWith = 0) {
+    this.pagesHeard = this.sim.pagesOpened;
+    this.booksHeard = this.sim.booksShelved;
+    this.bucketsHeard = this.sim.bucketsThrown;
     if (this.host.active?.() === false) { this.ranTo=now; this.owed=0; return; }
     const gap = Math.max(0, now - this.ranTo);
     this.ranTo = now;
@@ -418,9 +421,18 @@ export class LibraryPage {
     return { rain: 0, wind: 0.1, howl: 0, sand: 0, thunder: 0, birds: (1 - night) * 0.7, night, drips: 0, fire: this.sim.fire.active ? 1 : 0, muffle: 0.75, mine: 0 };
   }
 
+  private pagesHeard = 0;
+  private booksHeard = 0;
+  private bucketsHeard = 0;
+
   /** Draws the nave (while the tab shows). */
   frame(time: number) {
     if (!this.renderer) return;
+    if (this.owed < FAST_FORWARD && !this.away?.catchingUp) {
+      if (this.sim.pagesOpened > this.pagesHeard) play("pageTurn", 0.45);
+      if (this.sim.booksShelved > this.booksHeard) play("bookSlide", 0.42);
+      if (this.sim.bucketsThrown > this.bucketsHeard) play("bucketSplash", 0.7);
+    }
     this.renderer.draw(this.sim, this.day, this.sim.time, this.host.effects(), time);
     this.refresh();
   }

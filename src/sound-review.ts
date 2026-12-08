@@ -110,3 +110,9 @@ export const REVIEW_PATHS = Object.entries(REVIEW_GROUPS).flatMap(([group, clips
 export function reviewPlaybackRate(fraction: number): number {
   return 0.94 + 0.12 * fraction;
 }
+
+/** A review group can share a name prefix across several takes. */
+export function reviewTakes(...prefixes: string[]): string[] {
+  return REVIEW_PATHS.filter((path) => prefixes.some((prefix) =>
+    path === `review/${prefix}` || path.startsWith(`review/${prefix}-`)));
+}
