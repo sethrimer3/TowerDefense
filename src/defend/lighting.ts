@@ -23,7 +23,7 @@ import { CellType, type Building, type CityMap } from "./citygen.ts";
 import { isArcherTower, isCannonTower, isMageHall, isWizardTower } from "./catalog.ts";
 import { FIELD_H, FIELD_W, LightField, RES, poolSamples, type PoolSamples } from "./light-field.ts";
 import { cellPieces } from "./paint-box.ts";
-import { FLAME, artPen, fireTongues } from "./pixel-fx.ts";
+import { FLAME, artPen, fireFromAbove, fireTongues } from "./pixel-fx.ts";
 import { angled } from "./angle-view.ts";
 import { NEST } from "./angle-recipes.ts";
 
@@ -518,7 +518,10 @@ export class DefendLighting {
     c.globalAlpha = LIGHTING_CONFIG.glow.bloom;
     c.drawImage(this.glow, 0, 0);
     c.restore();
-    if (up && sheen) this.shine(c, up.rim, (r) => r.drawImage(this.glow!, 0, 0), { body: up.body, by: frame.px / ART / 4 });
+    // Buildings' outlines (an art pixel wide) shine along their outer
+    // quarter, the edge away from the building: the body grown by three
+    // quarters of the outline is cut out of the rim.
+    if (up && sheen) this.shine(c, up.rim, (r) => r.drawImage(this.glow!, 0, 0), { body: up.body, by: (frame.px / ART) * 0.75 });
   }
 
   /** Lights outlines from this frame's glow (from the last `drawLight`),
@@ -619,10 +622,11 @@ export class DefendLighting {
   /** Keeps what is on `r` to within `by` pixels of `body` (the body grown
    * by `by` each way): the half of an outline hugging what it rings, so
    * the shine is half the outline's width. */
-  private hug(r: CanvasRenderingContext2D, inner: Inner, fixed = false) {
+  private hug(r: CanvasRenderingContext2D, inner: Inner, fixed = false, outer = false) {
     const grown = this.grow(r.canvas.width, r.canvas.height, inner, fixed);
     r.setTransform(1, 0, 0, 1, 0, 0);
-    r.globalCompositeOperation = "destination-in";
+    // `outer` keeps the rest instead: the outline's outer edge, past `by`.
+    r.globalCompositeOperation = outer ? "destination-out" : "destination-in";
     r.drawImage(grown, 0, 0);
   }
   /** The body grown by `by` each way, `width` x `height` (kept between
@@ -740,7 +744,7 @@ export class DefendLighting {
     const pieces = m.b || m.c ? null : this.rimRegions(rim.width, rim.height);
     if (!pieces) {
       r.drawImage(rim, 0, 0);
-      this.hug(r, inner, true);
+      this.hug(r, inner, true, true);
       r.globalCompositeOperation = "source-in";
       glow(r);
       shineOnto(c, this.buildingRimLit!);
@@ -753,7 +757,7 @@ export class DefendLighting {
       r.beginPath(); r.rect(p.x, p.y, p.w, p.h); r.clip();
       r.globalCompositeOperation = "source-over";
       r.drawImage(rim, 0, 0);
-      r.globalCompositeOperation = "destination-in";
+      r.globalCompositeOperation = "destination-out";
       r.drawImage(this.buildingGrown!, 0, 0);
       r.globalCompositeOperation = "source-in";
       glow(r);
@@ -931,7 +935,10 @@ export class DefendLighting {
       const sway = getTorchSway({ x: l.id * 7, y: l.id * 13 }, now, reduceMotion), b = this.burn(l);
       const small = l.kind === "lantern" || l.kind === "door" || l.kind === "archerTower";
       c.globalAlpha = Math.min(1, b);
-      fireTongues(c, dot, TORCH_FIRE, Math.round((l.x + sway.x) * TORCH_FIRE_ART), Math.round((l.y + rise(l) + sway.y * 0.5) * TORCH_FIRE_ART) + 1, l.id * 7919 + 17, t, (small ? 0.7 : 1) * (0.4 + 0.6 * b) * sway.stretch);
+      const fx = Math.round((l.x + sway.x) * TORCH_FIRE_ART), size = (small ? 0.7 : 1) * (0.4 + 0.6 * b);
+      // Top down the fire is seen from above; at a slant, from the side.
+      if (slant) fireTongues(c, dot, TORCH_FIRE, fx, Math.round((l.y + rise(l) + sway.y * 0.5) * TORCH_FIRE_ART) + 1, l.id * 7919 + 17, t, size * sway.stretch);
+      else fireFromAbove(c, dot, TORCH_FIRE, fx, Math.round((l.y + rise(l) + sway.y * 0.5) * TORCH_FIRE_ART), l.id * 7919 + 17, t, size);
     }
     c.globalAlpha = 1;
   }
