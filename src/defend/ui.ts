@@ -95,7 +95,9 @@ import type { Box, Tutorial } from "../ui/tutorial.ts";
 import { inspectable, type Armed } from "./inspect.ts";
 import type { OutlinePart } from "./outline-corners.ts";
 import { clearSnapshot, loadSnapshot, resumeSnapshot, storeSnapshot, takeSnapshot, type BattlePage } from "./battle-snapshot.ts";
-import { BUILD_ID } from "../build-id.ts";
+import { APP_VERSION, BUILD_ID, COMMIT } from "../build-id.ts";
+import { copyText, deviceInfo, entityCounts, FrameHistory, saveJson } from "./diagnostics.ts";
+import { worldSky } from "../daylight.ts";
 
 /** Seconds of battle between snapshots (`battle-snapshot.ts`). */
 const SNAPSHOT_EVERY = 10;
@@ -297,6 +299,10 @@ export class DefendPage {
   private economyTreeState = "";
   private performance = new BattlePerformance();
   private frameTimes = new FrameTimeOverlay();
+  /** The DIOG button's rolling frame history. */
+  private diag = new FrameHistory();
+  private diagTap = 0;
+  private diagReset: ReturnType<typeof setTimeout> | undefined;
   /** The Show frame timings setting as last seen. */
   private timedSetting = false;
   private performanceEnd: string | null = null;
@@ -416,6 +422,10 @@ export class DefendPage {
       frameMs: dt * 1000, updateMs: updated - start, ...this.renderer.timings,
       uiMs: drawing - updated + performance.now() - drawn,
     });
+    if (this.renderer && !document.hidden) this.diag.sample({
+      frameMs: dt * 1000, updateMs: updated - start, ...this.renderer.timings,
+      uiMs: drawing - updated + performance.now() - drawn,
+    }, this.phase, this.sim?.wave ?? 0, this.sim?.enemies.length ?? 0);
   }
 
   /** Developer aid: advance the running defense by `seconds` at once,
@@ -531,7 +541,7 @@ export class DefendPage {
             <div class="defend-specialty" id="defend-specialty" role="dialog" aria-label="Specialization" hidden></div>
             <div class="defend-banner" id="defend-banner" role="dialog" aria-label="The keep has fallen" hidden></div>
             <div class="defend-message" id="defend-message" aria-live="polite"></div>
-            <div class="defend-crisp">${ORTHO_BOXES.map(([part, label]) => `<label><input type="checkbox" data-ortho="${part}"> ${label}</label>`).join("")}<label><input type="checkbox" id="defend-angle"> Angle view</label><label><input type="checkbox" id="defend-crisp"> Crisp pixels</label></div></div>
+            <div class="defend-crisp"><button type="button" class="defend-diog" id="defend-diog" aria-label="Diagnostics">DIOG</button>${ORTHO_BOXES.map(([part, label]) => `<label><input type="checkbox" data-ortho="${part}"> ${label}</label>`).join("")}<label><input type="checkbox" id="defend-angle"> Angle view</label><label><input type="checkbox" id="defend-crisp"> Crisp pixels</label></div></div>
         </div>
       </div>
       <dialog class="defend-journal-dialog" aria-labelledby="defend-journal-title"></dialog>
@@ -550,6 +560,8 @@ export class DefendPage {
       this.host.setCrispZoom?.(crisp.checked);
       this.draw();
     };
+    const diog = this.root.querySelector<HTMLButtonElement>("#defend-diog")!;
+    diog.onclick = () => void this.diogTap(diog);
     const angle = this.root.querySelector<HTMLInputElement>("#defend-angle")!;
     angle.checked = !!this.host.angleView?.();
     angle.onchange = () => {
@@ -1562,7 +1574,8 @@ export class DefendPage {
       grid: this.phase === "build" ? (this.host.gridLines?.() ?? 0) : 0,
       watchmen: cityWatch(this.save.keepRanks)?.guards ?? 0,
       gridColor: this.host.gridColor?.(),
-      timings: this.frameTimes.enabled,
+      // Cheap (a few clock reads), and the DIOG snapshot wants every pass.
+      timings: true,
       weather: this.weather,
       night: this.night,
       now: performance.now(),
@@ -1586,6 +1599,64 @@ export class DefendPage {
       ...(this.picked ? { inspect: { id: this.picked.id, armed: this.sim ?? this.picked.armed, ...(this.aimPreview?.id === this.picked.id ? { aim: this.aimPreview } : {}) } } : {}),
       hideBanner: this.phase === "over" || (this.pointers.session?.drag.from === "banner" && !!this.pointers.session.drag.placed),
     });
+  }
+
+  /** DIOG: a tap copies the snapshot, a second tap soon after also saves it as a file. */
+  private async diogTap(button: HTMLButtonElement) {
+    const now = performance.now(), second = now - this.diagTap < 400;
+    this.diagTap = second ? 0 : now;
+    const text = JSON.stringify(this.diagnostics(), null, 1);
+    const ok = second ? await saveJson(text, `towerdefense-diagnostics-${new Date().toISOString().replace(/[:.]/g, "-")}.json`) || await copyText(text) : await copyText(text);
+    button.textContent = ok ? (second ? "Saved" : "Copied") : "Failed";
+    clearTimeout(this.diagReset);
+    this.diagReset = setTimeout(() => { button.textContent = "DIOG"; }, 1200);
+  }
+
+  /** Everything that bears on frame time, for whoever diagnoses a drop. */
+  diagnostics() {
+    const r = this.renderer, sim = this.sim, game = this.host.game?.();
+    const wave = sim?.unitTester ? 1 : Math.max(sim?.wave ?? 1, startingWave(this.save));
+    const area = areaForWave(wave), sky = worldSky();
+    let view: { x0: number; y0: number; x1: number; y1: number } | null = null;
+    if (r && r.canvas.width) {
+      const k = r.cam.s * r.px;
+      view = { x0: -r.cam.x / k, y0: -r.cam.y / k, x1: (r.canvas.width - r.cam.x) / k, y1: (r.canvas.height - r.cam.y) / k };
+    }
+    const round = (n: number) => Math.round(n * 1000) / 1000;
+    return {
+      kind: "towerdefense-diagnostics",
+      takenAt: new Date().toISOString(),
+      build: { version: APP_VERSION, commit: COMMIT, buildId: BUILD_ID, url: location.href.split("?")[0] },
+      frames: this.diag.report(),
+      wavePerformance: this.performance.history.slice(-20),
+      game: {
+        phase: this.phase,
+        wave: sim?.wave ?? 0,
+        startingWave: startingWave(this.save),
+        unitTester: !!sim?.unitTester,
+        area: { id: area.id, name: area.name },
+        speed: sim?.speed ?? null,
+        spawnQueue: sim?.spawnQueue.length ?? 0,
+        lost: sim?.lost ?? false,
+        buildings: (sim ? sim.map : this.currentMap()).buildings.length,
+        entities: entityCounts(sim, view),
+      },
+      lighting: {
+        lightingOn: r?.lightingOn ?? null,
+        bossNight: round(this.night),
+        torchesLit: sim?.unitTester ? 0 : torchesLit(sim?.wave ?? startingWave(this.save), !!sim),
+        weather: this.weather,
+        sky: sky ? { phase: sky.phase, daylight: round(sky.daylight), night: round(sky.night), altitude: round(sky.altitude), sunStrength: round(sky.sun.strength), clockS: Math.round(sky.time / 1000) } : null,
+      },
+      board: r ? {
+        canvas: { w: r.canvas.width, h: r.canvas.height, cssW: r.canvas.clientWidth, cssH: r.canvas.clientHeight, megapixels: round(r.canvas.width * r.canvas.height / 1e6) },
+        dpr: r.dpr, maxDpr: r.maxDpr, px: r.px, crisp: r.crisp,
+        zoom: round(r.cam.s), cam: { x: Math.round(r.cam.x), y: Math.round(r.cam.y) },
+        visibleCells: view ? { x0: round(view.x0), y0: round(view.y0), x1: round(view.x1), y1: round(view.y1) } : null,
+      } : null,
+      settings: game?.settings ?? null,
+      device: deviceInfo(),
+    };
   }
 
   /** Each structure's rank on its path by uid, for its badge: in battle,
