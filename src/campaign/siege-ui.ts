@@ -1,4 +1,5 @@
 import { worldSky } from "../daylight.ts";
+import { setBadgeScene } from "../defend/badge-art.ts";
 import { SquadBar } from "./siege-squad-bar.ts";
 import { SiegeSquads } from "./siege-squads.ts";
 import { SiegeVictory } from "./siege-victory.ts";
@@ -393,10 +394,13 @@ export class SiegePage {
     }
     const sim = this.sim.renderSim,
       settings = this.host.save().settings,
-      looks: Record<number, string> = {};
+      looks: Record<number, string> = {},
+      ranks: Record<number, number> = {};
     for (const b of this.sim.map.buildings) {
       const paths = b.structureUid !== undefined ? sim.bonuses.structurePaths?.[b.structureUid] : undefined;
       if (paths) {
+        const rank = Object.values(paths)[0]?.rank;
+        if (rank) ranks[b.structureUid!] = rank;
         const look = artLook(b.kind, Object.values(paths)[0]?.path);
         if (look) looks[b.structureUid!] = look;
       }
@@ -408,6 +412,7 @@ export class SiegePage {
     this.flags!.update(sim);
     this.flags!.victory=this.victory?{elapsed:this.victory.elapsed,origin:this.victory.origin,face:this.host.save().profile?.flag??defaultFlag(),reduced:settings.reduceMotion}:undefined;
     const shake=settings.effectsOff?undefined:this.victory?.shake;this.canvas.style.transform=shake?`translate(${shake.x}px,${shake.y}px)`:'';
+    setBadgeScene({ build: false, ranks });
     r.draw(this.sim.map, sim, this.spellBar?.overlay(this.sim.engine) ?? null, {
       area: "moss",
       grid: 0,

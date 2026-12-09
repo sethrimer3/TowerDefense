@@ -1,4 +1,5 @@
 /** One lazily used native renderer for Siege castle previews, at most thirty cached snapshots. */
+import { setBadgeScene } from "../defend/badge-art.ts";
 import { DefendRenderer } from "../defend/render.ts";
 import { CELLS_W } from "../defend/grid.ts";
 import { onCityArtLoaded } from "../defend/city-layer.ts";
@@ -43,6 +44,7 @@ export function observeSiegePreview(canvas: HTMLCanvasElement, castle: CastleSna
       r.cam.s = 1.5;
       r.cam.x = r.canvas.width / 2 - (CELLS_W / 2) * r.px * 1.5;
       r.cam.y = r.canvas.width / 2 - 30 * r.px * 1.5;
+      setBadgeScene({ build: false });
       r.draw(field.map, null, null, {
         area: "moss",
         grid: 0,

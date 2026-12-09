@@ -6,6 +6,7 @@ import { UNIT_CONTOUR_ART_PIXELS, WALL_FACE_HANG } from "./art-scale.ts";
  * so the renderer draws them later (`park-trees.ts`). The renderer paints it
  * once into an offscreen canvas and repaints it only when a building falls or
  * is rebuilt, the size changes, or art finishes loading. */
+import { badgeRank } from "./badge-art.ts";
 import { CELL_COUNT, CELLS_H, CELLS_W, SPAWN_ROW, SUB, TILES_H, TILES_W, cellInBounds, cellIndex, hash, hash01 } from "./grid.ts";
 import { CellType, type Building, type CityMap } from "./citygen.ts";
 import type { Light, Stone } from "./lighting.ts";
@@ -535,7 +536,7 @@ function paintBuildingAt(p: Paint, b: Building) {
   // Pixel Art's roofs on undamaged houses; a damaged one keeps its own, showing the damage.
   if (b.kind === "house" && !stageOf(sim, b) && drawRoof(c, b.variant, box, px)) return;
   if (b.kind === "house") return paintArt(p, roofSprite(r.w, r.h, b.variant, roofSeed(r.x, r.y, r.w, r.h), stageOf(sim, b)), box);
-  paintStructureArt(c, b.kind, box, stageOf(sim, b), lotSeed(b), b.structureUid !== undefined ? p.looks?.[b.structureUid] : undefined, angleView && !p.flat);
+  paintStructureArt(c, b.kind, box, stageOf(sim, b), lotSeed(b), b.structureUid !== undefined ? p.looks?.[b.structureUid] : undefined, angleView && !p.flat, true, badgeRank(b.structureUid));
 }
 
 /** Paints building `b` whole and undamaged onto `c` at `px` per cell (a

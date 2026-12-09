@@ -1,4 +1,5 @@
 import { mineLook } from "./mine-yard.ts";
+import { setBadgeScene } from "./badge-art.ts";
 import { landscape } from "../ui/landscape.ts";
 import type { Highlight } from "./placed-shimmer.ts";
 import { wallAtCell, type SpikeSpot } from "./layout.ts";
@@ -826,7 +827,7 @@ export class DefendPage {
       this.phase === "build"
         ? PALETTE_ITEMS.filter((item) => inCategory(item, this.category) && !(this.atOutpost && (item === "mine" || item === "library"))).flatMap((item) => [
             { id: item, name: ITEM_NAMES[item], count: plainAvailable(s, item), icon: item as IconItem },
-            ...keptGroups(s, item).map((g) => ({ id: `${item}~${g.path}~${g.rank}`, name: `${ITEM_NAMES[item]} · ${specialtyLabel(g)}`, count: g.count, icon: item as IconItem, look: pathLook(item, g.path), badge: pathBadge(g) })),
+            ...keptGroups(s, item).map((g) => ({ id: `${item}~${g.path}~${g.rank}`, name: `${ITEM_NAMES[item]} · ${specialtyLabel(g)}`, count: g.count, icon: item as IconItem, look: pathLook(item, g.path, g.rank), badge: pathBadge(g) })),
           ])
         : [
             { id: "bomb", name: "Bomb", count: s.bombs, icon: "bomb" },
@@ -1549,6 +1550,7 @@ export class DefendPage {
     const map = this.sim ? this.sim.map : this.currentMap();
     this.menu.position();
     const lifting = this.phase === "build" ? this.pointers.liftProgress() : null;
+    setBadgeScene({ build: !this.sim, ranks: this.ranks() });
     this.renderer.draw(map, this.sim, this.overlay(), {
       area: areaForWave(this.sim?.unitTester ? 1 : Math.max(this.sim?.wave ?? 1, startingWave(this.save))).id,
       torches: this.sim?.unitTester ? 0 : torchesLit(this.sim?.wave ?? startingWave(this.save), !!this.sim),
@@ -1579,6 +1581,21 @@ export class DefendPage {
       ...(this.picked ? { inspect: { id: this.picked.id, armed: this.sim ?? this.picked.armed, ...(this.aimPreview?.id === this.picked.id ? { aim: this.aimPreview } : {}) } } : {}),
       hideBanner: this.phase === "over" || (this.pointers.session?.drag.from === "banner" && !!this.pointers.session.drag.placed),
     });
+  }
+
+  /** Each structure's rank on its path by uid, for its badge: in battle,
+   * the setup it started with; while building, the rank it wears. */
+  private ranks(): Record<number, number> {
+    const out: Record<number, number> = {};
+    if (this.sim) {
+      for (const [uid, paths] of Object.entries(this.sim.bonuses.structurePaths ?? {})) {
+        const rank = Object.values(paths)[0]?.rank;
+        if (rank) out[Number(uid)] = rank;
+      }
+      return out;
+    }
+    for (const st of this.save.layout.structures) if (st.rank) out[st.uid] = st.rank;
+    return out;
   }
 
   /** Each structure's path look by uid: in battle, the setup it started
@@ -1903,7 +1920,7 @@ export class DefendPage {
     if(b.piece)return {icon:"wallBlock"};
     if(!(b.kind in STRUCTURES))return {icon:"cityTile"};
     const target=this.treeTarget(b),wear=target&&"uid" in target?specialtyOf(this.save,target):undefined;
-    return {icon:b.kind as IconItem,look:artLook(b.kind,wear?.path),badge:pathBadge(wear)};
+    return {icon:b.kind as IconItem,look:artLook(b.kind,wear?.path),rank:wear?.rank,badge:pathBadge(wear)};
   }
   /** The side panel's small tree for `b`: the nodes it has climbed, the
    * upgrades open next and what a downgrade gives back. Null for the trees

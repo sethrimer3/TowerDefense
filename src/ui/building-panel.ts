@@ -36,7 +36,7 @@ export type PanelTree = {
   have: number;
 };
 /** The portrait: the palette icon and the path look it wears. */
-export type PanelPortrait = { icon: IconItem; look?: string; badge?: string };
+export type PanelPortrait = { icon: IconItem; look?: string; rank?: number; badge?: string };
 
 export type BuildingPanelHost = PlacedMenuHost & {
   portrait(b: Building): PanelPortrait;
@@ -118,7 +118,7 @@ export function buildingPanelHtml(spec: PanelSpec): string {
     : controls + actions;
   return `<aside class="building-panel${spec.treeOpen ? " tree-open" : ""}" data-controls="${spec.controls}" data-side="right" role="dialog" aria-label="${esc(spec.name)}">` +
     `<header class="bp-head"><strong class="bp-name">${esc(spec.name)}</strong><button type="button" class="bp-close" data-bp="close" aria-label="${esc(t("panel.close"))}">×</button></header>` +
-    `<div class="bp-portrait"><canvas width="96" height="96" data-icon="${p.icon}"${p.look ? ` data-look="${p.look}"` : ""}></canvas>${p.badge ?? ""}</div>` +
+    `<div class="bp-portrait"><canvas width="96" height="96" data-icon="${p.icon}"${p.look ? ` data-look="${p.look}"` : ""}${p.rank ? ` data-rank="${p.rank}"` : ""}></canvas>${p.badge ?? ""}</div>` +
     `<p class="bp-kills" data-bp="kills-row"${spec.kills === undefined ? " hidden" : ""}><span>${t("panel.kills")}</span><b data-bp="kills">${spec.kills ?? 0}</b></p>` +
     body + `</aside>`;
 }
