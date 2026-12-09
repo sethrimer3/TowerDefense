@@ -112,3 +112,50 @@ The game assets in this batch use short mono excerpts with edge fades and low-fr
 | impacts/masonry-crack.ogg | lordsonny-small-rock-break-194553.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-small-rock-break-194553/) |
 | gates/gate-timber-split.ogg | freesound_community-wood-crack-1-105890.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-wood-crack-1-105890/) |
 | city/ore-cart-dump.ogg | floraphonic-rocks-and-gravel-slide-2-204997.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-rocks-and-gravel-slide-2-204997/) |
+
+## Enemy, weapon, and event candidates
+
+These audition clips use Ogg Opus and include short excerpts where the source contains several takes.
+
+| Game asset | Original download | Pixabay listing | Notes |
+| --- | --- | --- | --- |
+| enemies/darkling-death.ogg | universfield-wet-squelch-276679.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-wet-squelch-276679/) |  |
+| enemies/blob-death.ogg | floraphonic-slime-splat-1-219248.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-slime-splat-1-219248/) |  |
+| enemies/blob-merge.ogg | floraphonic-slime-squish-1-218565.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-slime-squish-1-218565/) |  |
+| enemies/armored-death.ogg | freesound_community-heavy-armour-22978.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-heavy-armour-22978/) |  |
+| enemies/ice-enemy-death.ogg | lesiakower-chunks-of-ice-shattering-ice-blocks-breaking-466220.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-chunks-of-ice-shattering-ice-blocks-breaking-466220/) |  |
+| enemies/boss-death-roar.ogg | audiopapkin-monster-roar-ps-o25-333058.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-monster-roar-ps-o25-333058/) |  |
+| enemies/claw-hit.ogg | yodguard-scorpion-claw-attack-4-482507.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-scorpion-claw-attack-4-482507/) |  |
+| impacts/house-hit-wood.ogg | freesound_community-wooden-thud-mono-6244.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-wooden-thud-mono-6244/) |  |
+| impacts/wall-hit-stone-01.ogg | u_xjrmmgxfru-hit-rock-02-266304.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-hit-rock-02-266304/) |  |
+| projectiles/black-powder-pistol.ogg | freesound_community-040358_44_black_powderwav-78676.mp3 | [Listing](https://pixabay.com/sound-effects/household-040358-44-black-powderwav-78676/) | Black-powder substitute for flintlock |
+| projectiles/musket-shot-01.ogg | freesound_community-musket-shot-86526.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-musket-shot-86526/) |  |
+| projectiles/gatling-burst.ogg | yodguard-machine-gun-5-402783.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-machine-gun-5-402783/) | Machine-gun substitute for Gatling |
+| projectiles/sniper-distant-shot.ogg | alex_jauk-distant-shot-271128.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-distant-shot-271128/) | Distant gunshot candidate |
+| projectiles/rocket-launch.ogg | soundreality-whoosh-rocket-243504.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-whoosh-rocket-243504/) |  |
+| projectiles/sling-release-01.ogg | voicebosch-stretch-amp-snap-rubber-173110.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-stretch-amp-snap-rubber-173110/) | Rubber snap Foley |
+| projectiles/javelin-throw.ogg | dragon-studio-simple-whoosh-382724.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-simple-whoosh-382724/) | Generic whoosh candidate |
+| battle/wave-drum-roll.ogg | lazychillzone-drum-roll-2-228358.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-drum-roll-2-228358/) |  |
+| enemies/spider-skitter.ogg | dragon-studio-giant-spider-walking-504034.mp3 | [Listing](https://pixabay.com/sound-effects/nature-giant-spider-walking-504034/) |  |
+| enemies/flier-wing-buzz.ogg | ambient_house-insect-buzz-mic-close-ambient-house-317411.mp3 | [Listing](https://pixabay.com/sound-effects/nature-insect-buzz-mic-close-ambient-house-317411/) |  |
+| enemies/flier-screech.ogg | dragon-studio-monster-screech-368677.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-monster-screech-368677/) |  |
+| magic/blight-core-hum.ogg | freesound_community-hum-loop-64146.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-hum-loop-64146/) | Loop candidate |
+| magic/blight-core-burst.ogg | humordome-magic-burst-452852.mp3 | [Listing](https://pixabay.com/sound-effects/magic-burst-452852/) |  |
+| magic/portal-arrival.ogg | virtualzero-whoosh-sci-fi-portal-hd-374800.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-whoosh-sci-fi-portal-hd-374800/) |  |
+| magic/dark-cast.ogg | yodguard-dark-magic-6-378652.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-dark-magic-6-378652/) |  |
+| magic/life-drain.ogg | humordome-ambient-magic-wash-452844.mp3 | [Listing](https://pixabay.com/sound-effects/musical-ambient-magic-wash-452844/) |  |
+| battle/siege-victory.ogg | universfield-victory-fanfare-152480.mp3 | [Listing](https://pixabay.com/sound-effects/musical-victory-fanfare-152480/) |  |
+| battle/siege-defeat.ogg | tommasomotteran-game-over-orchestral-stinger-cartoon-defeat-546515.mp3 | [Listing](https://pixabay.com/sound-effects/musical-game-over-orchestral-stinger-cartoon-defeat-546515/) |  |
+| ambience/dusk-bell.ogg | u_xg7ssi08yr-church-bell-distant-362056.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-church-bell-distant-362056/) |  |
+| ambience/dawn-rooster.ogg | stefan_grace-rooster-233738.mp3 | [Listing](https://pixabay.com/sound-effects/nature-rooster-233738/) |  |
+| city/scaffold-clatter.ogg | freesound_community-planks-clattering-14700.mp3 | [Listing](https://pixabay.com/sound-effects/household-planks-clattering-14700/) |  |
+| city/rebuild-thump.ogg | alex_jauk-large-wood-plank-falls-down-230892.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-large-wood-plank-falls-down-230892/) | Wooden thump candidate |
+| ui/action-error.ogg | soundreality-lever-failure-305039.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-lever-failure-305039/) |  |
+| battle/troop-march.ogg | freesound_community-marching-footsteps-93116.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-marching-footsteps-93116/) |  |
+| biomes/snow-step.ogg | dragon-studio-footsteps-in-snow-335506.mp3 | [Listing](https://pixabay.com/sound-effects/nature-footsteps-in-snow-335506/) |  |
+| ambience/boat-creak.ogg | voicebosch-creaking-wood-199971.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-creaking-wood-199971/) | Wood creak intended as hull Foley |
+| enemies/fortress-grind.ogg | floraphonic-push-stone-statue-1-188171.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-push-stone-statue-1-188171/) |  |
+| impacts/wall-hit-stone-02.ogg | freesound_community-small-rock-and-stone-hits-2-33843.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-small-rock-and-stone-hits-2-33843/) |  |
+| projectiles/musket-shot-02.ogg | freesound_community-musket-82280.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-musket-82280/) |  |
+| projectiles/sling-release-02.ogg | floraphonic-stretch-rubber-rope-foley-3-209716.mp3 | [Listing](https://pixabay.com/sound-effects/film-special-effects-stretch-rubber-rope-foley-3-209716/) | Rubber rope Foley |
+| magic/blight-core-pulse.ogg | humordome-magic-pulse-452856.mp3 | [Listing](https://pixabay.com/sound-effects/musical-magic-pulse-452856/) |  |
