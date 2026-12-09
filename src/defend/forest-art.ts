@@ -1211,7 +1211,7 @@ export class ForestArt {
     const damage = this.damage!;
     if (this.frailVersion !== damage.version) {
       this.frailVersion = damage.version;
-      for (let k = 0; k < CELL_COUNT; k++) this.frail[k] = damage.frailOver(k % CELLS_W, Math.floor(k / CELLS_W)) ? 1 : 0;
+      for (let k = 0; k < CELL_COUNT; k++) this.frail[k] = damage.frailAt(k) ? 1 : 0;
     }
     const was = this.cooldowns, now = new Map<object, number>();
     const look = (u: { x: number; y: number; cd: number }, cut: boolean) => {

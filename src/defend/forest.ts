@@ -406,13 +406,43 @@ export class ForestDamage {
   /** 1 on each cell a clearing has bared at its middle, so blasts over
    * ground already cleared add nothing. */
   private bare = new Uint8Array(CELLS_W * CELLS_H);
+  /** On each cell, how many standing trees no bigger than `FRAIL` stand
+   * over it (`frailOver`), kept as trees fall or catch. */
+  private readonly frailCount = new Uint16Array(CELLS_W * CELLS_H);
   constructor(readonly plan: ForestPlan) {
     this.state = new Uint8Array(plan.trees.length);
     for (const t of plan.trees) {
       const k = cellIndex(Math.floor(t.x), Math.floor(t.y)), list = this.byCell.get(k);
       if (list) list.push(t);
       else this.byCell.set(k, [t]);
+      if (t.size <= FRAIL) this.frailCells(t, 1);
     }
+  }
+
+  /** Whether `frailOver(cx, cy)` holds, read from the counts. */
+  frailAt(k: number) {
+    return this.frailCount[k] > 0;
+  }
+
+  /** Adds `d` to the count of each cell `frailOver` finds `t` over: every
+   * cell whose 7 × 7 lookup reaches `t`'s cell key, its canopy within reach. */
+  private frailCells(t: ForestTree, d: number) {
+    const key = cellIndex(Math.floor(t.x), Math.floor(t.y)), ky = Math.floor(key / CELLS_W);
+    for (let y = ky - 1; y <= ky + 1; y++) {
+      const x = key - y * CELLS_W;
+      if (x < -3 || x > CELLS_W + 2) continue;
+      for (let cy = Math.max(0, y - 3); cy <= Math.min(CELLS_H - 1, y + 3); cy++) {
+        if (!(Math.abs(t.y - cy - 0.5) < t.r + 0.5)) continue;
+        for (let cx = Math.max(0, x - 3); cx <= Math.min(CELLS_W - 1, x + 3); cx++)
+          if (Math.abs(t.x - cx - 0.5) < t.r + 0.5) this.frailCount[cellIndex(cx, cy)] += d;
+      }
+    }
+  }
+
+  /** `t`, standing until now, burns (1) or is down (2). */
+  private fall(t: ForestTree, state: 1 | 2) {
+    if (this.state[t.id] === 0 && t.size <= FRAIL) this.frailCells(t, -1);
+    this.state[t.id] = state;
   }
 
   /** Whether `t` stands unharmed. */
@@ -463,7 +493,7 @@ export class ForestDamage {
     for (const t of this.near(x - r, y - r, x + r, y + r)) {
       const dx = t.x - x, dy = t.y - y, reach = r + t.r * 0.6;
       if (this.state[t.id] || dx * dx + dy * dy >= reach * reach) continue;
-      this.state[t.id] = 1;
+      this.fall(t, 1);
       this.burning.push({ tree: t, since: now });
       out.push(t);
     }
@@ -541,7 +571,7 @@ export class ForestDamage {
     const out: Felled[] = [];
     for (const t of this.near(x0, y0, x1, y1)) {
       if (this.state[t.id] || !hit(t)) continue;
-      this.state[t.id] = 2;
+      this.fall(t, 2);
       const seed = hash(t.id, 417);
       if (how === "blasted") {
         this.craters.push({ x: t.x, y: t.y, r: t.size ? t.r * 1.25 + 0.4 : t.r * 1.8 + 0.3, seed, size: t.size });

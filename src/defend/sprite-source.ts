@@ -31,16 +31,22 @@ export function rowPixels(rows: readonly string[], palette: Readonly<Record<stri
 }
 /** CSS palette colors used by older pixel painters, in the same source format. */
 export function colorPixels(colors: readonly (string | null)[]): Uint32Array {
-  return Uint32Array.from(colors, (color) =>
-    color
-      ? color.startsWith("rgba")
-        ? (() => {
-            const [r, g, b, a] = color.slice(5, -1).split(",").map(Number);
-            return rgba((r << 16) | (g << 8) | b, Math.round(a * 255));
-          })()
-        : rgba(hexColor(color))
-      : 0,
-  );
+  // Each colour is parsed once a call: grids repeat a handful of them.
+  const parsed = new Map<string, number>(), out = new Uint32Array(colors.length);
+  for (let i = 0; i < colors.length; i++) {
+    const color = colors[i];
+    if (!color) continue;
+    let v = parsed.get(color);
+    if (v === undefined) {
+      if (color.startsWith("rgba")) {
+        const [r, g, b, a] = color.slice(5, -1).split(",").map(Number);
+        v = rgba((r << 16) | (g << 8) | b, Math.round(a * 255));
+      } else v = rgba(hexColor(color));
+      parsed.set(color, v);
+    }
+    out[i] = v;
+  }
+  return out;
 }
 /** Older design grids are sampled onto the canonical eight-pixel lattice
  * once at source creation, never stretched differently at render time. */

@@ -1,6 +1,6 @@
 import { ART_NAMES } from "./art-overrides.ts";
-import { colorPixels, sourcePixels, type ArtPiece } from "./sprite-source.ts";
-import { spriteCanvas } from "./damage-art.ts";
+import { colorPixels, hexColor, sourcePixels, type ArtPiece } from "./sprite-source.ts";
+import { rgba, spriteCanvas } from "./damage-art.ts";
 import { onPixelArt } from "./pixel-sprites.ts";
 /** Blasts and the cracks they leave, as pixel art at `ART` pixels a cell
  * inside the city's black outline:
@@ -62,14 +62,19 @@ export function explosionPixels(R: number, look: number, k: number, blue = false
   const Rf = R * (0.3 + 0.7 * Math.sqrt(Math.min(1, k / 0.45))) * (1 + 0.2 * Math.max(0, k - 0.45));
   const rise = k * k * R * 0.45;
   const heat = 1.2 - 1.45 * k;
+  const lobes = Array.from({ length: 9 }, (_, i) => hash01(look, 1, i) - 0.5);
   const lobe = (a: number) => {
     const u = ((a / (Math.PI * 2)) * 9 + 9) % 9, i = Math.floor(u), f = u - i;
-    return 1 + 0.24 * ((hash01(look, 1, i) - 0.5) * (1 - f) + (hash01(look, 1, (i + 1) % 9) - 0.5) * f) * 2;
+    return 1 + 0.24 * (lobes[i] * (1 - f) + lobes[(i + 1) % 9] * f) * 2;
   };
   const fade = Math.max(0, (k - 0.55) / 0.45);
+  // A lobe swells the ball at most 1.24 times and the jitter takes off at
+  // most 0.05, so past this squared reach a pixel is surely outside it.
+  const far = (Rf * 1.24 * 1.1) ** 2;
   for (let y = -E; y <= E; y++)
     for (let x = -E; x <= E; x++) {
       const yy = y + rise;
+      if (x * x + yy * yy * 1.12 > far) continue;
       const d = Math.sqrt(x * x + yy * yy * 1.12) / (Rf * lobe(Math.atan2(yy, x))) + (hash01(look, 2, x, y) - 0.5) * 0.1;
       if (d > 1) continue;
       // Late on, the smoke breaks up in chunks.
@@ -160,14 +165,16 @@ function bakeScorch(sc: Scorch, R: number): ScorchArt {
   const E = R + 2, N = 2 * E + 1;
   const { cv, c } = bake(N, N);
   const P = R * 0.6;
+  // Opaque pixels written straight in (as 1 × 1 fills would leave them).
+  const char = new Uint32Array(N * N), inner = rgba(0x1a0f0a), outer = rgba(0x2e2018);
   for (let y = -E; y <= E; y++)
     for (let x = -E; x <= E; x++) {
       const d = Math.sqrt(x * x + y * y * 1.2) / P;
       const edge = d + (hash01(sc.seed, x, y, 40) - 0.5) * 0.4;
       if (edge > 1 || hash01(sc.seed, x, y, 41) > 0.85 - edge * 0.5) continue;
-      c.fillStyle = edge < 0.55 ? "#1a0f0a" : "#2e2018";
-      c.fillRect(x + E, y + E, 1, 1);
+      char[(y + E) * N + x + E] = edge < 0.55 ? inner : outer;
     }
+  c.putImageData(new ImageData(new Uint8ClampedArray(char.buffer), N, N), 0, 0);
   const pixels = new Map<number, number>();
   const plot = (x: number, y: number, t: number) => {
     const ix = Math.round(x), iy = Math.round(y);
@@ -208,10 +215,12 @@ function bakeScorch(sc: Scorch, R: number): ScorchArt {
 function bakeCracks(art: ScorchArt, heat: number) {
   const N = 2 * art.E + 1;
   const { cv, c } = bake(N, N);
+  // Opaque pixels written straight in (as 1 × 1 fills would leave them).
+  const out = new Uint32Array(N * N), tones = [...HOT, "#3a2418"].map((h) => rgba(hexColor(h)));
   for (const [i, t] of art.pixels) {
     const g = heat * (1.15 - 0.75 * t);
-    c.fillStyle = g > 0.85 ? HOT[4] : g > 0.66 ? HOT[3] : g > 0.46 ? HOT[2] : g > 0.28 ? HOT[1] : g > 0.12 ? HOT[0] : "#3a2418";
-    c.fillRect(i % N, Math.floor(i / N), 1, 1);
+    out[i] = tones[g > 0.85 ? 4 : g > 0.66 ? 3 : g > 0.46 ? 2 : g > 0.28 ? 1 : g > 0.12 ? 0 : 5];
   }
+  c.putImageData(new ImageData(new Uint8ClampedArray(out.buffer), N, N), 0, 0);
   return cv;
 }
