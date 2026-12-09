@@ -23,7 +23,7 @@ import { CellType, type Building, type CityMap } from "./citygen.ts";
 import { isArcherTower, isCannonTower, isMageHall, isWizardTower } from "./catalog.ts";
 import { FIELD_H, FIELD_W, LightField, RES, poolSamples, type PoolSamples } from "./light-field.ts";
 import { cellPieces } from "./paint-box.ts";
-import { FLAME, artPen, fireFromAbove, fireTongues } from "./pixel-fx.ts";
+import { FLAME, artPen, fireTongues } from "./pixel-fx.ts";
 import { angled } from "./angle-view.ts";
 import { NEST } from "./angle-recipes.ts";
 
@@ -999,10 +999,9 @@ export class DefendLighting {
       const small = l.kind === "lantern" || l.kind === "door";
       c.globalAlpha = Math.min(1, b);
       const fx = Math.round((l.x + sway.x) * TORCH_FIRE_ART), size = (small ? 0.7 : 1) * (0.4 + 0.6 * b);
-      // Top down the fire is seen from above, leaning a touch up the
-      // screen; at a slant, from the side.
-      if (slant) fireTongues(c, dot, TORCH_FIRE, fx, Math.round((l.y + rise(l) + sway.y * 0.5) * TORCH_FIRE_ART) + 1, l.id * 7919 + 17, t, size * sway.stretch);
-      else fireFromAbove(c, dot, TORCH_FIRE, fx, Math.round((l.y + rise(l) + sway.y * 0.5) * TORCH_FIRE_ART), l.id * 7919 + 17, t, size, FIRE_TILT);
+      // The palace's tongues in both views; top down they rise a little less.
+      const tall = size * sway.stretch * (slant ? 1 : TOP_DOWN_RISE);
+      fireTongues(c, dot, TORCH_FIRE, fx, Math.round((l.y + rise(l) + sway.y * 0.5) * TORCH_FIRE_ART) + 1, l.id * 7919 + 17, t, tall);
     }
     c.globalAlpha = 1;
   }
@@ -1035,9 +1034,9 @@ export class DefendLighting {
  * burning over the tower's own sprite looked odd. */
 const flameless = (l: Light) => l.kind !== "lantern" && l.kind !== "door";
 
-/** How far a top-down flame leans up the screen (`fireFromAbove`'s tilt):
- * barely, so it still reads as seen from above. */
-const FIRE_TILT = 0.3;
+/** How high a flame's tongues rise top down, against Angle view's: a
+ * touch lower, so the fire still reads as seen mostly from above. */
+const TOP_DOWN_RISE = 0.85;
 
 /** How far (cells) Angle view raises a flame hung on a wall (a lantern,
  * a door lamp, a brazier), up with the raised building onto its wall. */
