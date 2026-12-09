@@ -88,14 +88,19 @@ function shoveOut(sim: DefendSim, b: Building) {
   }
 }
 
-/** The nearest open cell to `p` round gate `b`'s gateway. */
+/** The nearest open cell to `p` round gate `b`'s gateway: of every gate
+ * cell's open neighbours, the one nearest `p`, so an enemy most of the way
+ * through steps out on the far side instead of jumping back to the corner
+ * it came in by. */
 function outOfGate(sim: DefendSim, b: Building, p: Point): [number, number] | null {
-  for (let i = 0; i < b.cells.length; i++) {
-    const cell = b.cells[i];
+  let best: [number, number] | null = null, bd = Infinity;
+  for (const cell of b.cells) {
     const to = nearestOpen(sim.solid, cell % CELLS_W, Math.floor(cell / CELLS_W), p);
-    if (to) return to;
+    if (!to) continue;
+    const d = sq(to[0] - p.x) + sq(to[1] - p.y);
+    if (d < bd) { bd = d; best = to; }
   }
-  return null;
+  return best;
 }
 
 /** Portcullis II and III: every few seconds the murder holes over each

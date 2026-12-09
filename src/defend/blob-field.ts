@@ -89,14 +89,29 @@ uniform float ratio;
 uniform float seconds;
 uniform vec4 layers[3];   // dx, dy, speed, scale
 uniform float layerAlpha[3];
+// Cells the liquid can't spread over (walls, buildings, water): one byte a
+// cell, and the board's screen origin and cell size (x, y), so the liquid
+// stops flat against them instead of drawing over them.
+uniform sampler2D walls;
+uniform int hasWalls;
+uniform ivec2 cells;
+uniform vec4 board;
 out vec4 color;
 const float T = 0.5;
 ivec2 q;
+bool wall(ivec2 o) {
+  if (hasWalls == 0) return false;
+  ivec2 p = q + o;
+  vec2 screen = lattice.yz + vec2(float(p.x) + 0.5, float(top.y - p.y) + 0.5) * lattice.x;
+  ivec2 c = ivec2(floor((screen - board.xy) / board.zw));
+  if (c.x < 0 || c.y < 0 || c.x >= cells.x || c.y >= cells.y) return false;
+  return texelFetch(walls, c, 0).r > 0.0; // a byte of 1 reads as 1/255
+}
 float at(ivec2 o) { return texelFetch(field, clamp(q + o, ivec2(0), top), 0).r / scale; }
 // Inside, and not on the seam where two blobs press together.
 bool solid(ivec2 o) {
   vec4 f = texelFetch(field, clamp(q + o, ivec2(0), top), 0) / scale;
-  return f.r >= T && (tension == 0 || f.g - f.a <= 0.72 * f.a);
+  return f.r >= T && (tension == 0 || f.g - f.a <= 0.72 * f.a) && !wall(o);
 }
 // Mostly flung droplets: drawn without a rim, as specks.
 bool spray(ivec2 o) {
@@ -104,6 +119,25 @@ bool spray(ivec2 o) {
   return f.b > 0.6 * f.r;
 }
 bool shore(ivec2 o) { return solid(o) && !spray(o); }
+// The portal fire at an art pixel's centre on screen, as paintPortal
+// draws it: a warm bed carved by three scrolling noise layers, then
+// additive hot cores; deeper and redder round a greater core (tier 1–3).
+vec3 burn(vec2 fc, float tier) {
+    vec2 at = lattice.yz + vec2(fc.x, float(top.y + 1) - fc.y) * lattice.x;
+    vec3 fire = vec3(240.0, 96.0, 18.0) / 255.0, hot = vec3(0.0);
+    for (int i = 0; i < 3; i++) {
+      vec4 L = layers[i];
+      float off = (seconds * L.z + float(i) * 40.0) * ratio, size = 110.0 * ratio * L.w;
+      float carve = texture(portal, (at + L.xy * off) / size).r;
+      fire *= mix(1.0, carve, 0.85 - float(i) * 0.12);
+      float lit = texture(portal, (at + L.xy * off * 1.3) / (size * 0.8)).r, k = max(0.0, (lit - 0.55) / 0.45);
+      hot += vec3(1.0, 0.769, 0.275) * k * k * min(1.0, layerAlpha[i] * 1.6);
+    }
+    float deep = tier / 3.0;
+    fire *= mix(vec3(1.0), vec3(0.78, 0.36, 0.3), deep);
+    hot *= mix(vec3(1.0), vec3(0.9, 0.45, 0.25), deep);
+    return min(vec3(1.0), fire + hot);
+}
 void main() {
   // Ripples push the surface out as rings travel across it.
   vec2 fc = gl_FragCoord.xy, push = vec2(0.0);
@@ -120,6 +154,8 @@ void main() {
   q = ivec2(floor(fc - push));
   float v = at(ivec2(0));
   if (!solid(ivec2(0))) {
+    // Nothing is drawn over a wall: the liquid stops flat against it.
+    if (wall(ivec2(0))) { color = vec4(0.0); return; }
     // The burning rim: one art pixel round the body and along the seams
     // between pressing blobs, edge to edge only with orthogonal Blight
     // outlines.
@@ -136,24 +172,12 @@ void main() {
       }
     }
     if (!n) { color = vec4(0.0); return; }
-    // The portal fire at this art pixel's centre on screen, as paintPortal
-    // draws it: a warm bed carved by three scrolling noise layers, then
-    // additive hot cores.
-    vec2 at = lattice.yz + vec2(fc.x, float(top.y + 1) - fc.y) * lattice.x;
-    vec3 fire = vec3(240.0, 96.0, 18.0) / 255.0, hot = vec3(0.0);
-    for (int i = 0; i < 3; i++) {
-      vec4 L = layers[i];
-      float off = (seconds * L.z + float(i) * 40.0) * ratio, size = 110.0 * ratio * L.w;
-      float carve = texture(portal, (at + L.xy * off) / size).r;
-      fire *= mix(1.0, carve, 0.85 - float(i) * 0.12);
-      float lit = texture(portal, (at + L.xy * off * 1.3) / (size * 0.8)).r, k = max(0.0, (lit - 0.55) / 0.45);
-      hot += vec3(1.0, 0.769, 0.275) * k * k * min(1.0, layerAlpha[i] * 1.6);
-    }
-    // Deeper, redder fire the greater the core.
-    float deep = tier / 3.0;
-    fire *= mix(vec3(1.0), vec3(0.78, 0.36, 0.3), deep);
-    hot *= mix(vec3(1.0), vec3(0.9, 0.45, 0.25), deep);
-    color = vec4(min(vec3(1.0), fire + hot), 1.0);
+    color = vec4(burn(fc, tier), 1.0);
+    return;
+  }
+  // Pressed flat against a wall, the liquid's face burns as its rim.
+  if (wall(ivec2(1, 0)) || wall(ivec2(-1, 0)) || wall(ivec2(0, 1)) || wall(ivec2(0, -1))) {
+    color = vec4(burn(fc, 0.0), 1.0);
     return;
   }
   float r = at(ivec2(1, 0)), l = at(ivec2(-1, 0)), u = at(ivec2(0, 1)), d = at(ivec2(0, -1));
@@ -215,6 +239,10 @@ export class BlobField {
   private ripBand = new Float32Array(2 * MAX_RIPPLES);
   private ripples = 0;
   private coreData = new Float32Array(4 * MAX_CORES);
+  private wallTexture: WebGLTexture | null = null;
+  private wallCells: Uint8Array | null = null;
+  private wallW = 0; private wallH = 0;
+  private boardAt = [0, 0, 1, 1];
   private cores = 0;
   private count = 0;
   private w = 0;
@@ -326,6 +354,12 @@ export class BlobField {
     this.ripBand[i * 2] = Math.max(1, band / s); this.ripBand[i * 2 + 1] = strength;
   }
 
+  /** The cells the liquid stops flat against this frame (1 blocks), a
+   * `w` × `h` grid whose cell `x, y` starts at screen point
+   * `e + x·cw, f + y·ch`. Without it the liquid flows over everything. */
+  walls(cells: Uint8Array | null, w: number, h: number, e: number, f: number, cw: number, ch: number) {
+    this.wallCells = cells; this.wallW = w; this.wallH = h; this.boardAt = [e, f, cw, ch];
+  }
   /** A Blight Core of `tier` (1–3) in the blob centred on screen point
    * `x, y`, `r` screen pixels across: the rim round it burns thicker and
    * deeper. The greatest `MAX_CORES` of a frame are drawn. */
@@ -407,6 +441,23 @@ export class BlobField {
     gl.uniform4fv(gl.getUniformLocation(this.shade, "layers"), PORTAL_LAYERS.flatMap(L => [L.dx, L.dy, L.speed, L.scale]));
     gl.uniform1fv(gl.getUniformLocation(this.shade, "layerAlpha"), PORTAL_LAYERS.map(L => L.alpha));
     gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(gl.getUniformLocation(this.shade, "hasWalls"), this.wallCells ? 1 : 0);
+    if (this.wallCells) {
+      gl.activeTexture(gl.TEXTURE2);
+      if (!this.wallTexture) {
+        this.wallTexture = gl.createTexture()!;
+        gl.bindTexture(gl.TEXTURE_2D, this.wallTexture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      } else gl.bindTexture(gl.TEXTURE_2D, this.wallTexture);
+      // A byte a cell, re-sent each frame: a few kilobytes.
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, this.wallW, this.wallH, 0, gl.RED, gl.UNSIGNED_BYTE, this.wallCells);
+      gl.uniform1i(gl.getUniformLocation(this.shade, "walls"), 2);
+      gl.uniform2i(gl.getUniformLocation(this.shade, "cells"), this.wallW, this.wallH);
+      gl.uniform4f(gl.getUniformLocation(this.shade, "board"), this.boardAt[0], this.boardAt[1], this.boardAt[2], this.boardAt[3]);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     gl.uniform1i(gl.getUniformLocation(this.shade, "coreCount"), this.cores);
     if (this.cores) gl.uniform4fv(gl.getUniformLocation(this.shade, "cores"), this.coreData.subarray(0, this.cores * 4));
     if (this.ripples) {
