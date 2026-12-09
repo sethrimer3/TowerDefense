@@ -844,7 +844,7 @@ export class DefendPage {
         .map(
           (e) =>
             `<button class="defend-item ${e.count ? "" : "empty"}${crowded(e.id) ? " crowded" : ""}" data-item="${e.id}" title="${e.name}" aria-label="${e.name}, ${e.count === Infinity ? "unlimited" : `${e.count} left`}">
-              <span class="defend-item-face"><canvas width="48" height="48" data-icon="${e.icon}"${e.look ?? ""}></canvas>${e.badge ?? ""}</span><span>${e.name}</span><b>×${e.count === Infinity ? "∞" : e.count}</b></button>`,
+              <span class="defend-item-face"><canvas width="96" height="96" data-icon="${e.icon}"${e.look ?? ""}></canvas>${e.badge ?? ""}</span><span>${e.name}</span><b>×${e.count === Infinity ? "∞" : e.count}</b></button>`,
         )
         .join("") +
       (entries.length ? "" : `<small class="defend-palette-none">None owned</small>`);
