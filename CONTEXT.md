@@ -23,7 +23,10 @@ The marked road that ground enemies follow through an Ambush level.
 One of an Ambush track's ways in, from its own entry at the board's edge to the keep. Later levels have two or three; lanes may join on the way.
 
 **Badge**:
-A building's crest: a small square with a gold border and the building's own symbol, drawn over the building and in the corner of its icon. Another branch gives another symbol; each rank climbed on the same branch adds a ruby to the border.
+A building's crest: a small square with a gold border and the building's own symbol, in the corner of its icon in menus. Another branch gives another symbol; each rank climbed on the same branch adds a ruby to the border. On the board the building shows only its badge's symbol, in one colour, as its **Board icon**.
+
+**Board icon**:
+A building's badge symbol alone, one colour, drawn over the building on the board while the build menu is open and fading as the camera zooms out.
 
 **Charging circle**:
 The magic circle a wizard tower (or any tower grown from it) assembles over its roof while it readies its next spell, in that spell's element (fire, frost, lightning or sigil), discharging in a flash when it casts.

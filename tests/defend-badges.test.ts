@@ -31,16 +31,27 @@ test("each rank changes the badge, and badges sit centred on any lot", () => {
   }
 });
 
-test("the Building icons setting decides which badges the board shows", async () => {
-  const { setBadgeScene, badgeOnBoard } = await import("../src/defend/badge-art.ts");
-  const shown = (mode: "build" | "always" | "halls" | "never", build: boolean) => {
+test("the Building icons setting decides when the board shows icons", async () => {
+  const { setBadgeScene, badgesOnBoard } = await import("../src/defend/badge-art.ts");
+  const shown = (mode: "build" | "always" | "never", build: boolean) => {
     setBadgeScene({ build, mode });
-    return [badgeOnBoard(4, 4), badgeOnBoard(2, 2)];
+    return badgesOnBoard();
   };
-  assert.deepEqual(shown("build", true), [true, true], "towers while the build menu is open");
-  assert.deepEqual(shown("build", false), [true, false], "halls only in play");
-  assert.deepEqual(shown("always", false), [true, true]);
-  assert.deepEqual(shown("halls", true), [true, false]);
-  assert.deepEqual(shown("never", true), [false, false]);
+  assert.equal(shown("build", true), true, "every building while the build menu is open");
+  assert.equal(shown("build", false), false, "none in play");
+  assert.equal(shown("always", false), true);
+  assert.equal(shown("never", true), false);
   setBadgeScene({ build: false });
+});
+
+test("board icons are one colour, smaller than the badge, and fade as the camera zooms out", async () => {
+  const { ICON_PX, boardIconPixels, iconFade, ICON_FAR } = await import("../src/defend/badge-art.ts");
+  assert.ok(ICON_PX < BADGE_PX && ICON_PX % 4 === 0, "smaller, and centred on lots of whole cells");
+  for (const id of BADGE_IDS) {
+    const px = boardIconPixels(id), colours = new Set([...px].filter((c) => c >>> 24));
+    assert.equal(colours.size, 1, `${id}'s icon is one colour`);
+  }
+  assert.equal(iconFade(1), ICON_FAR);
+  assert.equal(iconFade(6), 1);
+  assert.ok(iconFade(1.5) > ICON_FAR && iconFade(1.5) < 1);
 });

@@ -22,7 +22,7 @@ import { onPixelArt, pixelKey } from "./pixel-sprites.ts";
 
 import { CREST_PX, CREST_SIZE, artLook, crestPixels, structureCrest, structurePixels, structureRubblePixels, structureYard, structureYardParts, type CrestName, type YardParts } from "./tower-art.ts";
 import { drawFenceSections } from "./fences.ts";
-import { BADGE_ART, BADGE_PX, LEGACY_CRESTS, badgeId, badgeOnBoard, badgePixels } from "./badge-art.ts";
+import { BADGE_PX, ICON_PX, LEGACY_CRESTS, badgeId, badgePixels, boardIconPixels } from "./badge-art.ts";
 import type { PlacedKind } from "./layout.ts";
 
 /** Medieval roofing: terracotta tile, old brick, weathered timber, thatch,
@@ -38,14 +38,13 @@ export type ArtBox = { x: number; y: number; w: number; h: number; px: number };
 /** Paints a structure into `box`: the keep at its damage `stage` (see
  * `keepStage`), anything else at its `damageStage`, seeded by `seed` (its
  * lot) so each looks its own, in its path's `look` (`PATH_LOOKS`). */
-export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, stage = 0, seed = 0, path?: string, angle = false, crest = true, rank = 0) {
+export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, stage = 0, seed = 0, path?: string, angle = false, crest = true) {
   const x = Math.round(box.x), y = Math.round(box.y), w = Math.round(box.w), h = Math.round(box.h);
   const cw = Math.max(1, Math.round(box.w / box.px)), ch = Math.max(1, Math.round(box.h / box.px));
   if (kind === "keep") return paintKeep(c, { x, y, w, h, px: box.px }, stage, angle);
   const look = artLook(kind, path);
   if (kind === "mine" && cw === MINE_CELLS && ch === MINE_CELLS && !hasArtOverride(ART_NAMES.structure(kind, cw, ch, ""))) {
     paintMineYard(c, box, stage, seed, look, angle);
-    if (crest && !LEGACY_CRESTS) paintBadge(c, kind, box, cw, ch, look, rank);
     return;
   }
   // Angle view has its own art, built from blocks seen at a slant
@@ -60,27 +59,39 @@ export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKi
     // The crest hangs on the roof's south slope (`Render.crest`); a badge
     // is centred on all the building shows, its lot and its height.
     if (crest && LEGACY_CRESTS && r.crest) paintCrest(c, kind, { ...box, y: top }, cw, ch, look, r.crest);
-    if (crest && !LEGACY_CRESTS) paintBadge(c, kind, { x: box.x, y: top, w: box.w, h: Math.round(box.y + box.h + lift * k) - top, px: box.px }, cw, ch, look, rank, artCentre(`angled:${kind}:${cw}x${ch}:${look}`, r.w, r.h, () => angledStructure(kind, cw, ch, look).pixels));
     return;
   }
   const art = sprite(`${kind}:${cw}x${ch}:${stage}:${seed}${look ? `:${look}` : ""}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, stage, seed, look));
   drawSprite(c, art, x, y, w, h);
   paintYard(c, kind, box, cw, ch, look);
   if (crest && LEGACY_CRESTS) paintCrest(c, kind, box, cw, ch, look);
-  if (crest && !LEGACY_CRESTS) paintBadge(c, kind, box, cw, ch, look, rank, artCentre(`${kind}:${cw}x${ch}:${look}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, 0, 0, look)));
 }
 
-/** Building `kind`'s badge (`badge-art.ts`) at `rank`, centred on `box` at
- * one fine pixel to half an art pixel, when it wears one on the board now. */
-function paintBadge(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, cw: number, ch: number, look: string, rank: number, at?: { x: number; y: number }) {
-  const id = badgeId(kind, look);
-  if (!id || !badgeOnBoard(cw, ch)) return;
-  const k = box.px / ART, half = BADGE_ART / 2;
-  // Centred on the art itself (`at`, art pixels from the box's top left),
-  // else on the box: a tower's art sits a pixel up and left in its lot.
-  const cx = at ? box.x + at.x * k : box.x + box.w / 2, cy = at ? box.y + at.y * k : box.y + box.h / 2;
+/** Building `kind`'s board icon (`badge-art.ts`'s `boardIconPixels`),
+ * centred on what `paintStructureArt` draws in `box` (seen from above, or
+ * with `angle` in Angle view, its lot and its height) at one fine pixel to
+ * half an art pixel; nothing for a kind without one. */
+export function paintBoardIcon(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, path?: string, angle = false) {
+  if (kind === "keep") return;
+  const look = artLook(kind, path), id = badgeId(kind, look);
+  if (!id) return;
+  const cw = Math.max(1, Math.round(box.w / box.px)), ch = Math.max(1, Math.round(box.h / box.px)), k = box.px / ART;
+  let cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  const mine = kind === "mine" && cw === MINE_CELLS && ch === MINE_CELLS && !hasArtOverride(ART_NAMES.structure(kind, cw, ch, ""));
+  if (!mine && angle && hasRecipe(kind)) {
+    const lift = angledDepth(kind, cw, ch), r = angledStructure(kind, cw, ch, look);
+    const at = artCentre(`angled:${kind}:${cw}x${ch}:${look}`, r.w, r.h, () => r.pixels);
+    cx = box.x + at.x * k;
+    cy = box.y + (lift - r.depth) * k + at.y * k;
+  } else if (!mine) {
+    // Centred on the art itself: a tower's art sits a pixel up and left in its lot.
+    const at = artCentre(`${kind}:${cw}x${ch}:${look}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, 0, 0, look));
+    cx = box.x + at.x * k;
+    cy = box.y + at.y * k;
+  }
+  const half = ICON_PX / 4;
   const X = Math.round(cx - half * k), Y = Math.round(cy - half * k);
-  drawSprite(c, badgeSprite(id, rank), X, Y, Math.round(cx + half * k) - X, Math.round(cy + half * k) - Y);
+  drawSprite(c, iconSprite(id), X, Y, Math.round(cx + half * k) - X, Math.round(cy + half * k) - Y);
 }
 
 const centres = new Map<string, { x: number; y: number }>();
@@ -103,6 +114,8 @@ function artCentre(key: string, w: number, h: number, pixels: () => Uint32Array)
 }
 /** A badge's sprite: `BADGE_PX` fine pixels ringed by an orthogonal outline one fine pixel thick. */
 const badgeSprite = (id: string, rank: number) => sprite(`badge:${id}:${rank}`, BADGE_PX, BADGE_PX, () => badgePixels(id, rank), { orth: true });
+/** A board icon's sprite: `ICON_PX` fine pixels ringed by an orthogonal outline one fine pixel thick. */
+const iconSprite = (id: string) => sprite(`board-icon:${id}`, ICON_PX, ICON_PX, () => boardIconPixels(id), { orth: true });
 
 /** The Mine's fenced yard (`mine-yard.ts`) in `box`: its grass and paths
  * flat, the fence round it, and each of its buildings at the level its

@@ -277,6 +277,31 @@ export function badgePixels(id: string, rank = 0): Uint32Array {
   return out;
 }
 
+/** A board icon's side, in fine pixels: the badge's symbol alone, smaller
+ * (six art pixels), even so it sits centred on any lot. */
+export const ICON_PX = 12;
+/** Ramps too dark to read on the board: a symbol drawn in them is cut out. */
+const DARK: readonly Ramp[] = [R.black, R.void];
+
+/** Badge `id`'s symbol as the board shows it: `ICON_PX` square RGBA pixels,
+ * the symbol's silhouette in one colour (its largest layer's light tone)
+ * with no field, border or rank, its dark details cut through, no outline
+ * (the loader adds it). */
+export function boardIconPixels(id: string): Uint32Array {
+  const d = DESIGNS[id], n = ICON_PX, k = N / n, out = new Uint32Array(n * n);
+  const area = d.layers.map(() => 0);
+  const own = new Int16Array(n * n).fill(-1);
+  d.layers.forEach((l, i) => {
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (l.s((x + 0.5) * k, (y + 0.5) * k)) own[y * n + x] = i;
+  });
+  own.forEach((i) => { if (i >= 0) area[i]++; });
+  let best = -1;
+  area.forEach((a, i) => { if (!DARK.includes(d.layers[i].r) && (best < 0 || a > area[best])) best = i; });
+  const colour = rgba(best < 0 ? 0xe4e4ec : d.layers[best].r[2]);
+  own.forEach((i, j) => { if (i >= 0 && !DARK.includes(d.layers[i].r)) out[j] = colour; });
+  return out;
+}
+
 /** `a` and `b` (0xRRGGBB) mixed, `t` of the way to `b`. */
 function mix(a: number, b: number, t: number) {
   const f = (s: number) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);
@@ -284,28 +309,23 @@ function mix(a: number, b: number, t: number) {
 }
 
 // ── What the board shows ──
-/** Which buildings wear their badges on the board (the `buildingBadges`
- * setting): halls always and towers while the build menu is open, all
- * always, halls only, or none. */
-export type BadgeMode = "build" | "always" | "halls" | "never";
+/** When buildings wear their icons on the board (the `buildingBadges`
+ * setting): while the build menu is open, always, or never. */
+export type BadgeMode = "build" | "always" | "never";
 let building = false, mode: BadgeMode = "build";
-let ranks: Readonly<Record<number, number>> = {};
-/** Sets what the board's badges show: whether the build menu is open
- * (towers and other small buildings wear their badges only then, in the
- * "build" mode), the player's `mode`, and each structure's rank by uid. */
-export function setBadgeScene(o: { build: boolean; mode?: BadgeMode; ranks?: Readonly<Record<number, number>> }) {
+/** Sets what the board's icons show: whether the build menu is open and the
+ * player's `mode`. */
+export function setBadgeScene(o: { build: boolean; mode?: BadgeMode }) {
   building = o.build;
   mode = o.mode ?? "build";
-  ranks = o.ranks ?? {};
 }
-/** The rank structure `uid` has climbed, for its badge. */
-export const badgeRank = (uid?: number) => (uid === undefined ? 0 : ranks[uid] ?? 0);
-/** What the board's badges depend on, for the city layer's cache. */
-export const badgeKey = () => `${mode}:${building ? "b" : ""}:${Object.entries(ranks).join(",")}`;
-/** Whether a structure on a `cw × ch` lot wears its badge on the board now:
- * by default halls of four cells or more always, smaller ones (towers) only
- * while the build menu is open; or as the player's `mode` says. */
-export function badgeOnBoard(cw: number, ch: number) {
-  const hall = cw >= 4 && ch >= 4;
-  return mode === "always" || (mode === "halls" && hall) || (mode === "build" && (hall || building));
+/** Whether buildings wear their icons on the board now. */
+export const badgesOnBoard = () => mode === "always" || (mode === "build" && building);
+/** How strongly the board's icons show at camera zoom `s` (1 the whole
+ * field, zoomed out as far as it goes): faded to `ICON_FAR` there, whole
+ * from `ICON_NEAR` in. */
+export function iconFade(s: number) {
+  return ICON_FAR + (1 - ICON_FAR) * Math.max(0, Math.min(1, (s - 1) / (ICON_NEAR - 1)));
 }
+/** The icons' strength zoomed out all the way, and the zoom they are whole from. */
+export const ICON_FAR = 0.25, ICON_NEAR = 2;

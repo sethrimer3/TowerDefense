@@ -150,7 +150,7 @@ export const SETTINGS = {
   /** Which buildings wear their badges on the board (`badge-art.ts`): halls
    * always and towers only while the build menu is open, everything always,
    * halls but never towers, or none. */
-  buildingBadges: { kind: "choice", default: "build", choices: [["build", "Towers while building"], ["always", "Always"], ["halls", "Not on towers"], ["never", "Never"]], page: { id: "building-badges", label: "Building icons" } },
+  buildingBadges: { kind: "choice", default: "build", choices: [["build", "While building"], ["always", "Always"], ["never", "Never"]], page: { id: "building-badges", label: "Building icons" } },
 } as const satisfies Record<string, Setting>;
 
 export type SettingKey = keyof typeof SETTINGS;

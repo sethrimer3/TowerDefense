@@ -394,13 +394,10 @@ export class SiegePage {
     }
     const sim = this.sim.renderSim,
       settings = this.host.save().settings,
-      looks: Record<number, string> = {},
-      ranks: Record<number, number> = {};
+      looks: Record<number, string> = {};
     for (const b of this.sim.map.buildings) {
       const paths = b.structureUid !== undefined ? sim.bonuses.structurePaths?.[b.structureUid] : undefined;
       if (paths) {
-        const rank = Object.values(paths)[0]?.rank;
-        if (rank) ranks[b.structureUid!] = rank;
         const look = artLook(b.kind, Object.values(paths)[0]?.path);
         if (look) looks[b.structureUid!] = look;
       }
@@ -412,7 +409,7 @@ export class SiegePage {
     this.flags!.update(sim);
     this.flags!.victory=this.victory?{elapsed:this.victory.elapsed,origin:this.victory.origin,face:this.host.save().profile?.flag??defaultFlag(),reduced:settings.reduceMotion}:undefined;
     const shake=settings.effectsOff?undefined:this.victory?.shake;this.canvas.style.transform=shake?`translate(${shake.x}px,${shake.y}px)`:'';
-    setBadgeScene({ build: false, mode: settings.buildingBadges, ranks });
+    setBadgeScene({ build: false, mode: settings.buildingBadges });
     r.draw(this.sim.map, sim, this.spellBar?.overlay(this.sim.engine) ?? null, {
       area: "moss",
       grid: 0,

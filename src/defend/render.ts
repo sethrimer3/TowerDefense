@@ -1,5 +1,5 @@
 import type { Building } from "./citygen.ts";
-import { badgeKey } from "./badge-art.ts";
+import { badgesOnBoard, iconFade } from "./badge-art.ts";
 import { enemyFlying } from "./catalog.ts";
 import { CityLife } from "./city-life.ts";
 import { drawCityLife } from "./city-life-art.ts";
@@ -50,7 +50,7 @@ import { areaFade, areaForWave, type AreaId } from "./areas.ts";
 import { gateArtRect } from "./wood-gate-art.ts";
 import { angled, liftPx } from "./angle-view.ts";
 import { drawSprite } from "./damage-art.ts";
-import { FACE_HANG, buildingState, damageKey, gateSpriteOf, woodGateLift, shapeOf, hangingFaces, onCityArtLoaded, paintBuildingMask, paintOpenLifts, paintCityLayer, paintFences, paintSpikePoints, paintStanding, stageOf } from "./city-layer.ts";
+import { FACE_HANG, buildingState, damageKey, gateSpriteOf, woodGateLift, shapeOf, hangingFaces, onCityArtLoaded, paintBuildingMask, paintOpenLifts, paintBoardIcons, paintCityLayer, paintFences, paintSpikePoints, paintStanding, stageOf } from "./city-layer.ts";
 import { GATE_FRAMES } from "./gate-art.ts";
 import { peopleAt } from "./gates.ts";
 import type { GateRanks } from "../gate-upgrades.ts";
@@ -716,6 +716,7 @@ export class DefendRenderer {
     // Health bars over the trees and contours, live each frame (not cached with combat).
     if (sim && opts.healthbars !== "never") drawRebuildBars({ c: this.ctx, px: this.px }, sim, opts.reduceMotion);
     if (sim && opts.healthbars) drawHealthbars({ c: this.ctx, px: this.px }, sim, opts.healthbars, opts.reduceMotion);
+    this.drawIcons(map, sim, opts);
     opts.markers?.(this.ctx,this.px);
     this.rallyFlag.draw(this.ctx, this.px, sim, sim?.warBanner?.flag && !opts.hideBanner ? sim.warBanner : null, opts);
     if (sim?.warBanner && !sim.warBanner.flag && !opts.hideBanner) drawWarBanner(this.ctx, this.px, sim.warBanner, bannerReach(sim), { t: opts.now / 1000, reduceMotion: opts.reduceMotion });
@@ -833,6 +834,18 @@ export class DefendRenderer {
       { x: 0, y: 0, w: cw, h: y0 }, { x: 0, y: y1, w: cw, h: ch - y1 },
       { x: 0, y: y0, w: x0, h: y1 - y0 }, { x: x1, y: y0, w: cw - x1, h: y1 - y0 },
     ].filter((r) => r.w > 0 && r.h > 0);
+  }
+
+  /** The buildings' icons, while the board shows them (`badgesOnBoard`),
+   * drawn at the screen's own pixels and faded as the camera zooms out. */
+  private drawIcons(map: CityMap, sim: DefendSim | null, opts: DrawOptions) {
+    if (!badgesOnBoard()) return;
+    const ctx = this.ctx, s = this.cam.s;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, Math.round(this.cam.x), Math.round(this.cam.y));
+    ctx.globalAlpha = iconFade(s);
+    paintBoardIcons(ctx, this.px * s, map, sim, opts.looks, this.arrival?.omit);
+    ctx.restore();
   }
 
   /** The building grid (brighter during a drag) and the drag's overlay. */
@@ -1428,7 +1441,7 @@ export class DefendRenderer {
     k = P / this.px;
     this.layerScale = k;
     // Every building's damage stage is painted into the layer too.
-    const maskKey = `${this.area}:${pixelKey()}:${sim ? damageKey(sim) : -1}:${looks ? Object.entries(looks).join(",") : ""}:${badgeKey()}`;
+    const maskKey = `${this.area}:${pixelKey()}:${sim ? damageKey(sim) : -1}:${looks ? Object.entries(looks).join(",") : ""}`;
     const key = `${W}:${P}:${this.worldLighting}:${maskKey}`;
     if (map === this.map && key === this.layerKey && (!this.previousArea || key === this.previousKey)) return;
     // Only some buildings changed (a damage stage, a fall, a rebuilt
@@ -1436,7 +1449,7 @@ export class DefendRenderer {
     // lighting masks (a hitch of a tenth of a second or more on a big city,
     // many times a second while a worm tears through it and masons rebuild).
     const frame = `${W}:${P}:${this.worldLighting}:${this.area}:${pixelKey()}`;
-    const base = `${frame}:${looks ? Object.entries(looks).join(",") : ""}:${badgeKey()}`;
+    const base = `${frame}:${looks ? Object.entries(looks).join(",") : ""}`;
     const damaging = map === this.map && sim && sim === this.stagedSim && base === this.baseKey;
     const damage = damaging ? this.damageBoxes(map, sim) : null;
     // Through an area's fade, the outgoing area's layer too.
