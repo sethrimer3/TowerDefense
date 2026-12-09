@@ -126,6 +126,7 @@ export class UnitOutline {
   private merged = true;
   private solo: { target: Ctx; units: Ctx; rims: Ctx } | undefined;
   private tint = canvas();
+  private version = 0;
 
   constructor() {
     this.discard.cv.width = this.discard.cv.height = 1;
@@ -301,13 +302,14 @@ export class UnitOutline {
     if (this.thin) this.contours.draw(c);
   }
   /** The contours again, lit by the torchlight's glow where it reaches. */
-  shineContours(c: Ctx, lighting: { shineOutlines(c: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: { body: CanvasImageSource; by: number }, near?: readonly Box[] | null): void }) {
+  shineContours(c: Ctx, lighting: { shineOutlines(c: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: { body: CanvasImageSource; by: number }, near?: readonly Box[] | null, version?: number): void }) {
     // Only round what the layer holds: the shine hugs the bodies.
-    if (this.thin) lighting.shineOutlines(c, (r) => this.contours.draw(r, true), { body: this.layer.cv, by: this.contours.width / 2 }, this.layerBox.pieces());
+    if (this.thin) lighting.shineOutlines(c, (r) => this.contours.draw(r, true), { body: this.layer.cv, by: this.contours.width / 2 }, this.layerBox.pieces(), this.version);
   }
 
   /** The outlines, then the units over them, onto `c`. */
   end(c: Ctx, deferContours = false) {
+    this.version++;
     if (!this.merged) return;
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
