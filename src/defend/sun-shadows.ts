@@ -29,7 +29,7 @@ export class SunShadows {
     if (this.map !== map || this.terrain !== terrain || this.stands !== stands && clock - this.cast >= RECAST_MS) {
       this.cast = clock; this.stands = stands;
       const standing = (b: Building) => (!sim || sim.intact(b)) && !(b.structureUid !== undefined && looks?.[b.structureUid] === "cloudborne");
-      this.h = heights(map, standing, b => spriteFootprint(map, b, b.structureUid !== undefined ? looks?.[b.structureUid] : undefined, "full"));
+      this.h = heights(map, standing, b => spriteFootprint(map, b, b.structureUid !== undefined ? looks?.[b.structureUid] : undefined, "full"), looks);
       this.map = map; this.terrain = terrain; this.direction = "";
     }
     if (this.direction !== direction) {

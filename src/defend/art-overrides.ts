@@ -26,6 +26,9 @@ export const ART_NAMES = {
   banner: (blue: boolean, frame: number) => `banners/${blue ? "rally" : "war"}-${frame}`,
   structure: (kind: string, cw: number, ch: number, look = "") => `structures/${kind}-${cw}x${ch}${look ? `-${look}` : ""}`,
   crest: (name: string) => `crests/${name}`,
+  /** One of the Mine's buildings at a level, on the Mine's whole lot. */
+  minePart: (part: string, level: number) => `structures/mine-${part}-${level}`,
+  mineGround: "structures/mine-ground",
   livestock: (beast: string, coat: number, pose: string) => `livestock/${beast}-${coat}-${pose}`,
   festivity: (kind: string, pose: string) => `festivities/${kind}-${pose}`,
   keep: "keep/keep",

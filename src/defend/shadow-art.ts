@@ -50,7 +50,7 @@ export type Footprint = { x0: number; y0: number; w: number; h: number; mask: Ui
  * still stand; `footprint`, where it has one, gives a structure's sprite,
  * so its shadow starts at the sprite's edge and takes its shape rather
  * than its lot's. */
-export function heights(map: CityMap, standing: (b: Building) => boolean, footprint?: (b: Building) => Footprint | null): Float32Array {
+export function heights(map: CityMap, standing: (b: Building) => boolean, footprint?: (b: Building) => Footprint | null, looks?: Readonly<Record<number, string>>): Float32Array {
   const h = new Float32Array(W * H);
   const raise = (x: number, y: number, v: number) => {
     if (x >= 0 && y >= 0 && x < W && y < H && v > h[y * W + x]) h[y * W + x] = v;
@@ -77,7 +77,7 @@ export function heights(map: CityMap, standing: (b: Building) => boolean, footpr
       }
     }
     else if (b.kind === "gate") gate(b, raise);
-    else if (realmRelief(b.kind, b.rect.w, b.rect.h)) relief(b, realmRelief(b.kind, b.rect.w, b.rect.h)!, raise, h);
+    else if (realmRelief(b.kind, b.rect.w, b.rect.h, lookOf(b, looks))) relief(b, realmRelief(b.kind, b.rect.w, b.rect.h, lookOf(b, looks))!, raise, h);
     else {
       const v = b.kind === "wallBallista" ? HEIGHT.wall : b.kind.endsWith("Tower") ? HEIGHT.tower : HEIGHT.hall;
       const f = footprint?.(b);
@@ -98,6 +98,9 @@ export function heights(map: CityMap, standing: (b: Building) => boolean, footpr
 }
 
 type Raise = (x: number, y: number, v: number) => void;
+
+/** Building `b`'s look in `looks` (the Mine's levels, a path's look). */
+const lookOf = (b: Building, looks?: Readonly<Record<number, string>>) => (b.structureUid !== undefined ? looks?.[b.structureUid] : undefined);
 
 /** A house: a gabled roof along its long side, one art pixel in from its
  * lot (as `roofPixels` draws it). */
@@ -161,8 +164,8 @@ function sprite(f: Footprint, v: number, raise: Raise) {
 }
 
 /** The Mine or the Library, each pixel as high as its own art stands (the
- * cathedral's towers and spire over its roofs), and the Mine's pit dug
- * below the ground, so its rim and benches shade the benches under them. */
+ * cathedral's towers and spire over its roofs, each of the Mine's buildings
+ * on its own); anything below zero is dug into the ground. */
 function relief(b: Building, r: Float32Array, raise: Raise, h: Float32Array) {
   const w = b.rect.w * ART, x0 = b.rect.x * ART, y0 = b.rect.y * ART;
   for (let i = 0; i < r.length; i++) {

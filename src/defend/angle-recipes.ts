@@ -419,43 +419,6 @@ const darkKeep: Recipe = (lot) => {
   m.box(Math.floor(cx) - 1, Math.floor(cy) - 2, 36, Math.floor(cx), Math.floor(cy) - 1, 44, spire);
 };
 
-/** The mine: a timber headframe with its wheel over the shaft, a spoil
- * heap, rails and a cart. */
-const mine: Recipe = (lot) => {
-  const { m } = lot, x0 = lot.x0, y0 = lot.y0, x1 = lot.x1, y1 = lot.y1, cx = (x0 + x1 + 1) / 2;
-  ground(m, x0, y0, x1, y1, m.surface(earth(R.dirt, lot.seed), true));
-  const shaft = m.surface(glow([0x0c0a08, 0x14100c, 0x1c1610, 0x241c14]), true);
-  m.box(Math.floor(cx) - 5, y0 + 18, 0, Math.floor(cx) + 4, y0 + 27, 0, shaft);
-  const t = m.surface(planks(R.timber)), p = m.surface(planks(R.plank));
-  // Legs leaning in to the head, braced.
-  for (let z = 0; z <= 26; z++) {
-    const lean = Math.floor(z / 5);
-    for (const x of [Math.floor(cx) - 7 + lean, Math.floor(cx) + 6 - lean]) {
-      m.set(x, y0 + 17, z, t);
-      m.set(x, y0 + 28, z, t);
-    }
-    if (z % 9 === 4) for (let x = Math.floor(cx) - 7 + lean; x <= Math.floor(cx) + 6 - lean; x++) m.set(x, y0 + 28, z, p);
-  }
-  // The wheel: a ring on the south face at the head.
-  const wheel = m.surface(plain(R.iron));
-  for (let a = 0; a < 48; a++) {
-    const ang = (a / 48) * Math.PI * 2;
-    m.set(Math.round(cx - 0.5 + Math.cos(ang) * 5), y0 + 29, Math.round(26 + Math.sin(ang) * 5), wheel);
-  }
-  m.box(Math.floor(cx) - 1, y0 + 29, 25, Math.floor(cx), y0 + 29, 26, wheel);
-  // Spoil heap in the north-west, ore cart on rails to the south.
-  dome(m, x0 + 11, y0 + 9, 8, 0, m.surface(rounded(shadeRamp(R.dirt, 0.9), x0 + 11, 8, false)), 0.5);
-  const rail = m.surface(plain(R.iron));
-  for (let y = y0 + 30; y <= y1; y++) {
-    m.set(Math.floor(cx) - 3, y, 0, rail);
-    m.set(Math.floor(cx) + 2, y, 0, rail);
-  }
-  table(m, Math.floor(cx) - 4, y1 - 12, 8, 6, p, m.surface(plain(R.iron)), 2);
-  m.box(Math.floor(cx) - 3, y1 - 11, 3, Math.floor(cx) + 2, y1 - 8, 3, m.surface(plain([0x2a2622, 0x4a443c, 0x6a6258, 0x8a8478])));
-  crate(m, x1 - 8, y1 - 8, p, 5);
-  barrel(m, x1 - 14, y1 - 5, p, rail);
-};
-
 /** The library: a tall stone nave (ridge north–south), a rose window in
  * its gable, a bell tower to the north-east. */
 const library: Recipe = (lot) => {
@@ -563,7 +526,6 @@ const RECIPES: Record<string, Recipe> = {
   valkyriePalace: palace,
   nanoTower: nano,
   darkKeep,
-  mine,
   library,
   repairShop,
 };

@@ -1,3 +1,4 @@
+import { mineLook } from "./mine-yard.ts";
 import { landscape } from "../ui/landscape.ts";
 import type { Highlight } from "./placed-shimmer.ts";
 import { wallAtCell, type SpikeSpot } from "./layout.ts";
@@ -1584,16 +1585,19 @@ export class DefendPage {
    * with; while building, the path it wears. */
   private looks(): Record<number, string> {
     const out: Record<number, string> = {};
+    // The Mine shows its buildings at the levels raised in the Mine.
+    const mine = mineLook(this.host.game?.().mine?.buildingLevels);
     if (this.sim) {
       for (const [uid, paths] of Object.entries(this.sim.bonuses.structurePaths ?? {})) {
         const kind = this.sim.map.buildings.find((b) => b.structureUid === Number(uid))?.kind;
         const look = kind ? artLook(kind, Object.values(paths)[0]?.path) : "";
         if (look) out[Number(uid)] = look;
       }
+      for (const b of this.sim.map.buildings) if (b.kind === "mine" && b.structureUid !== undefined) out[b.structureUid] = mine;
       return out;
     }
     for (const st of this.save.layout.structures) {
-      const look = artLook(st.kind, st.path);
+      const look = st.kind === "mine" ? mine : artLook(st.kind, st.path);
       if (look) out[st.uid] = look;
     }
     return out;

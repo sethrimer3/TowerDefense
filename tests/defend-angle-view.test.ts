@@ -137,6 +137,8 @@ test("every placed structure and house is built from blocks within its lot", asy
   const { KINDS } = await import("../src/defend/tower-art.ts");
   const { footprint } = await import("../src/defend/catalog.ts");
   for (const kind of KINDS) {
+    // The Mine's buildings are block models each of their own (`mine-yard.test.ts`).
+    if (kind === "mine") continue;
     assert.ok(hasRecipe(kind), kind);
     const f = footprint(kind, false), w = f.w * ART, h = f.h * ART;
     const r = angledStructure(kind, f.w, f.h, "", 0, 3);
