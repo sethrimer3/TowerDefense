@@ -368,6 +368,15 @@ export class UnitContours {
       if (box.w <= 0 || box.h <= 0) return;
     }
     if (this.pixelPortals && !plain) { this.drawPixelPortal(c, channel, box); return; }
+    const join = this.innerChannel === channel ? this.inner : null;
+    // Only the cells the contour can reach: scattered Dark Ones need not
+    // pay for the burning dimension over the empty screen between them.
+    const pieces = this.pieces(channel, box);
+    if (!pieces.length) return;
+    if (plain && !join) {
+      for (const p of pieces) c.drawImage(canvas, p.x, p.y, p.w, p.h, p.x, p.y, p.w, p.h);
+      return;
+    }
     // destination-in affects the whole destination, even for a cropped
     // drawImage. Keep fire in a local reusable surface so a lone dart cannot
     // pay for a full-DPR viewport mask. Chunked growth avoids resize churn.
@@ -378,30 +387,34 @@ export class UnitContours {
     if (scratch.height < box.h || scratch.height > h * 2 || scratch.height > canvas.height) scratch.height = h;
     const s = scratch.getContext('2d')!;
     s.setTransform(1, 0, 0, 1, 0, 0);
-    const join = this.innerChannel === channel ? this.inner : null;
-    // Only the cells the contour can reach: scattered Dark Ones need not
-    // pay for the burning dimension over the empty screen between them.
-    for (const p of this.pieces(channel, box)) {
-      const x = p.x - box.x, y = p.y - box.y;
-      if (plain) {
+    if (plain) {
+      s.globalCompositeOperation = 'source-over';
+      for (const p of pieces) {
+        const x = p.x - box.x, y = p.y - box.y;
         s.clearRect(x, y, p.w, p.h);
         s.drawImage(canvas, p.x, p.y, p.w, p.h, x, y, p.w, p.h);
-        // Torch shine belongs to the outer fire, never the black necks.
-        if (join) { s.globalCompositeOperation = 'destination-out'; s.drawImage(join, p.x, p.y, p.w, p.h, x, y, p.w, p.h); }
-      } else {
-        s.translate(-box.x, -box.y);
-        paintPortal(s, p, this.seconds, globalThis.devicePixelRatio || 1);
-        s.setTransform(1, 0, 0, 1, 0, 0);
-        if (join) { s.globalCompositeOperation = 'source-atop'; s.drawImage(join, p.x, p.y, p.w, p.h, x, y, p.w, p.h); }
-        // destination-in reaches the whole surface: keep it to this piece.
-        s.save(); s.beginPath(); s.rect(x, y, p.w, p.h); s.clip();
-        s.globalCompositeOperation = 'destination-in';
-        s.drawImage(canvas, p.x, p.y, p.w, p.h, x, y, p.w, p.h);
-        s.restore();
       }
-      s.globalCompositeOperation = 'source-over';
-      c.drawImage(scratch, x, y, p.w, p.h, p.x, p.y, p.w, p.h);
+      // Torch shine belongs to the outer fire, never the black necks.
+      s.globalCompositeOperation = 'destination-out';
+      for (const p of pieces) s.drawImage(join!, p.x, p.y, p.w, p.h, p.x - box.x, p.y - box.y, p.w, p.h);
+    } else {
+      s.translate(-box.x, -box.y);
+      paintPortal(s, pieces, this.seconds, globalThis.devicePixelRatio || 1);
+      s.setTransform(1, 0, 0, 1, 0, 0);
+      if (join) {
+        s.globalCompositeOperation = 'source-atop';
+        for (const p of pieces) s.drawImage(join, p.x, p.y, p.w, p.h, p.x - box.x, p.y - box.y, p.w, p.h);
+      }
+      // destination-in reaches the whole surface: clip once to all pieces.
+      s.save(); s.beginPath();
+      for (const p of pieces) s.rect(p.x - box.x, p.y - box.y, p.w, p.h);
+      s.clip();
+      s.globalCompositeOperation = 'destination-in';
+      s.drawImage(canvas, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+      s.restore();
     }
+    s.globalCompositeOperation = 'source-over';
+    for (const p of pieces) c.drawImage(scratch, p.x - box.x, p.y - box.y, p.w, p.h, p.x, p.y, p.w, p.h);
   }
   /** The same dimension and cut, painted at one pixel per half art pixel
    * (the contour's own width, `radius`) on the board's lattice and scaled

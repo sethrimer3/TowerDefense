@@ -87,25 +87,30 @@ function patternsFor(c: Ctx) {
   const made = { noise, hot }; patterns.set(c, made); return made;
 }
 
-/** Fill a device-pixel box of `c` (identity transform) with the burning
- * dimension at `seconds`; the caller masks it to the contour. */
-export function paintPortal(c: Ctx, box: { x: number; y: number; w: number; h: number }, seconds: number, ratio = 1) {
+type PortalBox = { x: number; y: number; w: number; h: number };
+
+/** Fill one or more device-pixel boxes of `c` (identity transform) with the
+ * burning dimension at `seconds`; the caller masks it to the contour. */
+export function paintPortal(c: Ctx, box: PortalBox | readonly PortalBox[], seconds: number, ratio = 1) {
+  const boxes = Array.isArray(box) ? box : [box];
+  if (!boxes.length) return;
   const p = patternsFor(c);
   c.save();
   c.globalAlpha = 1;
   c.globalCompositeOperation = "source-over";
   c.fillStyle = BED;
-  c.fillRect(box.x, box.y, box.w, box.h);
+  for (let b = 0; b < boxes.length; b++) c.fillRect(boxes[b].x, boxes[b].y, boxes[b].w, boxes[b].h);
   if (p) {
     const pass = (pattern: CanvasPattern, op: GlobalCompositeOperation, alpha: (i: number, a: number) => number, shrink: number, push: number) => {
       c.globalCompositeOperation = op;
-      PORTAL_LAYERS.forEach((L, i) => {
-        const drawn = PORTAL_TILE_PX * ratio * L.scale * shrink, off = (seconds * L.speed + i * 40) * ratio * push;
-        pattern.setTransform(new DOMMatrix().translate(-L.dx * off, -L.dy * off).scale(drawn / TILE));
+      for (let i = 0; i < PORTAL_LAYERS.length; i++) {
+        const L = PORTAL_LAYERS[i];
+        const s = (PORTAL_TILE_PX * ratio * L.scale * shrink) / TILE, off = (seconds * L.speed + i * 40) * ratio * push;
+        pattern.setTransform({ a: s, b: 0, c: 0, d: s, e: -L.dx * off, f: -L.dy * off });
         c.fillStyle = pattern;
         c.globalAlpha = alpha(i, L.alpha);
-        c.fillRect(box.x, box.y, box.w, box.h);
-      });
+        for (let b = 0; b < boxes.length; b++) c.fillRect(boxes[b].x, boxes[b].y, boxes[b].w, boxes[b].h);
+      }
     };
     pass(p.noise, "multiply", i => 0.85 - i * 0.12, 1, 1); // carve the flames out of the bed
     pass(p.hot, "lighter", (_, a) => Math.min(1, a * 1.6), 0.8, 1.3); // additive hot cores
