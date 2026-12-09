@@ -66,6 +66,7 @@ export const SETTINGS_TEXT = [
   ["setting.orthoTroops","Orthogonal infantry outlines","Contornos ortogonales de infantería","Contours orthogonaux de l'infanterie","Orthogonale Infanterieumrisse","Contornos ortogonais da infantaria","Contorni ortogonali della fanteria","歩兵の直交輪郭","보병 직교 윤곽선","步兵正交轮廓"],
   ["setting.orthoEnemies","Orthogonal enemy outlines","Contornos ortogonales de enemigos","Contours orthogonaux des ennemis","Orthogonale Gegnerumrisse","Contornos ortogonais dos inimigos","Contorni ortogonali dei nemici","敵の直交輪郭","적 직교 윤곽선","敌人正交轮廓"],
   ["setting.orthoBlight","Orthogonal Blight outlines","Contornos ortogonales de la Plaga","Contours orthogonaux du Fléau","Orthogonale Fäulnisumrisse","Contornos ortogonais da Praga","Contorni ortogonali della Piaga","ブライトの直交輪郭","역병 직교 윤곽선","枯萎正交轮廓"],
+  ["setting.flatTops","Flat top buildings","Edificios de techo plano","Bâtiments à toit plat","Flachdachgebäude","Edifícios de telhado plano","Edifici a tetto piatto","平屋根の建物","평지붕 건물","平顶建筑"],
   ["setting.angleView","Angle view","Vista en ángulo","Vue inclinée","Schrägansicht","Vista em ângulo","Vista angolata","斜め視点","비스듬한 시점","斜视角"],
   ["setting.crispZoom","Crisp pixel zoom","Zoom de píxeles nítidos","Zoom aux pixels nets","Scharfer Pixel-Zoom","Zoom de pixels nítidos","Zoom a pixel nitidi","ピクセルをくっきり拡大","선명한 픽셀 확대","清晰像素缩放"],
  ["setting.pixelArt","Pixel Art","Arte píxel","Pixel art","Pixelgrafik","Pixel Art","Pixel art","ピクセルアート","픽셀 아트","像素画"],

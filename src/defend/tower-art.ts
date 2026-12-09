@@ -74,6 +74,7 @@ import { TURRET_INSET, type StructureKind } from "./catalog.ts";
 import { hash, hash01 } from "./grid.ts";
 import { ART } from "./park-art.ts";
 import { ART_NAMES, artOverride } from "./art-overrides.ts";
+import { flatKey, flatKind } from "./flat-roofs.ts";
 import { MINE_CELLS, isMineLook, mineLevels, mineRelief, mineYardPixels } from "./mine-yard.ts";
 import { OUTLINE, STONE, damage, pixels, rubblePixels, rgba, shade, type Material, type Pix, type Ruin } from "./damage-art.ts";
 
@@ -268,9 +269,13 @@ export function structurePixels(kind: PlacedKind, cw: number, ch: number, stage 
   // An artist's sprite stands in for the drawn one (`art-overrides.ts`).
   const own = artOverride(ART_NAMES.structure(kind, cw, ch, artLook(kind, look)), w, h);
   yardBox = null;
+  flat = !own && flatKind(kind);
+  roofBox = null;
   if (own) out.set(own);
   else PAINT[kind](p, artLook(kind, look));
   p.finish();
+  if (flat) roofBoxes.set(`${partsKey(kind, cw, ch, look)}:flat`, roofBox);
+  flat = false;
   // A yard's fence and what stands in it are sprites of their own
   // (`structureYardParts`), its earth left in their place.
   const box = takeYardBox();
@@ -475,6 +480,7 @@ function mix(a: number, b: number, t: number) {
  * long slopes by dark hips. `dress` adds a hall's chimney and dormers
  * (`dressRoof`). */
 function gable(p: Pix, x0: number, y0: number, x1: number, y1: number, base: number, dress = false, hip = false) {
+  if (flat) return flatRoof(p, x0, y0, x1, y1, base);
   const along = x1 - x0 >= y1 - y0;
   const U = along ? x1 - x0 + 1 : y1 - y0 + 1, V = along ? y1 - y0 + 1 : x1 - x0 + 1, ridge = Math.floor(V * 0.5);
   const worn = !UNWEATHERED.has(base) && U >= 8 && V >= 6;
@@ -562,6 +568,68 @@ function dressRoof(p: Pix, along: boolean, x0: number, y0: number, U: number, V:
       }
 }
 
+/** Whether the structure being painted is flat-topped (`flatKind`), and
+ * the largest flat roof painted on it so far: where its crest goes. */
+let flat = false;
+let roofBox: RoofBox | null = null;
+/** A flat roof's deck inside its parapet, art pixels from the lot's top left. */
+export type RoofBox = { x0: number; y0: number; x1: number; y1: number };
+const roofBoxes = new Map<string, RoofBox | null>();
+
+/** A flat roof over a box: a low stone parapet round its edge (its cap
+ * lit to the upper left, a joint every third stone), its shadow along the
+ * deck inside the north and west parapet, and the deck of `base` greyed to
+ * lead sheets, seamed in courses, with a plank hatch in its north-east
+ * corner. Records the deck as the roof its crest is painted on. Returns
+ * what `gable` does, its middle row (or column) standing for the ridge. */
+function flatRoof(p: Pix, x0: number, y0: number, x1: number, y1: number, base: number, wall: readonly number[] = C.stone) {
+  const along = x1 - x0 >= y1 - y0;
+  const deck = mix(base, 0x7e7a72, 0.4);
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      const ring = Math.min(x - x0, y - y0, x1 - x, y1 - y);
+      if (ring === 0) {
+        // The parapet's cap stones, the sunny (north and west) runs lit.
+        const sunny = (y === y0 || x === x0) && x !== x1 && y !== y1;
+        const a = y === y0 || y === y1 ? x - x0 : y - y0;
+        let c = sunny ? wall[3] : wall[1];
+        if (a % 3 === 0 && a) c = shade(c, 0.82);
+        p.set(x, y, c);
+        continue;
+      }
+      // Lead sheets six by four, staggered, each a shade of its own, their
+      // seams faint.
+      const row = Math.floor((y - y0 - 1) / 4), col = Math.floor((x - x0 - 1 + (row % 2) * 3) / 6);
+      const seam = (y - y0 - 1) % 4 === 3 || (x - x0 - 1 + (row % 2) * 3) % 6 === 5;
+      const t = hash(row, col, 0x5f) % 7;
+      let c = shade(deck, t === 0 ? 0.95 : t === 6 ? 1.04 : 1);
+      if (seam) c = shade(c, 0.93);
+      // The parapet's shadow inside its north and west runs.
+      if (ring === 1 && (y === y0 + 1 || x === x0 + 1)) c = shade(deck, 0.62);
+      else if (ring === 1) c = shade(c, 0.9);
+      p.set(x, y, c);
+    }
+  // A plank hatch down into the hall.
+  if (x1 - x0 >= 12 && y1 - y0 >= 7) {
+    const hx = x1 - 4, hy = y0 + 2;
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) p.set(hx + dx, hy + dy, dx + dy === 0 ? C.plank[2] : C.plank[1]);
+    p.set(hx + 2, hy, shade(deck, 0.7)); p.set(hx + 2, hy + 1, shade(deck, 0.7)); p.set(hx, hy + 2, shade(deck, 0.7)); p.set(hx + 1, hy + 2, shade(deck, 0.7));
+  }
+  const box = { x0: x0 + 1, y0: y0 + 1, x1: x1 - 1, y1: y1 - 1 };
+  if (!roofBox || (box.x1 - box.x0 + 1) * (box.y1 - box.y0 + 1) > (roofBox.x1 - roofBox.x0 + 1) * (roofBox.y1 - roofBox.y0 + 1)) roofBox = box;
+  return { along, ridge: along ? Math.floor((y0 + y1) / 2) : Math.floor((x0 + x1) / 2) };
+}
+
+/** Where a flat-topped `kind` structure of `cw × ch` cells in `look` paints
+ * its crest: its largest flat roof's deck, or null when it isn't flat-topped
+ * now or has none. */
+export function flatRoofBox(kind: string, cw: number, ch: number, look = ""): RoofBox | null {
+  if (!(kind in PAINT) || !flatKind(kind)) return null;
+  const k = kind as PlacedKind, key = `${partsKey(k, cw, ch, look)}:flat`;
+  if (!roofBoxes.has(key)) structurePixels(k, cw, ch, 0, 0, look);
+  return roofBoxes.get(key) ?? null;
+}
+
 /** Walls round the hall, lit to the upper left and dressed in its `wall`
  * (stone courses with lit quoins at the corners, timber boards between
  * dark posts, or pale stone), a door in the middle of the south wall over
@@ -582,6 +650,13 @@ function hall(p: Pix, x0: number, y0: number, x1: number, y1: number, roof: numb
       else if (a % 4 === 0) c = shade(c, 0.8);
       p.set(x, y, c);
     }
+  // Flat-topped, the walls' top is the parapet round the roof; only the
+  // door's step shows below it.
+  if (flat) {
+    const g = flatRoof(p, x0 + 1, y0 + 1, x1 - 1, y1 - 1, roof, wall === "marble" || wall === "pale" ? C.pale : C.stone);
+    if (x1 - x0 >= 10) for (let i = 0; i < 3; i++) p.set(Math.round((x0 + x1) / 2) - 1 + i, y1, i === 0 ? C.stone[3] : i === 1 ? C.stone[2] : C.stone[1]);
+    return g;
+  }
   rect(p, x0 + 2, y0 + 2, x1 - 2, y1 - 2, OUTLINE);
   // The door: dark oak in the south wall, a worn stone step before it.
   const dx = Math.round((x0 + x1) / 2) - 1;
@@ -2156,7 +2231,9 @@ function paintValkyriePalace(p: Pix, look: string) {
   const cw = tx1 - tx0 + 1, ch = ty1 - ty0 + 1;
   const dcx = (tx0 + tx1 + 1) / 2, dcy = (ty0 + ty1 + 1) / 2;
   let r = Math.min(cw, ch) / 2 - 0.5;
-  if (Math.max(cw, ch) > Math.min(cw, ch) * 1.4) {
+  // Flat-topped, the cella is roofed in marble inside a low parapet.
+  if (flat) flatRoof(p, tx0 + 1, ty0 + 1, tx1 - 1, ty1 - 1, C.marble[3], C.marble);
+  else if (Math.max(cw, ch) > Math.min(cw, ch) * 1.4) {
     // A folded palace: a long marble roof with a gold ridge over the
     // cella, and a small dome at its heart.
     gable(p, tx0 + 1, ty0 + 1, tx1 - 1, ty1 - 1, C.marble[3]);
@@ -2168,13 +2245,13 @@ function paintValkyriePalace(p: Pix, look: string) {
   }
   // The dome: white marble shaded as a sphere, gold ribs, and a gold
   // lantern at its crown.
-  disc(p, dcx, dcy, r, (x, y, d, dx, dy) => {
+  if (!flat) disc(p, dcx, dcy, r, (x, y, d, dx, dy) => {
     if (d > r - 1) return null;
     const ang = Math.atan2(dy, dx) + Math.PI;
     if (r > 6 && Math.abs(((ang / (2 * Math.PI)) * 8) % 1 - 0.5) > 0.42 && d > 1.6) return d < r * 0.6 ? C.gold[1] : C.gold[0];
     return C.marble[Math.min(4, 1 + lit(x, y, dx, dy, d) + (d < r * 0.45 ? 1 : 0))];
   });
-  disc(p, dcx, dcy, 1.6, (x, y, d) => (d > 1.1 ? C.gold[0] : (x + y) % 2 ? C.gold[2] : C.gold[1]));
+  if (!flat) disc(p, dcx, dcy, 1.6, (x, y, d) => (d > 1.1 ? C.gold[0] : (x + y) % 2 ? C.gold[2] : C.gold[1]));
   // Gold wings over the south steps.
   const wx = Math.round((x0 + x1) / 2) - 5, wy = y1 - WINGS.length + 1;
   WINGS.forEach((row, j) =>
@@ -2242,7 +2319,13 @@ function paintDarkKeep(p: Pix) {
   // The spire: eight obsidian slopes rising to a ruby, shaded by which way
   // they face, crimson seams between them.
   const sr = Math.max(4, S * 0.21);
-  disc(p, cx, cy, sr, (x, y, d, dx, dy) => {
+  // Flat-topped, a square keep stands in the spire's place, its roof
+  // inside a parapet of black stone.
+  if (flat) {
+    const h = Math.round(sr * 0.85), kx = Math.round(cx), ky = Math.round(cy);
+    rect(p, kx - h - 1, ky - h - 1, kx + h, ky + h, OUTLINE);
+    flatRoof(p, kx - h, ky - h, kx + h - 1, ky + h - 1, C.obsidian[2], [C.obsidian[1], C.obsidian[1], C.obsidian[2], C.obsidian[4]]);
+  } else disc(p, cx, cy, sr, (x, y, d, dx, dy) => {
     if (d > sr - 1) return OUTLINE;
     const ang = Math.atan2(dy, dx) + Math.PI, f = (ang / (2 * Math.PI)) * 8 + 0.5;
     if (Math.abs((f % 1) - 0.5) > 0.42 && d > 1.5) return C.mortar[2];
@@ -2250,7 +2333,7 @@ function paintDarkKeep(p: Pix) {
     const t = (-(Math.cos(mid) + Math.sin(mid)) / Math.SQRT2) * 1.6 + 2;
     return ob(x, y, Math.max(1, Math.min(4, Math.floor(t + ((x + y) % 2 ? 0.25 : -0.25)))));
   });
-  ruby(p, cx, cy, Math.max(1.6, S * 0.075));
+  if (!flat) ruby(p, cx, cy, Math.max(1.6, S * 0.075));
   // The gate in the south wall: a black arch edged in rubies, between two
   // crimson banners.
   const gw = Math.max(2, Math.round(S * 0.08)), gx = Math.round(cx) - gw;
@@ -2477,15 +2560,16 @@ export function realmRelief(kind: string, cw: number, ch: number, look = ""): Fl
     if (cw !== MINE_CELLS || ch !== MINE_CELLS || artOverride(ART_NAMES.structure(kind, cw, ch, ""), cw * ART, ch * ART)) return null;
     return mineRelief(mineLevels(artLook(kind, look)));
   }
-  const key = `${kind}:${cw}x${ch}`;
+  const key = `${kind}:${cw}x${ch}${flatKey(kind)}`;
   let r = reliefs.get(key);
   if (r === undefined) {
     const w = cw * ART, h = ch * ART;
     if (artOverride(ART_NAMES.structure(kind, cw, ch, ""), w, h)) r = null;
     else {
       relief = new Float32Array(w * h);
+      flat = flatKind(kind);
       try { paintLibrary(pixels(new Uint32Array(w * h), w, h)); r = relief; }
-      finally { relief = null; }
+      finally { relief = null; flat = false; roofBox = null; }
     }
     reliefs.set(key, r);
   }
@@ -2584,6 +2668,15 @@ function paintLibrary(p: Pix) {
       if (!z(x - 1, y) || !z(x, y - 1)) { p.set(x, y, C.pale[3]); continue; }
       if (!z(x + 1, y) || !z(x, y + 1)) { p.set(x, y, C.pale[1]); continue; }
       let c: number;
+      if (flat) {
+        // Flat-topped: lead sheets in courses over every part, the
+        // parapet's shadow inside its north and west runs.
+        c = LEAD[2];
+        if ((y - y0) % 3 === 0 || (x - x0 + (Math.floor((y - y0) / 3) % 2) * 2) % 4 === 0) c = shade(c, 0.88);
+        if (!z(x - 2, y) || !z(x, y - 2)) c = LEAD[0];
+        p.set(x, y, c);
+        continue;
+      }
       if (k === 1) {
         // The nave's roof, its ridge north and south, lead sheets seamed.
         c = x === mid ? OUTLINE : x < mid ? LEAD[2] : LEAD[1];
@@ -2623,6 +2716,11 @@ function paintLibrary(p: Pix) {
   const tm = Math.floor((tr.y0 + tr.y1) / 2);
   for (const gx of [tr.x0, tr.x1]) for (let k = -2; k <= 2; k++) p.set(gx, tm + k, GLASS[(k + 4) % GLASS.length]);
   for (const c of chapels) p.set(Math.floor(c.cx), Math.floor(c.cy - c.r + 0.5), GLASS[0]);
+  // Flat-topped, the crossing is where its crest is painted.
+  if (flat) {
+    roofBox = { x0: nave.x0 + 1, y0: tr.y0 + 1, x1: nave.x1 - 1, y1: tr.y1 - 1 };
+    return;
+  }
   // The spire over the crossing, a gilded cross at its tip.
   const scx = mid + 0.5, scy = tm + 0.5;
   leadCap(p, scx, scy, 5.5, 10.5, 17);

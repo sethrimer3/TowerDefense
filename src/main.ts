@@ -27,7 +27,7 @@ import { Chamber, Descent } from "./ui/chamber.ts";
 import { paintIcon, type IconItem } from "./defend/structure-art.ts";
 import { onPixelArt, setPixelArt } from "./defend/pixel-sprites.ts";
 import { setSceneryOutlines, setStillAir } from "./defend/scenery-looks.ts";
-import { setAngleView, setLegacyWalls } from "./defend/city-layer.ts";
+import { setAngleView, setFlatTops, setLegacyWalls } from "./defend/city-layer.ts";
 import { ORTHO_PARTS, setOrthogonal, type OutlinePart } from "./defend/outline-corners.ts";
 import { renderSettingsPage } from "./ui/settings-page.ts";
 import type { Weather } from "./defend/weather.ts";
@@ -66,6 +66,7 @@ setLanguage(save.settings.language);
 fitViewport();
 setLegacyWalls(save.settings.legacyWalls);
 setAngleView(save.settings.angleView);
+setFlatTops(save.settings.flatTops);
 applyOrthogonal();
 installSeal();
 buildShell(document.querySelector<HTMLDivElement>("#app")!, save.settings.legacyGraphics);
@@ -245,6 +246,8 @@ const defendPage = new DefendPage(el("defend"), {
   setCrispZoom: (value) => { save.settings.crispZoom = value; store(); },
   angleView: () => save.settings.angleView,
   setAngleView: (value) => { save.settings.angleView = value; setAngleView(value); store(); },
+  flatTops: () => save.settings.flatTops,
+  setFlatTops: (value) => { save.settings.flatTops = value; setFlatTops(value); store(); },
   orthogonal: (part) => save.settings[ORTHO_SETTING[part]],
   setOrthogonal: (part, value) => { save.settings[ORTHO_SETTING[part]] = value; setOrthogonal(part, value); store(); },
   showEmpty: () => save.settings.showEmpty,
@@ -471,6 +474,7 @@ function refreshCurrencies() {
   setPixelArt(save.settings.pixelArt);
   setLegacyWalls(save.settings.legacyWalls);
   setAngleView(save.settings.angleView);
+  setFlatTops(save.settings.flatTops);
   applyOrthogonal();
   setSceneryOutlines(save.settings.sceneryOutlines);
   setStillAir(save.settings.stillAir);

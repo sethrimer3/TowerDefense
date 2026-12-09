@@ -6,6 +6,7 @@ import { UNIT_CONTOUR_ART_PIXELS, WALL_FACE_HANG } from "./art-scale.ts";
  * so the renderer draws them later (`park-trees.ts`). The renderer paints it
  * once into an offscreen canvas and repaints it only when a building falls or
  * is rebuilt, the size changes, or art finishes loading. */
+import { flatTops, setFlat } from "./flat-roofs.ts";
 import { CELL_COUNT, CELLS_H, CELLS_W, SPAWN_ROW, SUB, TILES_H, TILES_W, cellInBounds, cellIndex, hash, hash01 } from "./grid.ts";
 import { CellType, type Building, type CityMap } from "./citygen.ts";
 import type { Light, Stone } from "./lighting.ts";
@@ -111,6 +112,13 @@ export function setAngleView(on: boolean) {
   if (on === angleView) return;
   angleView = on;
   setAngled(on);
+  artListeners.forEach((f) => f());
+}
+
+/** Flat top buildings (`flat-roofs.ts`): repaints the city when it changes. */
+export function setFlatTops(on: boolean) {
+  if (on === flatTops()) return;
+  setFlat(on);
   artListeners.forEach((f) => f());
 }
 
