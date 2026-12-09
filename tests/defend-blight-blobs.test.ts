@@ -326,3 +326,21 @@ test("a Blight Core needs mass to hold its eye, and gutters out in embers into a
   assert.ok(sim.effects.some(fx => fx.embers));
   assert.equal(core.kind, "vastBlightBlob");
 });
+
+test("a core's threads can't reach through a wall", () => {
+  const sim = battle();
+  // A solid cell with open ground two cells either side.
+  let at = -1;
+  for (let i = CELLS_W * 5; i < sim.foeSolid.length - CELLS_W * 5 && at < 0; i++)
+    if (sim.foeSolid[i] && !sim.foeSolid[i - 2] && !sim.foeSolid[i + 2] && !sim.foeSolid[i - 1]) at = i;
+  const x = at % CELLS_W, y = Math.floor(at / CELLS_W) + 0.5;
+  const right = sim.foeSolid[at + 1] ? 2.5 : 1.5;
+  const core = sim.spawnAuxiliary("blightCore", x - 1.5, y)!, behind = sim.spawnAuxiliary("blightBlob", x + right, y)!;
+  for (const e of [core, behind]) e.freeze = 60;
+  tetherBlobs(sim);
+  assert.equal(behind.blob!.tether, undefined);
+  // A thread already cast snaps at the wall instead of dragging it through.
+  behind.blob!.tether = core.id; behind.blob!.tetherT = sim.time - 2;
+  for (let i = 0; i < 60; i++) sim.step(1 / 30);
+  assert.ok(behind.x > x + 0.9, `still on its own side: ${behind.x}`);
+});

@@ -15,6 +15,7 @@
  *   shrinking as they go. A core that guttered out (`Effect.embers`) goes
  *   up the same way in fiery embers that rise higher. */
 import { ART } from "./art-scale.ts";
+import { CELLS_H, CELLS_W } from "./grid.ts";
 import { blobRadius } from "./blobs.ts";
 import { windAt } from "./atmosphere.ts";
 import type { DefendSim, Effect, Enemy } from "./sim.ts";
@@ -140,7 +141,7 @@ type Lattice = { a: number; e: number; f: number; px: number };
 
 /** Every core and its threads onto `c` (any transform; drawn in screen
  * pixels on the art lattice), at `seconds` for the flicker. */
-export function drawCores(c: CanvasRenderingContext2D, m: Lattice, sim: Pick<DefendSim, "enemies" | "livingEnemy" | "effects">, seconds: number) {
+export function drawCores(c: CanvasRenderingContext2D, m: Lattice, sim: Pick<DefendSim, "enemies" | "livingEnemy" | "effects"> & { foeSolid?: Uint8Array }, seconds: number) {
   // Guttering cores' embers rise over the liquid that is left.
   for (const fx of sim.effects) if (fx.embers) drawEvaporate(c, m.px, fx, fx.t / 0.6);
   const cores: Enemy[] = [];
@@ -150,7 +151,11 @@ export function drawCores(c: CanvasRenderingContext2D, m: Lattice, sim: Pick<Def
   // Art pixel `i, j` (cells × ART) starts at screen `ox + i·s`.
   const ox = m.e, oy = m.f, frame = Math.floor(seconds * 12);
   const at = (x: number, y: number) => [Math.floor(x * ART), Math.floor(y * ART)];
-  const dot = (i: number, j: number, color: string) => { c.fillStyle = color; c.fillRect(Math.round(ox + i * s), Math.round(oy + j * s), Math.ceil(s), Math.ceil(s)); };
+  // Nothing is drawn over a wall or building, like the liquid round it.
+  const walls = sim.foeSolid;
+  const dot = (i: number, j: number, color: string) => {
+    if (walls) { const cx = Math.floor(i / ART), cy = Math.floor(j / ART); if (cx >= 0 && cy >= 0 && cx < CELLS_W && cy < CELLS_H && walls[cy * CELLS_W + cx]) return; }
+    c.fillStyle = color; c.fillRect(Math.round(ox + i * s), Math.round(oy + j * s), Math.ceil(s), Math.ceil(s)); };
   c.save();
   c.setTransform(1, 0, 0, 1, 0, 0);
   // Threads first, so the cores sit over their ends.

@@ -1,3 +1,4 @@
+import { CELLS_H, CELLS_W } from "./grid.ts";
 import { drawPlasma } from "./blight-plasma-art.ts";
 import { drawFortressRubble } from "./fortress-motion-art.ts";
 import { drawFortressFootfalls } from "./fortress-footfall-art.ts";
@@ -175,6 +176,8 @@ export function drawUnits(b: Brush, sim: DefendSim, torches: Burning | null, hea
       if (field) {
         const m = b.c.getTransform();
         field.begin(b.c.canvas.width, b.c.canvas.height, m.a * b.px / ART, m.e, m.f, orthogonal("blight"));
+        // Walls and buildings (open gates aside): the liquid presses flat against them.
+        field.walls(sim.foeSolid, CELLS_W, CELLS_H, m.e, m.f, m.a * b.px, m.d * b.px);
         splatLiquid(field, { a: m.a, e: m.e, d: m.d, f: m.f, px: b.px }, sim, sim.enemies.filter(e => !e.raidProxy && wormBodyVisible(e)), sim.time, !!simple.reduceMotion);
         field.draw(b.c, simple.reduceMotion ? 0 : performance.now() / 1000, globalThis.devicePixelRatio || 1);
       }

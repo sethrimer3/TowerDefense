@@ -29,6 +29,7 @@
  * Runs without blobs carry no `blob` on any enemy and run none of this. */
 import { ENEMIES, enemySize, type EnemyKind } from "./catalog.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
+import { blocked } from "./pathing.ts";
 
 export const BLOB_SIM = {
   mergePeriod: 0.5,
@@ -260,10 +261,18 @@ export function mergeBlobs(sim: DefendSim): Set<Enemy> {
 
 // ── Blight Cores ───────────────────────────────────────────────────────
 
+/** Whether a thread from `a` to `b` runs clear of walls and buildings (open
+ * gates aside): cores can't reel blobs through them. */
+function clearPath(sim: DefendSim, a: Enemy, b: Enemy) {
+  const d = Math.hypot(b.x - a.x, b.y - a.y), steps = Math.ceil(d / 0.2);
+  for (let i = 1; i < steps; i++) if (blocked(sim.foeSolid, a.x + (b.x - a.x) * i / steps, a.y + (b.y - a.y) * i / steps, 0.1)) return false;
+  return true;
+}
+
 /** Every merge pass: each core casts threads to the nearest free blobs
  * within its reach until it holds its `tethers`, while it has room for
  * them under its `cap`; a Greater Core reels in Lesser Cores too. A blob
- * too heavy to fit is passed over for the next nearest. */
+ * too heavy to fit, or behind a wall, is passed over for the next nearest. */
 export function tetherBlobs(sim: DefendSim) {
   const cores = sim.enemies.filter(e => e.blob?.core && e.hp > 0);
   if (!cores.length) return;
@@ -281,7 +290,7 @@ export function tetherBlobs(sim: DefendSim) {
       .sort((a, b) => ((a.x - core.x) ** 2 + (a.y - core.y) ** 2) - ((b.x - core.x) ** 2 + (b.y - core.y) ** 2) || a.id - b.id);
     for (const e of near) {
       if (n >= C.tethers) break;
-      if (mass + e.hp > C.cap) continue;
+      if (mass + e.hp > C.cap || !clearPath(sim, core, e)) continue;
       e.blob!.tether = core.id; e.blob!.tetherT = sim.time;
       n++; mass += e.hp;
     }
@@ -298,7 +307,10 @@ export function pullBlob(sim: DefendSim, e: Enemy, dt: number): boolean {
   if (d <= reach) { sim.blobSwallowed.add(e); return true; }
   const C = BLOB_SIM.core, speed = Math.min(C.maxPull, C.pull * (sim.time - (e.blob!.tetherT ?? sim.time)));
   const step = Math.min(d - reach * 0.9, speed * dt);
-  e.x += dx / d * step; e.y += dy / d * step;
+  const x = e.x + dx / d * step, y = e.y + dy / d * step;
+  // A wall or a shut gate between them snaps the thread: it walks on.
+  if (blocked(sim.foeSolid, x, y, 0.1)) { e.blob!.tether = undefined; return false; }
+  e.x = x; e.y = y;
   e.facing = { x: dx / d, y: dy / d };
   return true;
 }
