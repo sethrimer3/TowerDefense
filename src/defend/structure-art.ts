@@ -60,24 +60,46 @@ export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKi
     // The crest hangs on the roof's south slope (`Render.crest`); a badge
     // is centred on all the building shows, its lot and its height.
     if (crest && LEGACY_CRESTS && r.crest) paintCrest(c, kind, { ...box, y: top }, cw, ch, look, r.crest);
-    if (crest && !LEGACY_CRESTS) paintBadge(c, kind, { x: box.x, y: top, w: box.w, h: Math.round(box.y + box.h + lift * k) - top, px: box.px }, cw, ch, look, rank);
+    if (crest && !LEGACY_CRESTS) paintBadge(c, kind, { x: box.x, y: top, w: box.w, h: Math.round(box.y + box.h + lift * k) - top, px: box.px }, cw, ch, look, rank, artCentre(`angled:${kind}:${cw}x${ch}:${look}`, r.w, r.h, () => angledStructure(kind, cw, ch, look).pixels));
     return;
   }
   const art = sprite(`${kind}:${cw}x${ch}:${stage}:${seed}${look ? `:${look}` : ""}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, stage, seed, look));
   drawSprite(c, art, x, y, w, h);
   paintYard(c, kind, box, cw, ch, look);
   if (crest && LEGACY_CRESTS) paintCrest(c, kind, box, cw, ch, look);
-  if (crest && !LEGACY_CRESTS) paintBadge(c, kind, box, cw, ch, look, rank);
+  if (crest && !LEGACY_CRESTS) paintBadge(c, kind, box, cw, ch, look, rank, artCentre(`${kind}:${cw}x${ch}:${look}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, 0, 0, look)));
 }
 
 /** Building `kind`'s badge (`badge-art.ts`) at `rank`, centred on `box` at
  * one fine pixel to half an art pixel, when it wears one on the board now. */
-function paintBadge(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, cw: number, ch: number, look: string, rank: number) {
+function paintBadge(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, cw: number, ch: number, look: string, rank: number, at?: { x: number; y: number }) {
   const id = badgeId(kind, look);
   if (!id || !badgeOnBoard(cw, ch)) return;
-  const k = box.px / ART, s = BADGE_ART * k;
-  const X = Math.round(box.x + (box.w - s) / 2), Y = Math.round(box.y + (box.h - s) / 2);
-  drawSprite(c, badgeSprite(id, rank), X, Y, Math.round(box.x + (box.w + s) / 2) - X, Math.round(box.y + (box.h + s) / 2) - Y);
+  const k = box.px / ART, half = BADGE_ART / 2;
+  // Centred on the art itself (`at`, art pixels from the box's top left),
+  // else on the box: a tower's art sits a pixel up and left in its lot.
+  const cx = at ? box.x + at.x * k : box.x + box.w / 2, cy = at ? box.y + at.y * k : box.y + box.h / 2;
+  const X = Math.round(cx - half * k), Y = Math.round(cy - half * k);
+  drawSprite(c, badgeSprite(id, rank), X, Y, Math.round(cx + half * k) - X, Math.round(cy + half * k) - Y);
+}
+
+const centres = new Map<string, { x: number; y: number }>();
+/** The centre of the drawn pixels of a `w × h` sprite (`pixels`), in art
+ * pixels from its top left: where its badge is centred. A whole or half
+ * pixel, so a badge (whole art pixels across) lands on whole fine pixels. */
+function artCentre(key: string, w: number, h: number, pixels: () => Uint32Array) {
+  let at = centres.get(key);
+  if (!at) {
+    const px = pixels();
+    let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++)
+        if (px[y * w + x] >>> 24 >= 128) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    at = x1 < 0 ? { x: w / 2, y: h / 2 } : { x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2 };
+    if (centres.size > 400) centres.clear();
+    centres.set(key, at);
+  }
+  return at;
 }
 /** A badge's sprite: `BADGE_PX` fine pixels ringed by an orthogonal outline one fine pixel thick. */
 const badgeSprite = (id: string, rank: number) => sprite(`badge:${id}:${rank}`, BADGE_PX, BADGE_PX, () => badgePixels(id, rank), { orth: true });
