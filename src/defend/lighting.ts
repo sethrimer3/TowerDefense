@@ -509,7 +509,9 @@ export class DefendLighting {
     this.glow = upscale(this.glow, small.glow, frame.px, W, H, doublings);
     this.drawCarried(field, frame, ambient.glow, carried);
     const up = this.masksAt(W, H);
-    if (up) this.unlightBodies(up.body, ambient);
+    // Cut a little past the bodies, into their outlines, so the glow drawn
+    // up smoothly onto the screen doesn't bleed back onto their edges.
+    if (up) this.unlightBodies(this.grow(W, H, { body: up.body, by: (frame.px / ART) * 0.75 }, true), ambient);
     c.save();
     c.drawImage(this.dark, 0, 0);
     c.globalCompositeOperation = "soft-light";
@@ -965,20 +967,28 @@ export class DefendLighting {
     c.restore();
   }
 
-  /** Flames: lantern hoods, tower braziers — a hot flickering core. */
+  /** Flames: lanterns, door lamps and the keep's braziers — a hot
+   * flickering core. Towers' fires (`flameless`) cast their light but draw
+   * no flame over the tower. Top down, each flame's halo is kept off the
+   * buildings (`haloCut`): it may catch the outer edge of an outline, as
+   * the shine does, but never a sprite. */
   drawFlames(c: CanvasRenderingContext2D, { px, now, reduceMotion, intact }: LightFrame) {
     this.flameSprite ??= makeFlameSprite();
-    const slant = angled(), lit = this.lights.filter((l) => this.active(l, intact) && !(l.back && slant));
+    const slant = angled(), lit = this.lights.filter((l) => !flameless(l) && this.active(l, intact) && !(l.back && slant));
+    if (!lit.length) return;
     const rise = (l: Light) => (slant && !l.inside ? -(l.rise ?? WALL_RISE) : -(l.hang ?? 0));
+    const cut = slant ? null : this.haloCut(px);
     c.save();
     c.globalCompositeOperation = "lighter";
     for (const l of lit) {
       const f = getTorchFlicker({ x: l.id * 7, y: l.id * 13 }, now, reduceMotion);
       const sway = getTorchSway({ x: l.id * 7, y: l.id * 13 }, now, reduceMotion);
       const b = this.burn(l);
-      const r = px * (l.kind === "lantern" || l.kind === "door" || l.kind === "archerTower" ? 0.9 : 1.4) * f * (0.4 + 0.6 * b);
+      const r = px * (l.kind === "lantern" || l.kind === "door" ? 0.9 : 1.4) * f * (0.4 + 0.6 * b);
       c.globalAlpha = Math.min(1, 0.7 * f * b);
-      c.drawImage(this.flameSprite, (l.x + sway.x) * px - r, (l.y + rise(l) + sway.y) * px - r, r * 2, r * 2);
+      const x = (l.x + sway.x) * px - r, y = (l.y + rise(l) + sway.y) * px - r;
+      if (cut) this.drawHalo(c, cut, x, y, r * 2);
+      else c.drawImage(this.flameSprite, x, y, r * 2, r * 2);
     }
     c.restore();
     // The fire itself, burning as the Obsidian Palace's torches do, in
@@ -986,16 +996,48 @@ export class DefendLighting {
     const dot = artPen(c, (px * ART) / TORCH_FIRE_ART), t = reduceMotion ? 0 : now / 1000;
     for (const l of lit) {
       const sway = getTorchSway({ x: l.id * 7, y: l.id * 13 }, now, reduceMotion), b = this.burn(l);
-      const small = l.kind === "lantern" || l.kind === "door" || l.kind === "archerTower";
+      const small = l.kind === "lantern" || l.kind === "door";
       c.globalAlpha = Math.min(1, b);
       const fx = Math.round((l.x + sway.x) * TORCH_FIRE_ART), size = (small ? 0.7 : 1) * (0.4 + 0.6 * b);
-      // Top down the fire is seen from above; at a slant, from the side.
+      // Top down the fire is seen from above, leaning a touch up the
+      // screen; at a slant, from the side.
       if (slant) fireTongues(c, dot, TORCH_FIRE, fx, Math.round((l.y + rise(l) + sway.y * 0.5) * TORCH_FIRE_ART) + 1, l.id * 7919 + 17, t, size * sway.stretch);
-      else fireFromAbove(c, dot, TORCH_FIRE, fx, Math.round((l.y + rise(l) + sway.y * 0.5) * TORCH_FIRE_ART), l.id * 7919 + 17, t, size);
+      else fireFromAbove(c, dot, TORCH_FIRE, fx, Math.round((l.y + rise(l) + sway.y * 0.5) * TORCH_FIRE_ART), l.id * 7919 + 17, t, size, FIRE_TILT);
     }
     c.globalAlpha = 1;
   }
+
+  private haloScratch: HTMLCanvasElement | null = null;
+  /** The buildings' bodies grown by three quarters of an outline (the
+   * shine's own cut), board-sized, or null before the masks are read. */
+  private haloCut(px: number) {
+    const { W, H } = boardSize(px);
+    const up = this.masksAt(W, H);
+    return up ? this.grow(W, H, { body: up.body, by: (px / ART) * 0.75 }, true) : null;
+  }
+  /** The flame's halo, `size` across at board (x, y), drawn onto `c`
+   * (its blend and alpha as set) with `cut` taken out of it. */
+  private drawHalo(c: CanvasRenderingContext2D, cut: HTMLCanvasElement, x: number, y: number, size: number) {
+    const x0 = Math.floor(x), y0 = Math.floor(y), w = Math.ceil(x + size) - x0, h = Math.ceil(y + size) - y0;
+    if (w <= 0 || h <= 0) return;
+    const s = (this.haloScratch = sized(this.haloScratch, Math.max(w, this.haloScratch?.width ?? 0), Math.max(h, this.haloScratch?.height ?? 0)));
+    const g = s.getContext("2d")!;
+    g.globalCompositeOperation = "source-over";
+    g.clearRect(0, 0, w, h);
+    g.drawImage(this.flameSprite!, x - x0, y - y0, size, size);
+    g.globalCompositeOperation = "destination-out";
+    g.drawImage(cut, x0, y0, w, h, 0, 0, w, h);
+    c.drawImage(s, 0, 0, w, h, x0, y0, w, h);
+  }
 }
+
+/** Towers' fires light the ground round them but draw no flame: a flame
+ * burning over the tower's own sprite looked odd. */
+const flameless = (l: Light) => l.kind !== "lantern" && l.kind !== "door";
+
+/** How far a top-down flame leans up the screen (`fireFromAbove`'s tilt):
+ * barely, so it still reads as seen from above. */
+const FIRE_TILT = 0.3;
 
 /** How far (cells) Angle view raises a flame hung on a wall (a lantern,
  * a door lamp, a brazier), up with the raised building onto its wall. */

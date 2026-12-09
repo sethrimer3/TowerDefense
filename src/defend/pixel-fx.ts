@@ -54,20 +54,21 @@ export function fireTongues(c: Ctx, dot: ReturnType<typeof artPen>, fire: readon
 
 const TONGUE_A = new Float64Array(6);
 const TONGUE_LEN = new Float64Array(6);
-const polarCache = new Map<number, { side: number; dist: Float64Array; ang: Float64Array }>();
+const polarCache = new Map<number, { side: number; dist: Float64Array; ang: Float64Array; up: Float64Array }>();
 
 function polarGrid(R: number) {
   let g = polarCache.get(R);
   if (g) return g;
-  const side = 2 * R + 1, dist = new Float64Array(side * side), ang = new Float64Array(side * side);
+  const side = 2 * R + 1, dist = new Float64Array(side * side), ang = new Float64Array(side * side), up = new Float64Array(side * side);
   let i = 0;
   for (let y = -R; y <= R; y++) {
     for (let x = -R; x <= R; x++, i++) {
       dist[i] = Math.hypot(x, y);
       ang[i] = Math.atan2(y, x);
+      up[i] = dist[i] ? -y / dist[i] : 0;
     }
   }
-  g = { side, dist, ang };
+  g = { side, dist, ang, up };
   if (polarCache.size >= 32) polarCache.clear();
   polarCache.set(R, g);
   return g;
@@ -78,8 +79,11 @@ function polarGrid(R: number) {
  * a ragged blot of fire, white-hot at the heart through yellow and orange
  * to red at its edge, its tongues licking out and falling back each on its
  * own beat, sparks thrown outward. `fire` runs hottest first; `size`
- * scales the reach. Drawn in runs along each row. */
-export function fireFromAbove(c: Ctx, dot: ReturnType<typeof artPen>, fire: readonly string[], bx: number, by: number, seed: number, t: number, size = 1) {
+ * scales the reach. `tilt` leans it up the screen, as if seen a little from
+ * the south: the fire reaches `tilt` farther north and as much less south,
+ * and its sparks drift up (0, the default, is straight above). Drawn in
+ * runs along each row. */
+export function fireFromAbove(c: Ctx, dot: ReturnType<typeof artPen>, fire: readonly string[], bx: number, by: number, seed: number, t: number, size = 1, tilt = 0) {
   const n = 6, reach = 5 * size, base = reach * 0.5, span = reach - base;
   let maxLen = 0;
   for (let k = 0; k < n; k++) {
@@ -88,9 +92,9 @@ export function fireFromAbove(c: Ctx, dot: ReturnType<typeof artPen>, fire: read
     TONGUE_LEN[k] = len;
     if (len > maxLen) maxLen = len;
   }
-  const R = Math.ceil(reach) + 1;
-  const { side, dist, ang } = polarGrid(R);
-  const maxReach = base + maxLen + 1e-9;
+  const R = Math.ceil(reach * (1 + tilt)) + 1;
+  const { side, dist, ang, up } = polarGrid(R);
+  const maxReach = (base + maxLen) * (1 + tilt) + 1e-9;
   const maxReach2 = maxReach * maxReach;
   const coreReach = base * 0.22 - 1e-9;
   const yLim = Math.min(R, Math.ceil(maxReach));
@@ -119,7 +123,7 @@ export function fireFromAbove(c: Ctx, dot: ReturnType<typeof artPen>, fire: read
             if (l3 > out) { const cs = Math.cos(a - a3); if (cs > 0) { const v = l3 * cs ** 6; if (v > out) out = v; } }
             if (l4 > out) { const cs = Math.cos(a - a4); if (cs > 0) { const v = l4 * cs ** 6; if (v > out) out = v; } }
             if (l5 > out) { const cs = Math.cos(a - a5); if (cs > 0) { const v = l5 * cs ** 6; if (v > out) out = v; } }
-            const f = d / (base + out);
+            const f = tilt ? d / ((base + out) * (1 + tilt * up[idx])) : d / (base + out);
             if (f <= 1) b = f < 0.22 ? 0 : f < 0.45 ? 1 : f < 0.72 ? 2 : 3;
           }
         }
@@ -135,7 +139,7 @@ export function fireFromAbove(c: Ctx, dot: ReturnType<typeof artPen>, fire: read
     if (age > 0.7) continue;
     const a = hash01(seed, k, 1856) * Math.PI * 2 + age * 1.5, d = reach + 0.5 + age * 3 * size;
     c.fillStyle = age < 0.3 ? fire[1] : fire[2];
-    dot(Math.round(bx + Math.cos(a) * d), Math.round(by + Math.sin(a) * d));
+    dot(Math.round(bx + Math.cos(a) * d), Math.round(by + Math.sin(a) * d * (1 - tilt * Math.sin(a)) - age * tilt * 8 * size));
   }
 }
 
