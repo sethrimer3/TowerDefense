@@ -232,20 +232,43 @@ export function sunShadowMask(h: Float32Array, dx: number, dy: number): Uint8Arr
   if (!(length > .01) || !Number.isFinite(length)) return out;
   dx /= length; dy /= length;
   const drop = 1 / length, horizontal = Math.abs(dx) >= Math.abs(dy);
-  const sample = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H ? Math.max(h[y * W + x], ray[y * W + x]) : 0;
-  const write = (x: number, y: number) => {
-    const u = horizontal ? y - dy : x - dx, low = Math.floor(u), part = u - low;
-    const a = horizontal ? sample(x - dx, low) : sample(low, y - dy);
-    const b = horizontal ? sample(x - dx, low + 1) : sample(low + 1, y - dy);
-    const i = y * W + x, r = ray[i] = a + (b - a) * part - drop, over = r - h[i];
-    if (over > 0) out[i] = over > .5 ? 1 : 2;
-  };
+  // Each pixel reads the two pixels up the ray from it, a whole pixel back
+  // along the dominant axis and `part` of the way between two across it,
+  // in the order the sweep visits them (one tight loop, no closures).
   if (horizontal) {
+    // Swept column by column: the heights and rays are kept a column to a
+    // run of memory (`x * H + y`), so each column reads the last in order.
+    const hc = new Float32Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) hc[x * H + y] = h[y * W + x];
     const step = dx >= 0 ? 1 : -1;
-    for (let x = step > 0 ? 0 : W - 1; x >= 0 && x < W; x += step) for (let y = 0; y < H; y++) write(x, y);
+    for (let x = step > 0 ? 0 : W - 1; x >= 0 && x < W; x += step) {
+      const sx = x - dx, inX = sx >= 0 && sx < W, col = x * H, src = sx * H;
+      for (let y = 0; y < H; y++) {
+        const u = y - dy, low = Math.floor(u), part = u - low;
+        let a = 0, b = 0;
+        if (inX) {
+          if (low >= 0 && low < H) { const j = src + low; a = Math.max(hc[j], ray[j]); }
+          if (low + 1 >= 0 && low + 1 < H) { const j = src + low + 1; b = Math.max(hc[j], ray[j]); }
+        }
+        const i = col + y, r = ray[i] = a + (b - a) * part - drop, over = r - hc[i];
+        if (over > 0) out[y * W + x] = over > .5 ? 1 : 2;
+      }
+    }
   } else {
     const step = dy >= 0 ? 1 : -1;
-    for (let y = step > 0 ? 0 : H - 1; y >= 0 && y < H; y += step) for (let x = 0; x < W; x++) write(x, y);
+    for (let y = step > 0 ? 0 : H - 1; y >= 0 && y < H; y += step) {
+      const sy = y - dy, inY = sy >= 0 && sy < H;
+      for (let x = 0; x < W; x++) {
+        const u = x - dx, low = Math.floor(u), part = u - low;
+        let a = 0, b = 0;
+        if (inY) {
+          if (low >= 0 && low < W) { const j = sy * W + low; a = Math.max(h[j], ray[j]); }
+          if (low + 1 >= 0 && low + 1 < W) { const j = sy * W + low + 1; b = Math.max(h[j], ray[j]); }
+        }
+        const i = y * W + x, r = ray[i] = a + (b - a) * part - drop, over = r - h[i];
+        if (over > 0) out[i] = over > .5 ? 1 : 2;
+      }
+    }
   }
   return out;
 }

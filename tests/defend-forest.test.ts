@@ -76,6 +76,24 @@ test("the forest fills the open ground outside the walls and keeps off everythin
   assert.deepEqual(forestPlan(city()).trees, plan.trees, "the same map plans the same forest");
 });
 
+test("the frail-tree counts match frailOver on every cell as trees fall and catch", () => {
+  const plan = forestPlan(city()), damage = new ForestDamage(plan);
+  const check = (why: string) => {
+    for (let cy = 0; cy < CELLS_H; cy++) for (let cx = 0; cx < CELLS_W; cx++)
+      assert.equal(damage.frailAt(cellIndex(cx, cy)), damage.frailOver(cx, cy), `${why} at ${cx},${cy}`);
+  };
+  check("fresh");
+  for (let n = 0; n < 40; n++) {
+    const t = plan.trees[(n * 7919) % plan.trees.length];
+    if (n % 4 === 0) damage.ignite(t.x, t.y, 1, n);
+    else if (n % 4 === 1) damage.hit(t.x, t.y);
+    else if (n % 4 === 2) damage.cut(t.x - 1, t.y, t.x + 1, t.y, 0.4);
+    else damage.blast(t.x, t.y, 1.5);
+  }
+  damage.burnOut(1e9);
+  check("after blasts, cuts and fire");
+});
+
 test("blasts blow up the trees they reach, once, leaving craters", () => {
   const plan = forestPlan(city()), damage = new ForestDamage(plan);
   const t = plan.trees[Math.floor(plan.trees.length / 2)];

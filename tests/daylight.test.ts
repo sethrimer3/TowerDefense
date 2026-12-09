@@ -115,3 +115,41 @@ test('the faster-sun preference defaults on, persists off and rejects malformed 
   assert.equal(decode(JSON.stringify(save)).settings.fasterSunCatchup, false);
   assert.equal(decode(JSON.stringify({ version: 7, settings: { fasterSunCatchup: 'false' } })).settings.fasterSunCatchup, true);
 });
+
+/** The sweep as first written (a closure per pixel), to hold the fast one to. */
+function sunShadowMaskReference(h: Float32Array, dx: number, dy: number): Uint8Array {
+  const W = CELLS_W * ART, H = CELLS_H * ART;
+  const out = new Uint8Array(W * H), ray = new Float32Array(W * H);
+  const length = Math.max(Math.abs(dx), Math.abs(dy));
+  if (!(length > .01) || !Number.isFinite(length)) return out;
+  dx /= length; dy /= length;
+  const drop = 1 / length, horizontal = Math.abs(dx) >= Math.abs(dy);
+  const sample = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H ? Math.max(h[y * W + x], ray[y * W + x]) : 0;
+  const write = (x: number, y: number) => {
+    const u = horizontal ? y - dy : x - dx, low = Math.floor(u), part = u - low;
+    const a = horizontal ? sample(x - dx, low) : sample(low, y - dy);
+    const b = horizontal ? sample(x - dx, low + 1) : sample(low + 1, y - dy);
+    const i = y * W + x, r = ray[i] = a + (b - a) * part - drop, over = r - h[i];
+    if (over > 0) out[i] = over > .5 ? 1 : 2;
+  };
+  if (horizontal) {
+    const step = dx >= 0 ? 1 : -1;
+    for (let x = step > 0 ? 0 : W - 1; x >= 0 && x < W; x += step) for (let y = 0; y < H; y++) write(x, y);
+  } else {
+    const step = dy >= 0 ? 1 : -1;
+    for (let y = step > 0 ? 0 : H - 1; y >= 0 && y < H; y += step) for (let x = 0; x < W; x++) write(x, y);
+  }
+  return out;
+}
+
+test('the sun shadow sweep matches its reference in every direction', () => {
+  const W = CELLS_W * ART, H = CELLS_H * ART, h = new Float32Array(W * H);
+  let s = 7;
+  const rand = () => (s = (Math.imul(s, 1103515245) + 12345) >>> 0) / 2 ** 32;
+  for (let n = 0; n < 400; n++) {
+    const x0 = Math.floor(rand() * W), y0 = Math.floor(rand() * H), w = 2 + Math.floor(rand() * 30), d = 2 + Math.floor(rand() * 30), v = rand() * 9 - 1;
+    for (let y = y0; y < Math.min(H, y0 + d); y++) for (let x = x0; x < Math.min(W, x0 + w); x++) h[y * W + x] = v + rand() * .7;
+  }
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2.375, 1.5], [-2.375, 1.5], [.625, 3.125], [-.75, -2.25], [3, .125], [-1.125, 1.125], [.5, 0], [0, -.375]])
+    assert.deepEqual(sunShadowMask(h, dx, dy), sunShadowMaskReference(h, dx, dy), `${dx},${dy}`);
+});
