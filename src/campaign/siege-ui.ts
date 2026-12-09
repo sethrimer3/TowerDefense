@@ -412,7 +412,7 @@ export class SiegePage {
     this.flags!.update(sim);
     this.flags!.victory=this.victory?{elapsed:this.victory.elapsed,origin:this.victory.origin,face:this.host.save().profile?.flag??defaultFlag(),reduced:settings.reduceMotion}:undefined;
     const shake=settings.effectsOff?undefined:this.victory?.shake;this.canvas.style.transform=shake?`translate(${shake.x}px,${shake.y}px)`:'';
-    setBadgeScene({ build: false, ranks });
+    setBadgeScene({ build: false, mode: settings.buildingBadges, ranks });
     r.draw(this.sim.map, sim, this.spellBar?.overlay(this.sim.engine) ?? null, {
       area: "moss",
       grid: 0,

@@ -1,5 +1,5 @@
 import { mineLook } from "./mine-yard.ts";
-import { setBadgeScene } from "./badge-art.ts";
+import { setBadgeScene, type BadgeMode } from "./badge-art.ts";
 import { landscape } from "../ui/landscape.ts";
 import type { Highlight } from "./placed-shimmer.ts";
 import { wallAtCell, type SpikeSpot } from "./layout.ts";
@@ -137,6 +137,8 @@ export type DefendHost = {
   /** Dev: the enemy journal shows every species, discovered or not. */
   allJournal?(): boolean;
   healthbars?(): HealthbarMode;
+  /** Which buildings wear their badges on the board. */
+  buildingBadges?(): BadgeMode;
   /** Enemies, and your troops, drawn as plain squares. */
   simpleEnemies?(): boolean;
   simpleTroops?(): boolean;
@@ -1553,7 +1555,7 @@ export class DefendPage {
     const map = this.sim ? this.sim.map : this.currentMap();
     this.menu.position();
     const lifting = this.phase === "build" ? this.pointers.liftProgress() : null;
-    setBadgeScene({ build: !this.sim, ranks: this.ranks() });
+    setBadgeScene({ build: this.phase === "build" && !this.sim && this.sideOpen.build, mode: this.host.buildingBadges?.() ?? "build", ranks: this.ranks() });
     this.renderer.draw(map, this.sim, this.overlay(), {
       area: areaForWave(this.sim?.unitTester ? 1 : Math.max(this.sim?.wave ?? 1, startingWave(this.save))).id,
       torches: this.sim?.unitTester ? 0 : torchesLit(this.sim?.wave ?? startingWave(this.save), !!this.sim),

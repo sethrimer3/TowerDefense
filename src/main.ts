@@ -230,6 +230,7 @@ const defendPage = new DefendPage(el("defend"), {
   reduceMotion: () => save.settings.reduceMotion,
   tutorial,
   healthbars: () => save.settings.healthbars,
+  buildingBadges: () => save.settings.buildingBadges,
   simpleEnemies: () => save.settings.simpleEnemies,
   simpleTroops: () => save.settings.simpleTroops,
   mergedOutlines: () => save.settings.mergedOutlines,

@@ -291,19 +291,28 @@ function tint(c: number, k: number) {
 }
 
 // ── What the board shows ──
-let building = false;
+/** Which buildings wear their badges on the board (the `buildingBadges`
+ * setting): halls always and towers while the build menu is open, all
+ * always, halls only, or none. */
+export type BadgeMode = "build" | "always" | "halls" | "never";
+let building = false, mode: BadgeMode = "build";
 let ranks: Readonly<Record<number, number>> = {};
-/** Sets what the board's badges show: whether the realm is being built
- * (towers and other small buildings wear their badges only then), and each
- * structure's rank by uid. */
-export function setBadgeScene(o: { build: boolean; ranks?: Readonly<Record<number, number>> }) {
+/** Sets what the board's badges show: whether the build menu is open
+ * (towers and other small buildings wear their badges only then, in the
+ * "build" mode), the player's `mode`, and each structure's rank by uid. */
+export function setBadgeScene(o: { build: boolean; mode?: BadgeMode; ranks?: Readonly<Record<number, number>> }) {
   building = o.build;
+  mode = o.mode ?? "build";
   ranks = o.ranks ?? {};
 }
 /** The rank structure `uid` has climbed, for its badge. */
 export const badgeRank = (uid?: number) => (uid === undefined ? 0 : ranks[uid] ?? 0);
 /** What the board's badges depend on, for the city layer's cache. */
-export const badgeKey = () => `${building ? "b" : ""}:${Object.entries(ranks).join(",")}`;
+export const badgeKey = () => `${mode}:${building ? "b" : ""}:${Object.entries(ranks).join(",")}`;
 /** Whether a structure on a `cw × ch` lot wears its badge on the board now:
- * halls of four cells or more always, smaller ones (towers) while building. */
-export const badgeOnBoard = (cw: number, ch: number) => (cw >= 4 && ch >= 4) || building;
+ * by default halls of four cells or more always, smaller ones (towers) only
+ * while the build menu is open; or as the player's `mode` says. */
+export function badgeOnBoard(cw: number, ch: number) {
+  const hall = cw >= 4 && ch >= 4;
+  return mode === "always" || (mode === "halls" && hall) || (mode === "build" && (hall || building));
+}

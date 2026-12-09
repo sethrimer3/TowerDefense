@@ -645,7 +645,7 @@ export class AmbushBattlePage {
         }),
       );
     this.menu.position();
-    setBadgeScene({ build: false });
+    setBadgeScene({ build: false, mode: settings.buildingBadges });
     r.draw(s.map, s.engine, this.pointers.session?.overlay() ?? this.spellBar?.overlay(s.engine) ?? null, {
       area: s.level.area,
       grid: 0,
