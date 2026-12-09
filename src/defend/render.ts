@@ -101,7 +101,7 @@ import { ForestGrass } from "./forest-grass.ts";
 import { hasForest } from "./forest.ts";
 import { MagicForestArt } from "./magic-forest-art.ts";
 import { hasMagicForest } from "./magic-forest.ts";
-import { PaintBox } from "./paint-box.ts";
+import { PaintBox, cellPieces, type Box } from "./paint-box.ts";
 import { drawHealthbars, type HealthbarMode } from "./healthbars.ts";
 import { drawRebuildBars, drawScaffolds, trackRebuilds } from "./rebuild-art.ts";
 import { CrystalCavesArt } from "./crystal-caves-art.ts";
@@ -643,13 +643,13 @@ export class DefendRenderer {
       }
     }
     this.drawKeepFlag(map, sim, opts);
-    this.snapOverhangs();
+    this.snapOverhangs(map);
     if (sim) this.drawBattleUnits(sim, opts.weather && !(opts.sun && opts.night === 0) ? this.burning ?? (() => 1) : null, opts);
     if (this.lit) this.lighting.drawUnitShadows(this.ctx, this.px, this.cityLife.visible, .65);
     drawCityLife(this.ctx, this.px, this.cityLife, sky?.time ?? 0, opts.now, opts.reduceMotion);
     drawFestivities(this.ctx, this.px, this.festivities, opts.now, opts.reduceMotion);
     drawMineFolk(this.ctx, this.px, map.buildings, (b) => !sim || sim.intact(b), opts.now, opts.reduceMotion, opts.looks, angled());
-    this.coverOverhangs(map);
+    this.coverOverhangs();
     // Up on their decks, over the overhangs that hide what walks behind.
     drawNestArchers(this.ctx, this.px, map.buildings, (b) => !sim || sim.intact(b), sim, opts.now, opts.reduceMotion, angled());
     opts.scenery?.(this.ctx, this.px);
@@ -1598,60 +1598,130 @@ export class DefendRenderer {
    * their lots (at `MASK` a cell), and the board as it stood before anyone
    * walked over it, copied back there over them (`snapOverhangs`,
    * `coverOverhangs`). */
-  private overhang: { cv: HTMLCanvasElement; version: number; map: CityMap | null } | null = null;
+  private overhang: { cv: HTMLCanvasElement; version: number; map: CityMap | null; cells: Uint8Array } | null = null;
+  private overhangScaled: { key: string; map: CityMap | null; cv: HTMLCanvasElement | null; box: Box | null; pieces: Box[] } | null = null;
+  private overhangActive: { cv: HTMLCanvasElement | null; box: Box | null; pieces: Box[] } | null = null;
   private overhangShot: HTMLCanvasElement | null = null;
-  private overhangPaste: HTMLCanvasElement | null = null;
   private overhangLive = false;
 
   /** The overhang mask for `map`: the standing art (bodies and outlines)
-   * outside every lot, repainted with the masks. */
+   * outside every lot, repainted with the masks, plus which board cells hold
+   * any overhang pixel so steady frames touch only those screen regions. */
   private overhangMask(map: CityMap) {
     let o = this.overhang;
-    if (o && o.version === this.masksVersion && o.map === map) return o.cv;
+    if (o && o.version === this.masksVersion && o.map === map) return o;
     const cv = o?.cv ?? document.createElement("canvas");
-    cv.width = this.bodyMask.width;
-    cv.height = this.bodyMask.height;
-    const c = cv.getContext("2d")!;
+    const w = this.bodyMask.width, h = this.bodyMask.height;
+    cv.width = w;
+    cv.height = h;
+    const c = cv.getContext("2d", { willReadFrequently: true })!;
     c.drawImage(this.bodyMask, 0, 0);
     c.drawImage(this.rimMask, 0, 0);
     for (const b of map.buildings) if (!b.hidden && !b.fence) c.clearRect(b.rect.x * MASK, b.rect.y * MASK, b.rect.w * MASK, b.rect.h * MASK);
-    o = this.overhang = { cv, version: this.masksVersion, map };
-    return cv;
+    const cells = o?.cells ?? new Uint8Array(CELL_COUNT);
+    cells.fill(0);
+    if (w && h) {
+      const px = new Uint32Array(c.getImageData(0, 0, w, h).data.buffer);
+      for (let cy = 0; cy < CELLS_H; cy++)
+        for (let cx = 0; cx < CELLS_W; cx++) {
+          let any = 0;
+          for (let y = cy * MASK; y < (cy + 1) * MASK && !any; y++) {
+            const row = y * w + cx * MASK;
+            for (let x = 0; x < MASK; x++) if (px[row + x]) { any = 1; break; }
+          }
+          if (any) cells[cellIndex(cx, cy)] = 1;
+        }
+    }
+    o = this.overhang = { cv, version: this.masksVersion, map, cells };
+    return o;
+  }
+
+  /** Screen-space scaled overhang mask and its non-overlapping 64px pieces,
+   * cached until the masks, map, viewport, board size or camera change. */
+  private overhangPlan(map: CityMap) {
+    const mask = this.overhangMask(map);
+    const w = this.canvas.width, h = this.canvas.height, { W, H } = this.board, m = this.ctx.getTransform();
+    const key = `${this.masksVersion}:${w}x${h}:${W}x${H}:${m.a},${m.b},${m.c},${m.d},${m.e},${m.f}`;
+    if (this.overhangScaled && this.overhangScaled.key === key && this.overhangScaled.map === map) return this.overhangScaled;
+    const CELL = 64;
+    let pieces: Box[];
+    if (m.b || m.c) {
+      pieces = w && h ? [{ x: 0, y: 0, w, h }] : [];
+    } else {
+      const cols = Math.ceil(w / CELL), rows = Math.ceil(h / CELL), on = new Uint8Array(cols * rows);
+      const sx = (W / CELLS_W) * m.a, sy = (H / CELLS_H) * m.d;
+      for (let cy = 0; cy < CELLS_H; cy++)
+        for (let cx = 0; cx < CELLS_W; cx++) {
+          if (!mask.cells[cellIndex(cx, cy)]) continue;
+          const x0 = cx * sx + m.e, x1 = (cx + 1) * sx + m.e, y0 = cy * sy + m.f, y1 = (cy + 1) * sy + m.f;
+          const a = Math.max(0, Math.floor((Math.floor(Math.min(x0, x1)) - 2) / CELL));
+          const b = Math.min(cols - 1, Math.floor((Math.ceil(Math.max(x0, x1)) + 2) / CELL));
+          const t = Math.max(0, Math.floor((Math.floor(Math.min(y0, y1)) - 2) / CELL));
+          const u = Math.min(rows - 1, Math.floor((Math.ceil(Math.max(y0, y1)) + 2) / CELL));
+          if (a <= b) for (let r = t; r <= u; r++) on.fill(1, r * cols + a, r * cols + b + 1);
+        }
+      pieces = cellPieces(on, cols, rows, CELL, { x: 0, y: 0, w, h });
+    }
+    if (!pieces.length) return (this.overhangScaled = { key, map, cv: this.overhangScaled?.cv ?? null, box: null, pieces });
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const p of pieces) {
+      if (p.x < x0) x0 = p.x;
+      if (p.y < y0) y0 = p.y;
+      if (p.x + p.w > x1) x1 = p.x + p.w;
+      if (p.y + p.h > y1) y1 = p.y + p.h;
+    }
+    const box: Box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    const cv = this.overhangScaled?.cv ?? document.createElement("canvas");
+    if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+    const c = cv.getContext("2d")!;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = "source-over";
+    c.clearRect(0, 0, w, h);
+    c.setTransform(m);
+    c.imageSmoothingEnabled = false;
+    c.drawImage(mask.cv, 0, 0, W, H);
+    return (this.overhangScaled = { key, map, cv, box, pieces });
   }
 
   /** Angle view: keeps the board as it stands before the walkers are drawn. */
-  private snapOverhangs() {
+  private snapOverhangs(map: CityMap) {
     this.overhangLive = angled() && !!this.bodyMask.width;
+    this.overhangActive = null;
     if (!this.overhangLive) return;
-    const w = this.canvas.width, h = this.canvas.height;
+    const plan = this.overhangPlan(map);
+    if (!plan.box || !plan.cv || !plan.pieces.length) return;
+    this.overhangActive = plan;
+    const { box, pieces } = plan, w = this.canvas.width, h = this.canvas.height;
     const shot = (this.overhangShot ??= document.createElement("canvas"));
-    if (shot.width !== w || shot.height !== h) { shot.width = w; shot.height = h; }
+    const cw = Math.min(w, Math.ceil(box.w / 64) * 64), ch = Math.min(h, Math.ceil(box.h / 64) * 64);
+    if (shot.width < box.w || shot.width > cw * 2 || shot.width > w) shot.width = cw;
+    if (shot.height < box.h || shot.height > ch * 2 || shot.height > h) shot.height = ch;
     const c = shot.getContext("2d")!;
-    c.clearRect(0, 0, w, h);
-    c.drawImage(this.canvas, 0, 0);
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = "source-over";
+    // `this.canvas` is opaque (alpha: false), so each 1:1 piece copy overwrites all pixels without clearing.
+    for (const p of pieces) c.drawImage(this.canvas, p.x, p.y, p.w, p.h, p.x - box.x, p.y - box.y, p.w, p.h);
   }
 
   /** Angle view: the lifted buildings drawn back over whoever walks behind
    * them (their outlines, drawn later, still show through, as in an RTS). */
-  private coverOverhangs(map: CityMap) {
-    if (!this.overhangLive || !this.overhangShot) return;
-    const w = this.canvas.width, h = this.canvas.height, { W, H } = this.board;
-    const paste = (this.overhangPaste ??= document.createElement("canvas"));
-    if (paste.width !== w || paste.height !== h) { paste.width = w; paste.height = h; }
-    const c = paste.getContext("2d")!;
+  private coverOverhangs() {
+    const plan = this.overhangActive;
+    if (!this.overhangLive || !this.overhangShot || !plan?.box || !plan.cv || !plan.pieces.length) return;
+    const { box, pieces, cv } = plan;
+    const c = this.overhangShot.getContext("2d")!;
+    c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.globalCompositeOperation = "source-over";
-    c.clearRect(0, 0, w, h);
-    c.setTransform(this.ctx.getTransform());
-    c.imageSmoothingEnabled = false;
-    c.drawImage(this.overhangMask(map), 0, 0, W, H);
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.globalCompositeOperation = "source-in";
-    c.drawImage(this.overhangShot, 0, 0);
-    c.globalCompositeOperation = "source-over";
+    c.beginPath();
+    for (const p of pieces) c.rect(p.x - box.x, p.y - box.y, p.w, p.h);
+    c.clip();
+    // destination-in(src=mask, dst=board) === source-in(src=board, dst=mask), masking shot in place.
+    c.globalCompositeOperation = "destination-in";
+    c.drawImage(cv, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+    c.restore();
     this.ctx.save();
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.ctx.drawImage(paste, 0, 0);
+    for (const p of pieces) this.ctx.drawImage(this.overhangShot, p.x - box.x, p.y - box.y, p.w, p.h, p.x, p.y, p.w, p.h);
     this.ctx.restore();
   }
   /** The lighting was drawn this frame (its glow is current). */
