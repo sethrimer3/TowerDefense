@@ -163,6 +163,7 @@ export class SiegePage {
           this.sim = this.make();
           if (!this.sim.start()) {
             this.notice = t("siege.buyInfantry");
+            play("actionError");
             this.render();
             return;
           }
@@ -247,6 +248,7 @@ export class SiegePage {
       if (this.sim.phase === "build") {
         if (!this.sim.start()) {
           this.notice = t("siege.buyInfantry");
+          play("actionError");
           this.refresh();
           return;
         }
@@ -314,6 +316,7 @@ export class SiegePage {
     if (!this.rewarded && (this.sim.phase === "won" || this.sim.phase === "lost")) {
       this.rewarded = true;
       if (settleRaid(this.host.save().siege!, this.sim.phase === "won")) this.host.store();
+      play(this.sim.phase === "won" ? "siegeVictory" : "siegeDefeat");
       if(this.sim.phase==='won'){
         this.victory=new SiegeVictory(this.sim.map,this.sim.raid.defense.hp,this.host.save().siege!.raid.castle.seed,this.host.save().settings.reduceMotion,[...(this.flags?.poles.filter(p=>p.snapped===undefined)??[]),...(this.flags?.dropped??[]),...this.sim.raid.defense.soldiers.filter(u=>u.kind==='flagBearer')]);
         play('keepFall');this.spellBar?.cancel();

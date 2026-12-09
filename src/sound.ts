@@ -99,7 +99,14 @@ export type Cue =
   | "gateOpen" | "gateClose" | "plasmaCharge" | "plasmaDischarge" | "siegeHorn"
   | "pickaxe" | "anvil" | "pageTurn" | "bookSlide" | "bucketSplash" | "oreCartDump"
   | "sandHit" | "sandGrit" | "sandScuff" | "iceSkid" | "heavyFootfall"
-  | "burrowRumble" | "burrowEmergence" | "masonryCrack" | "gateTimberSplit";
+  | "burrowRumble" | "burrowEmergence" | "masonryCrack" | "gateTimberSplit"
+  // Guns, slings, javelins and rockets (each falls back to the bow).
+  | "pistolShot" | "musketShot" | "gatlingBurst" | "sniperShot" | "rocketLaunch" | "slingRelease" | "javelinThrow"
+  // The enemy: deaths, blows, and the Blight's own noises.
+  | "darklingDeath" | "blobDeath" | "blobMerge" | "armoredDeath" | "iceEnemyDeath" | "bossDeath" | "clawHit" | "lifeDrain"
+  | "spiderSkitter" | "flierBuzz" | "flierScreech" | "fortressGrind" | "boatCreak" | "corePulse" | "coreBurst" | "portalArrival"
+  | "houseHit" | "wallHit" | "darkCast" | "snowStep" | "scaffold" | "rebuilt" | "waveDrum" | "dusk" | "dawn"
+  | "siegeVictory" | "siegeDefeat" | "actionError";
 
 const rand = stream("effects");
 let enabled: () => boolean = () => true;
@@ -449,6 +456,12 @@ const GAP: Partial<Record<Cue, number>> = {
   pickaxe: 520, anvil: 550, pageTurn: 1400, bookSlide: 750, bucketSplash: 650, oreCartDump: 650,
   sandHit: 110, sandGrit: 210, sandScuff: 290, iceSkid: 360, heavyFootfall: 245,
   burrowRumble: 800, burrowEmergence: 500, masonryCrack: 420, gateTimberSplit: 420,
+  pistolShot: 90, musketShot: 140, gatlingBurst: 450, sniperShot: 260, rocketLaunch: 380, slingRelease: 120, javelinThrow: 140,
+  darklingDeath: 110, blobDeath: 160, blobMerge: 700, armoredDeath: 260, iceEnemyDeath: 220, bossDeath: 1500,
+  clawHit: 120, lifeDrain: 2200, spiderSkitter: 3200, flierBuzz: 1500, flierScreech: 1400, fortressGrind: 4500,
+  boatCreak: 5500, corePulse: 2600, coreBurst: 600, portalArrival: 1800, houseHit: 160, wallHit: 160, darkCast: 160,
+  snowStep: 290, scaffold: 700, rebuilt: 500, waveDrum: 1500, dusk: 3000, dawn: 3000, siegeVictory: 2000, siegeDefeat: 2000,
+  actionError: 250,
 };
 
 /** The cues that play a recording: which, how loud (the files are all
@@ -525,6 +538,42 @@ const reviewCue: Partial<Record<Cue, readonly [number, number, ...string[]]>> = 
   burrowEmergence: [0.49, 1.35, "battle/burrow-emergence"],
   masonryCrack: [0.43, 1.05, "impacts/masonry-crack"],
   gateTimberSplit: [0.44, 1.05, "gates/gate-timber-split"],
+  pistolShot: [0.34, 0.6, "projectiles/black-powder-pistol"],
+  musketShot: [0.38, 0.9, "projectiles/musket-shot"],
+  gatlingBurst: [0.3, 0.9, "projectiles/gatling-burst"],
+  sniperShot: [0.42, 0.95, "projectiles/sniper-distant-shot"],
+  rocketLaunch: [0.32, 1.4, "projectiles/rocket-launch"],
+  slingRelease: [0.3, 0.45, "projectiles/sling-release"],
+  javelinThrow: [0.32, 0.45, "projectiles/javelin-throw"],
+  darklingDeath: [0.3, 0.7, "enemies/darkling-death"],
+  blobDeath: [0.34, 0.65, "enemies/blob-death"],
+  blobMerge: [0.28, 1.0, "enemies/blob-merge"],
+  armoredDeath: [0.36, 0.5, "enemies/armored-death"],
+  iceEnemyDeath: [0.36, 0.62, "enemies/ice-enemy-death"],
+  bossDeath: [0.5, 3.5, "enemies/boss-death-roar"],
+  clawHit: [0.3, 0.6, "enemies/claw-hit"],
+  lifeDrain: [0.26, 2.0, "magic/life-drain"],
+  spiderSkitter: [0.3, 2.2, "enemies/spider-skitter"],
+  flierBuzz: [0.2, 1.4, "enemies/flier-wing-buzz"],
+  flierScreech: [0.28, 0.85, "enemies/flier-screech"],
+  fortressGrind: [0.34, 3.0, "enemies/fortress-grind"],
+  boatCreak: [0.24, 2.4, "ambience/boat-creak"],
+  corePulse: [0.3, 1.6, "magic/blight-core-pulse"],
+  coreBurst: [0.45, 1.45, "magic/blight-core-burst"],
+  portalArrival: [0.22, 1.6, "magic/portal-arrival"],
+  houseHit: [0.3, 0.5, "impacts/house-hit-wood"],
+  wallHit: [0.3, 0.6, "impacts/wall-hit-stone"],
+  darkCast: [0.3, 1.55, "magic/dark-cast"],
+  snowStep: [0.22, 0.6, "biomes/snow-step"],
+  scaffold: [0.34, 0.85, "city/scaffold-clatter"],
+  rebuilt: [0.36, 0.8, "city/rebuild-thump"],
+  waveDrum: [0.36, 2.2, "battle/wave-drum-roll"],
+  dusk: [0.38, 1.45, "ambience/dusk-bell"],
+  dawn: [0.3, 2.2, "ambience/dawn-rooster"],
+  siegeVictory: [0.45, 3.5, "battle/siege-victory"],
+  siegeDefeat: [0.45, 2.1, "battle/siege-defeat"],
+  actionError: [0.34, 0.57, "ui/action-error"],
+  muster: [0.32, 2.6, "battle/troop-march"],
 };
 
 const REVIEW_SAMPLES = new Map(Object.entries(reviewCue).map(([cue, [gain, seconds, ...prefixes]]) =>
@@ -542,6 +591,9 @@ const FALLBACK: Partial<Record<Cue, Cue>> = {
   ballistaHit: "arrowHit", swordHit: "punch", spearHit: "punch",
   woodenShieldHit: "arrowHit", metalShieldHit: "arrowHit", armorHit: "arrowHit",
   forestHit: "earthHit", sandHit: "gravelHit",
+  pistolShot: "arrow", musketShot: "arrow", gatlingBurst: "arrow", sniperShot: "arrow", rocketLaunch: "arrow",
+  slingRelease: "arrow", javelinThrow: "arrow", darkCast: "zap", siegeVictory: "record", siegeDefeat: "fallen",
+  actionError: "hiss",
 };
 
 function playReviewedSample(ac: AudioContext, cue: Cue, loudness: number): boolean {

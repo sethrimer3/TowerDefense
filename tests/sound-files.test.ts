@@ -69,7 +69,7 @@ test("desert ground reports impact and grit, while a real skid reports one scrap
   assert.deepEqual([...events], [["iceSkid", 1]]);
 });
 
-test("a standing gate and the keep each give one distinct half-health warning", () => {
+test("a standing gate and the keep are heard at each blow, with one distinct half-health warning", () => {
   const start = defaultLayout(), { tx, ty } = start.keep;
   const layout = placeGate(placeCityTile(start, tx, ty - 1)!, { tx, ty: ty - 1, side: "n" })!;
   const sim = new DefendSim(generateCity(fitLayout(layout), 11), defaultDefendSave().levels, 11);
@@ -79,8 +79,17 @@ test("a standing gate and the keep each give one distinct half-health warning", 
     sim.damageBuilding(id, sim.maxHp[id] * .6);
     sim.damageBuilding(id, sim.maxHp[id] * .1);
   }
-  assert.deepEqual([...events], [["gateTimberSplit", 1], ["masonryCrack", 1]]);
+  assert.deepEqual([...events], [["houseHit", 2], ["gateTimberSplit", 1], ["wallHit", 2], ["masonryCrack", 1]]);
   events.clear();
   sim.damageBuilding(gate.id, sim.maxHp[gate.id]);
   assert.equal(events.size, 0);
+});
+
+test("rebuilding is heard as scaffolding going up and a final thump", () => {
+  const sim = new DefendSim(generateCity(fitLayout(defaultLayout()), 11), defaultDefendSave().levels, 11);
+  const b = sim.map.buildings.find((o) => o.kind === "house" && o.cells.length > 1)!;
+  sim.damageBuilding(b.id, sim.maxHp[b.id]);
+  const events = battleSoundEvents(sim);
+  for (const cell of b.cells) sim.rebuildCell(cell);
+  assert.deepEqual([...events], [["scaffold", 1], ["rebuilt", 1]]);
 });

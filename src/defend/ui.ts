@@ -304,6 +304,8 @@ export class DefendPage {
   private weatherArea: AreaId = "moss";
   /** How far night has fallen (0–1); it follows boss waves. */
   private night = 0;
+  /** Where the night was heading last frame (0 day, 1 night). */
+  private nightTarget = 0;
   /** The battle's sounds, cued from what each frame brings. */
   private sounds = new BattleSound();
   /** Abandon needs a second click within a few seconds. */
@@ -433,6 +435,12 @@ export class DefendPage {
     const sim = this.sim;
     const fighting = !!sim && this.phase !== "build" && isBossWave(sim.wave) && (sim.spawnQueue.length > 0 || sim.enemies.length > 0 || this.phase === "over");
     const target = fighting ? 1 : 0;
+    // A distant bell as night falls; a rooster once a boss wave is won.
+    if (target !== this.nightTarget) {
+      this.nightTarget = target;
+      if (target) play("dusk");
+      else if (sim && !sim.lost && this.phase !== "over") play("dawn");
+    }
     const step = dt / NIGHT_FADE_SECONDS;
     this.night = target > this.night ? Math.min(target, this.night + step) : Math.max(target, this.night - step);
   }
@@ -460,6 +468,7 @@ export class DefendPage {
       muffle: 0,
       mine: under ? 0.5 : 0,
       land: green ? "forest" : cold ? "frozen" : area.id === "desert" ? "desert" : undefined,
+      blight: this.phase === "sim" && this.sim?.blobs && this.sim.enemies.some((e) => e.kind === "blightCore" && e.hp > 0) ? 1 : 0,
     };
   }
 
@@ -742,7 +751,7 @@ export class DefendPage {
   /** A placement turned away for want of room: the pill shakes. */
   private refusePopulation() {
     this.setMessage(POPULATION_FULL, 2);
-    play("hiss");
+    play("actionError");
     replay(this.root.querySelector(".defend-pop"), "refused");
   }
 
@@ -1510,8 +1519,10 @@ export class DefendPage {
         if (isBossWave(ev.wave)) {
           this.proclaim(`Boss wave ${ev.wave}! Night falls as ${ev.wave > 10 ? `${ev.wave / 10} warlords approach` : "a warlord approaches"}…`, 4, "dread");
           play("horn");
+        } else {
+          play("waveDrum");
+          if (!this.message) this.setMessage(`Wave ${ev.wave}`, 1.5);
         }
-        else if (!this.message) this.setMessage(`Wave ${ev.wave}`, 1.5);
       } else if (ev.type === "lost") this.endRun();
     }
   }
