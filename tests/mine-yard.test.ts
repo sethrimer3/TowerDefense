@@ -46,3 +46,13 @@ test("each building casts its own shadow and the yard between them none", () => 
     assert.ok(solid(yard, i));
   }
 });
+
+test("the fence stands until every building reaches level 2", async () => {
+  const { mineFenced } = await import("../src/defend/mine-yard.ts");
+  assert.equal(mineFenced(mineLevels("m11111")), true);
+  assert.equal(mineFenced(mineLevels("m52222")), false);
+  assert.equal(mineFenced(mineLevels("m55515")), true);
+  // Without the fence nothing casts a shadow at the yard's edge.
+  const r = mineRelief(mineLevels("m22222"));
+  for (let x = 0; x < S; x++) assert.equal(r[1 * S + x], 0);
+});

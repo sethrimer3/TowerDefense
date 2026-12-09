@@ -16,7 +16,7 @@ import { TILE_ICON_CELLS, cityTilePixels } from "./tile-art.ts";
 import { hash, hash01 } from "./grid.ts";
 import { ART } from "./park-art.ts";
 import { damage, drawSprite, maskMode, pixels as damagePixels, sprite, spriteCanvas } from "./damage-art.ts";
-import { MINE_CELLS, MINE_DRAW_ORDER, MINE_PARTS, mineFence, mineGroundPixels, mineLevels, minePartAngled, minePartPixels } from "./mine-yard.ts";
+import { MINE_CELLS, MINE_DRAW_ORDER, MINE_PARTS, mineFence, mineFenced, mineGroundPixels, mineLevels, minePartAngled, minePartPixels } from "./mine-yard.ts";
 import { ART_NAMES, artOverride, hasArtOverride } from "./art-overrides.ts";
 import { onPixelArt, pixelKey } from "./pixel-sprites.ts";
 
@@ -71,7 +71,8 @@ function paintMineYard(c: CanvasRenderingContext2D, box: ArtBox, stage: number, 
   // are kept dark by the torchlight's mask.
   if (!maskMode()) drawSprite(c, sprite(`mine:ground:${pixelKey()}`, n, n, mineGroundPixels, false), x, y, w, h);
   const fence = mineFence(), ox = box.x / box.px, oy = box.y / box.px;
-  drawFenceSections(c, box.px, fence.sections.map((f) => ({ x1: ox + f.x1, y1: oy + f.y1, x2: ox + f.x2, y2: oy + f.y2, broken: false })), false, undefined, angle, fence.posts.map((q) => ({ x: ox + q.x, y: oy + q.y })));
+  // The fence comes down once every building stands at level 2.
+  if (mineFenced(levels)) drawFenceSections(c, box.px, fence.sections.map((f) => ({ x1: ox + f.x1, y1: oy + f.y1, x2: ox + f.x2, y2: oy + f.y2, broken: false })), false, undefined, angle, fence.posts.map((q) => ({ x: ox + q.x, y: oy + q.y })));
   for (const part of MINE_DRAW_ORDER) {
     const lv = levels[part], hit = hash(seed, MINE_PARTS.indexOf(part), 0x3e2);
     if (angle) {
