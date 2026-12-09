@@ -3,7 +3,9 @@
  * In a Defend battle whose sim has the keep's guards (`Bonuses.watch`,
  * `city-watch.ts`), the watchmen hand over to them: they muster the battle's
  * guards where they stand (`watchmenAt`), stay out of sight while it lasts
- * and follow the guards about, so they walk on from where the guards were. */
+ * and follow the guards about, so they walk on from where the guards were.
+ * They keep to the park fences (`fenced`): into a fenced park and out of it
+ * only through its gate, or where the battle has broken the fence. */
 import { CellType, type Building, type CityMap } from './citygen.ts';
 import { CELL_COUNT, CELLS_W, CELLS_H, cellIndex, cellInBounds, sideCells, hash01 } from './grid.ts';
 import { cellAt, cellCenter, findPath } from './pathing.ts';
@@ -11,13 +13,14 @@ import type { DefendSim } from './sim.ts';
 import { boulderPlan } from './forest.ts';
 import { gatePassage } from './gates.ts';
 import { PERSON_TORCH_STRENGTH, torchLevel } from './city-torches.ts';
+import type { FenceSection } from './fences.ts';
 export type Resident = {
   id: number; role: 'townsfolk' | 'watchman'; x: number; y: number; size: number;
   mode: 'indoors' | 'walk' | 'shelter' | 'escape' | 'gone'; hidden: boolean;
   path: number[]; wait: number; turn: number; target?: number; exit?: {x:number;y:number};
 };
 type Door = { building: Building; cell: number; x: number; y: number };
-export const CITY_LIFE = { townsfolk: 16, watchmen: 6, speed: .8, run: 2.4, threat: 6, outside: 5 } as const;
+export const CITY_LIFE = { townsfolk: 16, watchmen: 6, speed: .8, run: 2.4, threat: 6, outside: 5, stroll: .3 } as const;
 export class CityLife {
   readonly people: Resident[] = [];
   readonly solid = new Uint8Array(CELL_COUNT);
@@ -29,6 +32,14 @@ export class CityLife {
   private doors: Door[] = [];
   private interior: number[] = [];
   private exterior: number[] = [];
+  /** Open park cells inside the walls, for a stroll. */
+  private parks: number[] = [];
+  /** Each cell's fenced park (its first fence's index + 1), 0 outside one. */
+  private zone = new Int32Array(CELL_COUNT);
+  /** Fence sections by the park cell and the cell beyond them. */
+  private rails = new Map<number, FenceSection>();
+  private fences: readonly FenceSection[] | null = null;
+  private readonly stepOk = (from: number, to: number) => this.crossable(from, to);
   private clock = 0;
   private sampled = -Infinity;
   private enemyPresent = false;
@@ -52,7 +63,7 @@ export class CityLife {
     const key = `${sim?.mapVersion ?? -1}:${forest}`;
     if (!fresh && sim === this.sim && key === this.version) return;
     this.map = map; this.sim = sim; this.version = key;
-    this.solid.fill(0); this.interior = []; this.exterior = [];
+    this.solid.fill(0); this.interior = []; this.exterior = []; this.parks = [];
     for (let i=0;i<CELL_COUNT;i++) this.solid[i] = map.type[i] === CellType.WATER || map.type[i] === CellType.HOUSE || map.type[i] === CellType.STRUCT || map.type[i] === CellType.WALL ? 1 : 0;
     if (sim) this.solid.set(sim.ownSolid);
     for (const b of map.buildings) if (b.kind === 'gate') for (const i of b.cells) this.solid[i] = 0;
@@ -62,6 +73,7 @@ export class CityLife {
     for (let i=0;i<CELL_COUNT;i++) {
       if (!map.city[i]) this.inside[i] = 1;
       if (!this.solid[i] && map.city[i]) this.interior.push(i);
+      if (!this.solid[i] && map.city[i] && map.type[i] === CellType.PARK) this.parks.push(i);
     }
     this.doors = [];
     for (const b of map.buildings) {
@@ -97,6 +109,40 @@ export class CityLife {
         this.people.push({id:900000+n,role,x:d.x,y:d.y,size:.35,mode:'indoors',hidden:true,path:[],wait:edited?.5+n*.1:n*.35,turn:0});
       }
     } else for(const p of this.people) { p.path=[]; p.wait=0; }
+  }
+
+  /** The park fences as the renderer keeps them (`Fences.sections`),
+   * broken or not: no one walks through a standing section. */
+  fenced(sections: readonly FenceSection[]) {
+    if (sections === this.fences) return;
+    this.fences = sections; this.zone.fill(0); this.rails.clear();
+    const map = this.map, park = (i: number) => !!map && (map.type[i] === CellType.PARK || map.type[i] === CellType.WATER);
+    sections.forEach((sec, n) => {
+      const c = cellAt((sec.x1 + sec.x2) / 2, (sec.y1 + sec.y2) / 2);
+      if (sec.out !== undefined && sec.out >= 0) this.rails.set(c * CELL_COUNT + sec.out, sec);
+      if (this.zone[c] || !park(c)) return;
+      const cells = [c]; this.zone[c] = n + 1;
+      for (let h = 0; h < cells.length; h++) {
+        const x = cells[h] % CELLS_W, y = (cells[h] - x) / CELLS_W;
+        for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+          if (!cellInBounds(x + dx, y + dy)) continue;
+          const k = cellIndex(x + dx, y + dy);
+          if (!this.zone[k] && park(k)) { this.zone[k] = n + 1; cells.push(k); }
+        }
+      }
+    });
+    for (const p of this.people) p.path = [];
+  }
+  /** Whether a step between neighbouring cells crosses no standing fence:
+   * within one side of it, or straight through its gate or a break. */
+  private crossable(from: number, to: number) {
+    const a = this.zone[from], b = this.zone[to];
+    if (a === b) return true;
+    if (a && b) return false;
+    const d = Math.abs(to - from);
+    if (d !== 1 && d !== CELLS_W) return false;
+    const sec = a ? this.rails.get(from * CELL_COUNT + to) : this.rails.get(to * CELL_COUNT + from);
+    return !sec || sec.broken;
   }
 
   private danger(p: {x:number;y:number}) {
@@ -156,13 +202,18 @@ export class CityLife {
 
   private route(p: Resident, target: {x:number;y:number}, mask: Uint8Array) {
     if(this.routeBudget--<=0) return false;
-    const path=findPath(mask,p,target,{maxCost:CELL_COUNT,maxNodes:4000});
+    const path=findPath(mask,p,target,{maxCost:CELL_COUNT,maxNodes:4000,step:this.fences?.length?this.stepOk:undefined});
     if(!path) return false;
     p.path=path;return true;
   }
   private pick(p: Resident) {
     const seed=hash01(p.id,p.turn++,2802);
     if(p.role==='townsfolk') {
+      // Now and then a stroll in a park, in by its gate.
+      if(this.parks.length && hash01(p.id,p.turn,2803)<CITY_LIFE.stroll) {
+        const to=cellCenter(this.parks[Math.floor(seed*this.parks.length)]);
+        if(this.route(p,to,this.inside)){delete p.target;p.mode='walk';p.wait=2+seed*4;return true;}
+      }
       for(let k=0;k<3 && this.doors.length;k++) {
         const d=this.doors[(Math.floor(seed*this.doors.length)+k)%this.doors.length];
         if(Math.hypot(d.x-p.x,d.y-p.y)<.5)continue;

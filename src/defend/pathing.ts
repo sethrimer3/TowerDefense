@@ -102,17 +102,20 @@ export type PathLimits = {
   maxCost: number;
   /** Cells expanded before giving up. */
   maxNodes?: number;
+  /** Whether a step from cell `from` to its neighbour `to` may be taken
+   * (a park fence between them); absent, every open step may. */
+  step?: (from: number, to: number) => boolean;
 };
 
 /** A* over open cells (8-way, no corner cutting). Returns cell indices from
  * the start's neighbour up to the goal cell, [] when already there, or null
  * when the goal is solid or out of reach within the limits. */
-export function findPath(solid: Uint8Array, from: Point, to: Point, { maxCost, maxNodes = 4000 }: PathLimits): number[] | null {
+export function findPath(solid: Uint8Array, from: Point, to: Point, { maxCost, maxNodes = 4000, step }: PathLimits): number[] | null {
   const start = cellAt(from.x, from.y),
     goal = cellAt(to.x, to.y);
   if (solid[goal]) return null;
   if (start === goal) return [];
-  return new AStar(solid, start, goal).search(maxCost, maxNodes);
+  return new AStar(solid, start, goal, step).search(maxCost, maxNodes);
 }
 
 class AStar {
@@ -126,6 +129,7 @@ class AStar {
     private solid: Uint8Array,
     private start: number,
     private goal: number,
+    private step?: (from: number, to: number) => boolean,
   ) {
     this.gx = goal % CELLS_W;
     this.gy = (goal - this.gx) / CELLS_W;
@@ -175,7 +179,8 @@ class AStar {
       ny = y + dy;
     if (!cellInBounds(nx, ny)) return -1;
     const n = cellIndex(nx, ny);
-    return this.solid[n] || cutsCorner(this.solid, x, y, dx, dy) ? -1 : n;
+    if (this.solid[n] || cutsCorner(this.solid, x, y, dx, dy)) return -1;
+    return this.step && !this.step(cellIndex(x, y), n) ? -1 : n;
   }
 
   private route() {

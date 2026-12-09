@@ -628,7 +628,7 @@ test('park fences: ringing each park, with a gate; trampled or blasted into fadi
   fences.sync(map);
   const s = fences.sections[0];
   const mx = (s.x1 + s.x2) / 2, my = (s.y1 + s.y2) / 2;
-  const fake: any = { time: 0, enemies: [{ kind: 'orc', x: mx, y: my }], effects: [] };
+  const fake: any = { time: 0, enemies: [{ kind: 'orc', x: mx, y: my }], soldiers: [], effects: [] };
   fences.update(fake);
   assert.equal(s.broken, true, 'an enemy walking across snaps it');
   assert.ok(fences.splinters.length >= 6, 'into splinters');

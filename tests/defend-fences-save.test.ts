@@ -96,7 +96,7 @@ function fenceRun(maps: CityMap[], rnd: () => number): string {
     if (roll > 0.98) for (let i = 0; i < 205; i++) effects.push({ kind: "boom", x: -50, y: -50, t: 0, r: 0.1, seed: blast++ });
     const dt = rnd();
     time += dt < 0.05 ? -0.3 : dt < 0.1 ? 1.2 : dt * 0.2;
-    fences.update({ time, enemies, effects } as any);
+    fences.update({ time, enemies, soldiers: [], effects } as any);
     h.update(`# ${step} ${digest(fences.sections.map((s) => s.broken))} ${digest(fences.splinters)}\n`);
     if (step % 7 === 0) fences.draw(c, [4, 9, 16, 33][step % 4]);
   }

@@ -11,8 +11,9 @@
  * - **frolic:** now and then a young one skips off a short way and back;
  * - **rest:** at night they lie down, the young beside their mothers;
  * - **flee:** an enemy coming near sends them running from it. The park's
- *   fence holds them in while it stands; once any section of it is broken
- *   they bolt out through the gaps and roam loose about the city;
+ *   fence holds them in while most of it stands; once a share of it is
+ *   broken (rolled for each park, `LIVESTOCK.panic`) they bolt out through
+ *   the gaps, enemy or no, and roam loose about the city;
  * - **dead:** any hit kills them outright: an enemy walking into one, or a
  *   blast reaching it. The body lies a while, then fades. */
 import { parkClimate, type ParkClimate } from "./park-look.ts";
@@ -77,6 +78,9 @@ export type Animal = {
 export const LIVESTOCK = {
   walk: 0.16, follow: 0.32, frolic: 0.55, flee: 1.5, babyFlee: 1.3,
   shy: 2.6, corpse: 12, fade: 3, max: 64,
+  /** The least and most share of a park's fence broken before its herd
+   * bolts (each park rolls its own between them). */
+  panic: [0.1, 0.6],
 } as const;
 /** How far from its centre an animal is touched, and keeps off a fence (cells). */
 export const RADIUS = { adult: 0.17, baby: 0.1 } as const;
@@ -93,7 +97,7 @@ export type LivestockFrame<E extends { x: number; y: number } = Threat> = {
   night: number; enemies: readonly E[]; threat?: (e: E) => Threat | null; blasts: readonly Blast[]; still: boolean;
 };
 
-type Park = { id: number; cells: number[]; grass: number[]; sections: FenceSection[] };
+type Park = { id: number; cells: number[]; grass: number[]; sections: FenceSection[]; panic: number };
 
 const radius = (a: Animal) => (a.baby ? RADIUS.baby : RADIUS.adult);
 
@@ -142,6 +146,7 @@ export class Livestock {
     const old = this.parks;
     this.parks = new Map();
     for (const park of findParks(map, this.parkOf, fences)) {
+      park.panic = old.get(park.id)?.panic ?? this.panicShare();
       park.grass = park.cells.filter((c) => map.type[c] === CellType.PARK && this.dry((c % CELLS_W) + 0.5, Math.floor(c / CELLS_W) + 0.5, 0.05));
       this.parks.set(park.id, park);
     }
@@ -154,6 +159,7 @@ export class Livestock {
   /** Back to full herds in their parks, for a new battle or after one: the
    * dead are gone and the loose brought home. */
   restock() {
+    for (const park of this.parks.values()) park.panic = this.panicShare();
     const hurt = new Set(this.animals.filter((a) => a.state === "dead" || a.loose).map((a) => a.park));
     this.animals = this.animals.filter((a) => !hurt.has(a.park));
     for (const id of hurt) {
@@ -258,9 +264,19 @@ export class Livestock {
     return true;
   }
 
-  /** Whether any section of park `id`'s fence is down. */
-  private breached(id: number) {
-    return !!this.parks.get(id)?.sections.some((s) => s.broken);
+  /** A share of fence, between `LIVESTOCK.panic`'s, that a herd bolts at. */
+  private panicShare() {
+    const [lo, hi] = LIVESTOCK.panic;
+    return lo + this.rand() * (hi - lo);
+  }
+
+  /** Whether enough of park `id`'s fence is down for its herd to bolt. */
+  breached(id: number) {
+    const park = this.parks.get(id);
+    if (!park?.sections.length) return false;
+    let broken = 0;
+    for (const s of park.sections) if (s.broken) broken++;
+    return broken > 0 && broken >= park.panic * park.sections.length;
   }
 
   /** May the animal leave its park now: loose already, or fleeing through a broken fence. */
@@ -281,6 +297,7 @@ export class Livestock {
       a.left -= dt;
       const threat = nearest(a, near);
       if (threat) this.flee(a, threat);
+      else if (!a.loose && this.breached(a.park)) this.bolt(a);
       else if (a.state === "flee") this.settle(a);
       else if (f.night > 0.5) this.rest(a);
       else if (a.baby && a.mother && a.mother.state !== "dead") this.young(a);
@@ -387,6 +404,30 @@ export class Livestock {
     a.ty = to.y;
   }
 
+  /** The fence down: out through the nearest gap it can run straight to,
+   * or away from the middle of the park till one opens up. */
+  private bolt(a: Animal) {
+    const reached = Math.hypot(a.tx - a.x, a.ty - a.y) < 0.1;
+    if (a.state === "flee" && a.left > 0 && !reached) return;
+    const park = this.parks.get(a.park)!;
+    const gaps = park.sections
+      .filter((s) => s.broken && s.out !== undefined && s.out >= 0)
+      .map((s) => ({ x: (s.out! % CELLS_W) + 0.5, y: Math.floor(s.out! / CELLS_W) + 0.5 }))
+      .sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y));
+    for (const g of gaps)
+      if (this.fits(a, g.x, g.y, true) && this.clear(a, g.x, g.y, true)) {
+        a.state = "flee";
+        a.left = 3;
+        a.tx = g.x;
+        a.ty = g.y;
+        return;
+      }
+    let cx = 0, cy = 0;
+    for (const c of park.cells) (cx += c % CELLS_W), (cy += Math.floor(c / CELLS_W));
+    const n = park.cells.length;
+    this.flee(a, { x: cx / n + 0.5 + (this.rand() - 0.5) * 0.2, y: cy / n + 0.5 + (this.rand() - 0.5) * 0.2, size: 0 });
+  }
+
   /** The danger gone: catch breath, then graze again. */
   private settle(a: Animal) {
     a.tx = a.x;
@@ -464,7 +505,7 @@ function findParks(map: CityMap, parkOf: Int32Array, fences: readonly FenceSecti
         }
       }
     }
-    out.push({ id: start, cells, grass: [], sections: [] });
+    out.push({ id: start, cells, grass: [], sections: [], panic: 1 });
   }
   const byId = new Map(out.map((p) => [p.id, p]));
   for (const s of fences) {
