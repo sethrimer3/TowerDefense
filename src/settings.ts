@@ -147,6 +147,10 @@ export const SETTINGS = {
   extraTabs: { kind: "toggle", default: false, page: { id: "extra-tabs", label: "Siege and Shop tabs" } },
   /** A red dot on the Shop (or Settings) tab while an ad is ready. */
   adNotify: { kind: "toggle", default: true, page: { id: "ad-notify", label: "Notify me when ad is ready" } },
+  /** Which buildings wear their badges on the board (`badge-art.ts`): halls
+   * always and towers only while the build menu is open, everything always,
+   * halls but never towers, or none. */
+  buildingBadges: { kind: "choice", default: "build", choices: [["build", "Towers while building"], ["always", "Always"], ["halls", "Not on towers"], ["never", "Never"]], page: { id: "building-badges", label: "Building icons" } },
 } as const satisfies Record<string, Setting>;
 
 export type SettingKey = keyof typeof SETTINGS;

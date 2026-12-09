@@ -30,3 +30,17 @@ test("each rank changes the badge, and badges sit centred on any lot", () => {
     assert.equal(new Set(ranks).size, 4, `${id}'s ranks differ`);
   }
 });
+
+test("the Building icons setting decides which badges the board shows", async () => {
+  const { setBadgeScene, badgeOnBoard } = await import("../src/defend/badge-art.ts");
+  const shown = (mode: "build" | "always" | "halls" | "never", build: boolean) => {
+    setBadgeScene({ build, mode });
+    return [badgeOnBoard(4, 4), badgeOnBoard(2, 2)];
+  };
+  assert.deepEqual(shown("build", true), [true, true], "towers while the build menu is open");
+  assert.deepEqual(shown("build", false), [true, false], "halls only in play");
+  assert.deepEqual(shown("always", false), [true, true]);
+  assert.deepEqual(shown("halls", true), [true, false]);
+  assert.deepEqual(shown("never", true), [false, false]);
+  setBadgeScene({ build: false });
+});
