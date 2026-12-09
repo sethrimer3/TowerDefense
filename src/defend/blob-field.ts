@@ -12,7 +12,7 @@
  * The field is laid on the board's art-pixel lattice, one field pixel to
  * an art pixel, and shaded with hard edges in the Blight Essence palette
  * (body, deep edge, sheen and glint on the upper left) inside a one-pixel
- * rim burning with the same scrolling portal fire as every other Blight
+ * rim (two to four pixels, deeper red, round a Blight Core's blob) burning with the same scrolling portal fire as every other Blight
  * contour (`portal-noise.ts`, sampled per art pixel from its noise tile), then copied up without smoothing: crisp pixel art that still
  * flows like liquid. Cost grows with the blobs' area, not their count
  * squared: a few thousand blobs are a few thousand small quads. Both passes are clipped
@@ -32,6 +32,8 @@ export const BODY = 1, SPRAY = 2;
 
 /** Ripples drawn at once; the strongest win. */
 export const MAX_RIPPLES = 16;
+/** Cores whose blobs get a thicker rim at once; the greatest win. */
+export const MAX_CORES = 16;
 
 const SPLAT_VS = `#version 300 es
 layout(location=0) in vec2 corner;
@@ -75,6 +77,8 @@ uniform int tension;
 uniform int ripples;
 uniform vec4 rip[${MAX_RIPPLES}];  // x, y (framebuffer px), front radius, amplitude
 uniform vec2 ripBand[${MAX_RIPPLES}]; // band half-width, strength left 0–1
+uniform int coreCount;
+uniform vec4 cores[${MAX_CORES}]; // x, y (framebuffer px), blob radius, core tier 1–3
 uniform ivec2 top;
 // The burning dimension behind portal contours (\`portal-noise.ts\`), here
 // in the rim: its noise tile, screen pixels per field pixel and field
@@ -121,6 +125,16 @@ void main() {
     // outlines.
     bool n = shore(ivec2(1, 0)) || shore(ivec2(-1, 0)) || shore(ivec2(0, 1)) || shore(ivec2(0, -1));
     if (!n && ortho == 0) n = shore(ivec2(1, 1)) || shore(ivec2(-1, -1)) || shore(ivec2(1, -1)) || shore(ivec2(-1, 1));
+    // Round a Blight Core's blob the rim is thicker, a pixel more a tier.
+    float tier = 0.0;
+    for (int i = 0; i < coreCount; i++) if (length(fc - cores[i].xy) < cores[i].z * 1.5 + 6.0) tier = max(tier, cores[i].w);
+    if (!n && tier > 0.0) {
+      int w = int(tier) + 1;
+      for (int y = -4; y <= 4 && !n; y++) for (int x = -4; x <= 4; x++) {
+        int m = ortho == 1 ? abs(x) + abs(y) : max(abs(x), abs(y));
+        if (m <= w && (x * x + y * y <= w * w + 1 || ortho == 1) && shore(ivec2(x, y))) { n = true; break; }
+      }
+    }
     if (!n) { color = vec4(0.0); return; }
     // The portal fire at this art pixel's centre on screen, as paintPortal
     // draws it: a warm bed carved by three scrolling noise layers, then
@@ -135,6 +149,10 @@ void main() {
       float lit = texture(portal, (at + L.xy * off * 1.3) / (size * 0.8)).r, k = max(0.0, (lit - 0.55) / 0.45);
       hot += vec3(1.0, 0.769, 0.275) * k * k * min(1.0, layerAlpha[i] * 1.6);
     }
+    // Deeper, redder fire the greater the core.
+    float deep = tier / 3.0;
+    fire *= mix(vec3(1.0), vec3(0.78, 0.36, 0.3), deep);
+    hot *= mix(vec3(1.0), vec3(0.9, 0.45, 0.25), deep);
     color = vec4(min(vec3(1.0), fire + hot), 1.0);
     return;
   }
@@ -196,6 +214,8 @@ export class BlobField {
   private rip = new Float32Array(4 * MAX_RIPPLES);
   private ripBand = new Float32Array(2 * MAX_RIPPLES);
   private ripples = 0;
+  private coreData = new Float32Array(4 * MAX_CORES);
+  private cores = 0;
   private count = 0;
   private w = 0;
   private h = 0;
@@ -262,7 +282,7 @@ export class BlobField {
     this.ox = ((x % s) + s) % s - s; this.oy = ((y % s) + s) % s - s;
     this.ortho = ortho;
     this.resize(Math.max(1, Math.ceil(screenW / s) + 2), Math.max(1, Math.ceil(screenH / s) + 2));
-    this.count = 0; this.ripples = 0;
+    this.count = 0; this.ripples = 0; this.cores = 0;
     this.x0 = this.y0 = Infinity; this.x1 = this.y1 = -Infinity;
   }
 
@@ -306,6 +326,21 @@ export class BlobField {
     this.ripBand[i * 2] = Math.max(1, band / s); this.ripBand[i * 2 + 1] = strength;
   }
 
+  /** A Blight Core of `tier` (1–3) in the blob centred on screen point
+   * `x, y`, `r` screen pixels across: the rim round it burns thicker and
+   * deeper. The greatest `MAX_CORES` of a frame are drawn. */
+  core(x: number, y: number, r: number, tier: number) {
+    let i = this.cores;
+    if (i >= MAX_CORES) {
+      let least = 0;
+      for (let j = 1; j < MAX_CORES; j++) if (this.coreData[j * 4 + 3] < this.coreData[least * 4 + 3]) least = j;
+      if (this.coreData[least * 4 + 3] >= tier) return;
+      i = least;
+    } else this.cores++;
+    const s = this.s;
+    this.coreData[i * 4] = (x - this.ox) / s; this.coreData[i * 4 + 1] = this.h - (y - this.oy) / s;
+    this.coreData[i * 4 + 2] = r / s; this.coreData[i * 4 + 3] = tier;
+  }
   get empty() { return this.count === 0; }
 
   /** The portal noise tile, made on first use. */
@@ -329,8 +364,8 @@ export class BlobField {
   draw(c: CanvasRenderingContext2D, seconds = 0, ratio = 1) {
     if (!this.count) return;
     const gl = this.gl;
-    const x0 = Math.max(0, Math.floor(this.x0) - 4), y0 = Math.max(0, Math.floor(this.y0) - 4);
-    const x1 = Math.min(this.w, Math.ceil(this.x1) + 4), y1 = Math.min(this.h, Math.ceil(this.y1) + 4);
+    const x0 = Math.max(0, Math.floor(this.x0) - 6), y0 = Math.max(0, Math.floor(this.y0) - 6);
+    const x1 = Math.min(this.w, Math.ceil(this.x1) + 6), y1 = Math.min(this.h, Math.ceil(this.y1) + 6);
     if (x1 <= x0 || y1 <= y0) return;
     const bw = x1 - x0, bh = y1 - y0, gy = this.h - y1;
     gl.viewport(0, 0, this.w, this.h);
@@ -372,6 +407,8 @@ export class BlobField {
     gl.uniform4fv(gl.getUniformLocation(this.shade, "layers"), PORTAL_LAYERS.flatMap(L => [L.dx, L.dy, L.speed, L.scale]));
     gl.uniform1fv(gl.getUniformLocation(this.shade, "layerAlpha"), PORTAL_LAYERS.map(L => L.alpha));
     gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(gl.getUniformLocation(this.shade, "coreCount"), this.cores);
+    if (this.cores) gl.uniform4fv(gl.getUniformLocation(this.shade, "cores"), this.coreData.subarray(0, this.cores * 4));
     if (this.ripples) {
       gl.uniform4fv(gl.getUniformLocation(this.shade, "rip"), this.rip.subarray(0, this.ripples * 4));
       gl.uniform2fv(gl.getUniformLocation(this.shade, "ripBand"), this.ripBand.subarray(0, this.ripples * 2));
@@ -380,7 +417,7 @@ export class BlobField {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.bindVertexArray(null);
     gl.disable(gl.SCISSOR_TEST);
-    this.ripples = 0;
+    this.ripples = 0; this.cores = 0;
     const s = this.s;
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);

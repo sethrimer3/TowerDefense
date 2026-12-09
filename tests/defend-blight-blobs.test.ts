@@ -59,7 +59,7 @@ import { DefendSim, type Levels } from "../src/defend/sim.ts";
 import { generateCity } from "../src/defend/citygen.ts";
 import { defaultLayout, fitLayout } from "../src/defend/layout.ts";
 import { waveDifficulty } from "../src/defend/waves.ts";
-import { BLOB_KINDS, BLOB_MASS, BLOB_SIM, blobDamage, kindForMass, mergeBlobs } from "../src/defend/blobs.ts";
+import { BLOB_KINDS, BLOB_MASS, BLOB_SIM, CORES, blobDamage, kindForMass, mergeBlobs, tetherBlobs } from "../src/defend/blobs.ts";
 import { enemyDamage } from "../src/defend/enemy-abilities.ts";
 
 function battle() {
@@ -71,7 +71,7 @@ function battle() {
 const mass = (sim: DefendSim) => sim.enemies.reduce((s, e) => s + e.hp, 0);
 
 test("blob masses are their kinds' health and kinds follow the mass", () => {
-  assert.deepEqual(BLOB_MASS, { lesserBlightBlob: 10, blightBlob: 38, greaterBlightBlob: 168, vastBlightBlob: 498, blightCore: 500 });
+  assert.deepEqual(BLOB_MASS, { lesserBlightBlob: 10, blightBlob: 38, greaterBlightBlob: 168, vastBlightBlob: 498, lesserBlightCore: 250, blightCore: 500, greaterBlightCore: 1000 });
   for (const kind of BLOB_KINDS) assert.equal(kindForMass(BLOB_MASS[kind]), kind);
   assert.equal(kindForMass(19), "lesserBlightBlob"); assert.equal(kindForMass(20), "blightBlob"); assert.equal(kindForMass(1000), "vastBlightBlob");
   assert.equal(blobDamage(10), 2); assert.ok(Math.abs(blobDamage(38) - 3.9) < .02); assert.equal(blobDamage(1), 1);
@@ -260,27 +260,67 @@ test("a blob worn below the least mass evaporates", () => {
   assert.ok(sim.effects.some(fx => fx.evaporate), "black motes on the wind");
 });
 
-test("a Blight Core reels in the nearest five blobs, swallows them and halves each blow", () => {
+test("Blight Cores by tier: each reels in its own number of blobs, from its own reach, and takes its own share of each blow", () => {
+  for (const tier of [1, 2, 3] as const) {
+    const C = CORES[tier], sim = battle();
+    const core = sim.spawnAuxiliary(C.kind, 20, 10)!;
+    assert.equal(core.hp, C.born); assert.equal(core.blob!.core, tier);
+    // A ring of blobs just inside its reach, and one just outside.
+    const ring = Array.from({ length: 10 }, (_, i) => sim.spawnAuxiliary("lesserBlightBlob", 20 + Math.cos(i * 0.63) * (C.reach - 0.3), 10 + Math.sin(i * 0.63) * (C.reach - 0.3))!);
+    const far = sim.spawnAuxiliary("lesserBlightBlob", 20 + C.reach + 0.5, 10)!;
+    for (const e of [core, ...ring, far]) e.freeze = 60;
+    tetherBlobs(sim);
+    assert.equal(ring.filter(e => e.blob!.tether === core.id).length, C.tethers, `tier ${tier} holds ${C.tethers}`);
+    assert.equal(far.blob!.tether, undefined, "out of reach");
+    const m = core.hp;
+    sim.hurtEnemy(core, 16);
+    assert.ok(Math.abs(core.hp - (m - 16 * C.guard)) < 1e-9, `tier ${tier} takes ${C.guard} of a blow`);
+  }
+  assert.deepEqual([1, 2, 3].map(t => CORES[t as 1 | 2 | 3].guard), [1 / 2, 1 / 4, 1 / 8]);
+});
+
+test("a core swallows what it reels in, past the plain blobs' mass cap, and passes over blobs too heavy for its own", () => {
   const sim = battle();
   const core = sim.spawnAuxiliary("blightCore", 20, 10)!;
-  assert.equal(core.hp, BLOB_SIM.core.born); assert.ok(core.blob!.core);
-  const blobs = Array.from({ length: 7 }, (_, i) => sim.spawnAuxiliary("lesserBlightBlob", 20 + Math.cos(i) * (1 + i * 0.3), 10 + Math.sin(i) * (1 + i * 0.3))!);
+  const blobs = Array.from({ length: 10 }, (_, i) => sim.spawnAuxiliary("greaterBlightBlob", 20 + Math.cos(i * 0.63) * 2.5, 10 + Math.sin(i * 0.63) * 2.5)!);
   for (const e of [core, ...blobs]) e.freeze = 60;
-  const before = core.hp;
+  for (let i = 0; i < 30 * 8; i++) sim.step(1 / 30);
+  assert.ok(core.hp > BLOB_SIM.maxMass, `grew to ${core.hp}`);
+  assert.ok(core.hp <= CORES[2].cap);
+  const small = battle(), lesser = small.spawnAuxiliary("lesserBlightCore", 20, 10)!;
+  lesser.hp = lesser.maxHp = 900;
+  const heavy = small.spawnAuxiliary("vastBlightBlob", 21.5, 10)!, light = small.spawnAuxiliary("blightBlob", 18.5, 10)!;
+  for (const e of [lesser, heavy, light]) e.freeze = 60;
+  tetherBlobs(small);
+  assert.equal(heavy.blob!.tether, undefined, "too heavy for a Lesser Core's cap");
+  assert.equal(light.blob!.tether, lesser.id, "the next nearest still fits");
+});
+
+test("a Greater Core swallows Lesser Cores, carries their eyes, and expels them when it dies", () => {
+  const sim = battle();
+  const great = sim.spawnAuxiliary("greaterBlightCore", 20, 10)!;
+  const lessers = [sim.spawnAuxiliary("lesserBlightCore", 22, 10)!, sim.spawnAuxiliary("lesserBlightCore", 18, 10)!];
+  const plain = sim.spawnAuxiliary("blightCore", 20, 12.5)!;
+  for (const e of [great, ...lessers, plain]) e.freeze = 60;
   for (let i = 0; i < 30 * 4; i++) sim.step(1 / 30);
-  assert.ok(core.hp > before + 40, `swallowed: ${core.hp}`);
-  assert.ok(sim.enemies.filter(e => e !== core).length <= 2, "the farthest two waited for room");
-  const m = core.hp;
-  sim.hurtEnemy(core, 20);
-  assert.ok(Math.abs(core.hp - (m - 10)) < 1e-9, "half of the blow");
+  assert.equal(great.blob!.inner, 2, "both Lesser Cores inside");
+  assert.ok(plain.hp > 0 && plain.blob!.core === 2, "a plain Core is not swallowed");
+  const m = great.hp;
+  sim.hurtEnemy(great, 16);
+  assert.ok(Math.abs(great.hp - (m - 2)) < 1e-9, "no extra guard from the eyes inside");
+  sim.hurtEnemy(great, 1e6);
+  sim.step(1 / 30);
+  const out = sim.enemies.filter(e => e.kind === "lesserBlightCore" && e.hp > 0);
+  assert.equal(out.length, 2, "both burst back out");
+  assert.ok(out.every(e => e.hp === CORES[1].born && e.blob!.core === 1));
 });
 
 test("a Blight Core needs mass to hold its eye, and gutters out in embers into a plain blob when worn thin", () => {
   const sim = battle();
   const core = sim.spawnAuxiliary("blightCore", 20, 10)!;
-  sim.hurtEnemy(core, 60);
-  assert.ok(core.blob!.core, "half of 60 leaves 470");
-  sim.hurtEnemy(core, 60);
+  sim.hurtEnemy(core, 120);
+  assert.ok(core.blob!.core, "a quarter of 120 leaves 470");
+  sim.hurtEnemy(core, 120);
   assert.equal(core.blob!.core, undefined, "440 can't hold it");
   assert.ok(core.hp > 0, "the blob lives on");
   assert.ok(sim.effects.some(fx => fx.embers));

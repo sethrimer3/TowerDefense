@@ -6,7 +6,7 @@ import { CellType } from "./citygen.ts";
 import { wetAt } from "./boats.ts";
 import { FORTRESS_GAIT } from "./fortress-motion-art.ts";
 import { cellAt } from "./pathing.ts";
-import { isBlobKind } from "./blobs.ts";
+import { coreTier, isBlobKind } from "./blobs.ts";
 import { isBlightFlier } from "./blight-fliers.ts";
 import type { Fireball } from "./mages.ts";
 import type { Arrow, Civilian, DefendSim, Enemy, Soldier } from "./sim.ts";
@@ -174,7 +174,7 @@ export class BattleSound {
       this.heard.add(e);
       const def = ENEMIES[e.kind];
       if (def.boat) continue;
-      if (e.kind === "blightCore") cores++;
+      if (coreTier(e.kind)) cores++;
       else if (def.boss) bosses++;
       else if (isBlobKind(e.kind) || e.kind === "blightSlime") blobs++;
       else if (ICY.has(e.kind)) icy++;
@@ -193,7 +193,7 @@ export class BattleSound {
       if (e.hp <= 0) continue;
       const def = ENEMIES[e.kind];
       if (e.kind === "blightSpider") spiders++;
-      else if (e.kind === "blightCore") alive++;
+      else if (coreTier(e.kind)) alive++;
       else if (isBlightFlier(e.kind)) fliers++;
       else if (def.boat) boats++;
       if (e.walker?.phase === "raised") walkers++;
