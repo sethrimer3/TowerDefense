@@ -112,6 +112,9 @@ export const SETTINGS = {
   orthoEnemies: { kind: "toggle", default: false, page: { id: "ortho-enemies", label: "Orthogonal enemy outlines" } },
   orthoBlight: { kind: "toggle", default: false, page: { id: "ortho-blight", label: "Orthogonal Blight outlines" } },
   angleView: { kind: "toggle", default: false, page: { id: "angle-view", label: "Angle view" } },
+  /** Every building that isn't a tower flat-roofed inside a low parapet,
+   * its crest painted on the roof (`flat-roofs.ts`). Also the board's checkbox. */
+  flatTops: { kind: "toggle", default: false, page: { id: "flat-tops", label: "Flat top buildings" } },
   /** Alembic, the game's own pixel font, for every word on the page; off, Cinzel. */
   pixelFont: { kind: "toggle", default: true, page: { id: "pixel-font", label: "Use Custom Font" } },
   /** Buttons and panels in pixel-art oak; off, the older noise-grained wood. */

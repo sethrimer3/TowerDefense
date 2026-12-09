@@ -20,7 +20,8 @@ import { MINE_CELLS, MINE_DRAW_ORDER, MINE_PARTS, mineFence, mineFenced, mineGro
 import { ART_NAMES, artOverride, hasArtOverride } from "./art-overrides.ts";
 import { onPixelArt, pixelKey } from "./pixel-sprites.ts";
 
-import { CREST_PX, CREST_SIZE, artLook, crestPixels, structureCrest, structurePixels, structureRubblePixels, structureYard, structureYardParts, type CrestName, type YardParts } from "./tower-art.ts";
+import { flatKey, flatKind } from "./flat-roofs.ts";
+import { CREST_PX, CREST_SIZE, artLook, flatRoofBox, crestPixels, structureCrest, structurePixels, structureRubblePixels, structureYard, structureYardParts, type CrestName, type YardParts } from "./tower-art.ts";
 import { drawFenceSections } from "./fences.ts";
 import { BADGE_PX, ICON_PX, LEGACY_CRESTS, badgeId, badgePixels, boardIconPixels } from "./badge-art.ts";
 import type { PlacedKind } from "./layout.ts";
@@ -53,18 +54,47 @@ export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKi
   // sit on the lot.
   if (angle && hasRecipe(kind)) {
     const r = angledStructure(kind, cw, ch, look, stage, seed), lift = angledDepth(kind, cw, ch), k = box.px / ART;
-    const art = sprite(`angled:${kind}:${cw}x${ch}:${stage}:${seed}:${look}`, r.w, r.h, () => r.pixels);
+    const art = sprite(`angled:${kind}:${cw}x${ch}:${stage}:${seed}:${look}${flatKey(kind)}`, r.w, r.h, () => r.pixels);
     const top = Math.round(box.y + (lift - r.depth) * k);
     drawSprite(c, art, x, top, w, Math.round(box.y + box.h + lift * k) - top);
+    if (crest && flatKind(kind) && r.crest?.room) paintRoofCrest(c, kind, look, box.x + r.crest.x * k, top + r.crest.y * k, r.crest.room, k);
     // The crest hangs on the roof's south slope (`Render.crest`); a badge
     // is centred on all the building shows, its lot and its height.
     if (crest && LEGACY_CRESTS && r.crest) paintCrest(c, kind, { ...box, y: top }, cw, ch, look, r.crest);
     return;
   }
-  const art = sprite(`${kind}:${cw}x${ch}:${stage}:${seed}${look ? `:${look}` : ""}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, stage, seed, look));
+  const art = sprite(`${kind}:${cw}x${ch}:${stage}:${seed}${look ? `:${look}` : ""}${flatKey(kind)}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, stage, seed, look));
   drawSprite(c, art, x, y, w, h);
   paintYard(c, kind, box, cw, ch, look);
+  const roof = crest ? flatRoofBox(kind, cw, ch, look) : null;
+  if (roof) {
+    const k = box.px / ART;
+    paintRoofCrest(c, kind, look, box.x + ((roof.x0 + roof.x1 + 1) / 2) * k, box.y + ((roof.y0 + roof.y1 + 1) / 2) * k, Math.min(roof.x1 - roof.x0, roof.y1 - roof.y0) + 1, k);
+  }
   if (crest && LEGACY_CRESTS) paintCrest(c, kind, box, cw, ch, look);
+}
+
+/** A flat-topped building's crest painted on its roof, centred at (`cx`,
+ * `cy`) canvas pixels, `k` canvas pixels to an art pixel: its whole badge
+ * (`badgePixels`) where the deck is `room` art pixels or more across,
+ * otherwise its symbol alone (`boardIconPixels`), with no outline, as paint
+ * lies on the lead. */
+function paintRoofCrest(c: CanvasRenderingContext2D, kind: StructureKind, look: string, cx: number, cy: number, room: number, k: number) {
+  const id = badgeId(kind, artLook(kind, look));
+  if (!id) return;
+  const whole = room >= BADGE_PX / 2 + 2, n = whole ? BADGE_PX : ICON_PX;
+  if (room < n / 2) return;
+  const art = whole ? sprite(`roof-crest:${id}`, n, n, () => badgePixels(id, 0), false) : sprite(`roof-icon:${id}`, n, n, () => boardIconPixels(id), false);
+  const half = n / 4, X = Math.round(cx - half * k), Y = Math.round(cy - half * k);
+  drawSprite(c, art, X, Y, Math.round(cx + half * k) - X, Math.round(cy + half * k) - Y);
+}
+
+/** Whether a `kind` structure's crest is painted on its flat roof now, in
+ * place of its board icon. */
+function roofCrested(kind: StructureKind, cw: number, ch: number, look: string, angle: boolean) {
+  if (!flatKind(kind)) return false;
+  if (angle && hasRecipe(kind)) return !!angledStructure(kind, cw, ch, look).crest?.room;
+  return !!flatRoofBox(kind, cw, ch, look);
 }
 
 /** Building `kind`'s board icon (`badge-art.ts`'s `boardIconPixels`),
@@ -76,16 +106,17 @@ export function paintBoardIcon(c: CanvasRenderingContext2D, kind: StructureKind,
   const look = artLook(kind, path), id = badgeId(kind, look);
   if (!id) return;
   const cw = Math.max(1, Math.round(box.w / box.px)), ch = Math.max(1, Math.round(box.h / box.px)), k = box.px / ART;
+  if (roofCrested(kind, cw, ch, look, angle)) return;
   let cx = box.x + box.w / 2, cy = box.y + box.h / 2;
   const mine = kind === "mine" && cw === MINE_CELLS && ch === MINE_CELLS && !hasArtOverride(ART_NAMES.structure(kind, cw, ch, ""));
   if (!mine && angle && hasRecipe(kind)) {
     const lift = angledDepth(kind, cw, ch), r = angledStructure(kind, cw, ch, look);
-    const at = artCentre(`angled:${kind}:${cw}x${ch}:${look}`, r.w, r.h, () => r.pixels);
+    const at = artCentre(`angled:${kind}:${cw}x${ch}:${look}${flatKey(kind)}`, r.w, r.h, () => r.pixels);
     cx = box.x + at.x * k;
     cy = box.y + (lift - r.depth) * k + at.y * k;
   } else if (!mine) {
     // Centred on the art itself: a tower's art sits a pixel up and left in its lot.
-    const at = artCentre(`${kind}:${cw}x${ch}:${look}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, 0, 0, look));
+    const at = artCentre(`${kind}:${cw}x${ch}:${look}${flatKey(kind)}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, 0, 0, look));
     cx = box.x + at.x * k;
     cy = box.y + at.y * k;
   }
@@ -134,10 +165,10 @@ function paintMineYard(c: CanvasRenderingContext2D, box: ArtBox, stage: number, 
     const lv = levels[part], hit = hash(seed, MINE_PARTS.indexOf(part), 0x3e2);
     if (angle) {
       const r = minePartAngled(part, lv), top = Math.round(box.y - r.depth * k);
-      drawSprite(c, sprite(`mine:angled:${part}:${lv}:${stage}:${hit}`, r.w, r.h, () => (stage ? damaged(r, stage, hit) : r).pixels), x, top, w, Math.round(box.y + n * k) - top);
+      drawSprite(c, sprite(`mine:angled:${part}:${lv}:${stage}:${hit}${flatKey()}`, r.w, r.h, () => (stage ? damaged(r, stage, hit) : r).pixels), x, top, w, Math.round(box.y + n * k) - top);
       continue;
     }
-    const art = sprite(`mine:${part}:${lv}:${stage}:${hit}:${pixelKey()}`, n, n, () => {
+    const art = sprite(`mine:${part}:${lv}:${stage}:${hit}:${pixelKey()}${flatKey()}`, n, n, () => {
       const out = minePartPixels(part, lv).slice();
       if (stage) damage(damagePixels(out, n, n), stage, hit, MINE_MATERIAL);
       return out;

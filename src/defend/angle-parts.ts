@@ -225,6 +225,27 @@ export function walls(m: Model, x0: number, y0: number, x1: number, y1: number, 
   m.box(x0, y0, z0, x1, y1, z1, s);
 }
 
+/** `r` greyed toward lead, for a flat roof's deck. */
+export const deckRamp = (r: Ramp): Ramp => [mix(r[0], 0x5a5852, 0.4), mix(r[1], 0x6c6a64, 0.4), mix(r[2], 0x7e7a72, 0.4), mix(r[3], 0x928e86, 0.4)];
+
+/** A flat roof over the box (x0, y0)–(x1, y1) on walls `zw` high (the
+ * Flat top buildings setting): a deck of `deck` sheets in staggered
+ * courses one block over the walls, its rows inside the north and west
+ * parapet in the parapet's shadow, and round its edge a parapet of
+ * `parapet` one block higher. Returns the parapet's top. */
+export function flatRoof(m: Model, x0: number, y0: number, x1: number, y1: number, zw: number, deck: Ramp, parapet: number): number {
+  const s = m.surface((x, y, _z, face) => {
+    if (face !== "top") return deck[1];
+    if (x === x0 + 1 || y === y0 + 1) return deck[1];
+    const row = Math.floor((y - y0) / 4), u = x - x0 + (row % 2) * 3;
+    if ((y - y0) % 4 === 0 || u % 6 === 0) return mix(deck[3], deck[2], 0.45);
+    return hash(row, Math.floor(u / 6), 0x5f) % 7 === 0 ? shade(deck[3], 0.95) : deck[3];
+  });
+  m.box(x0 + 1, y0 + 1, zw + 1, x1 - 1, y1 - 1, zw + 1, s);
+  for (const [a, b, c, d] of [[x0, y0, x1, y0], [x0, y1, x1, y1], [x0, y0, x0, y1], [x1, y0, x1, y1]]) m.box(a, b, zw + 1, c, d, zw + 2, parapet);
+  return zw + 2;
+}
+
 /** A gable roof, rising one block for every two in (`ROOF_PITCH`), over the box (x0, y0)–(x1, y1) from height `zw`
  * (the walls' top), its ridge along the longer side (or `along` "x"/"y"),
  * one block of overhang to the south; a north–south ridge's south gable

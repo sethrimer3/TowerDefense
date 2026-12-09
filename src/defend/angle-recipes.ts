@@ -6,22 +6,33 @@
 import { ART } from "./art-scale.ts";
 import { Model, type Ramp, type Render, mix, render, shade } from "./angle-blocks.ts";
 import {
-  FENCE_POST, FENCE_RAIL, R, accent, barrel, battlements, brick, cone, crate, cylinder, decors, dome, door, earth, flag, gableRoof, glow, glyph, ground, haystack, hipRoof,
+  FENCE_POST, FENCE_RAIL, R, accent, deckRamp, flatRoof, barrel, battlements, brick, cone, crate, cylinder, decors, dome, door, earth, flag, gableRoof, glow, glyph, ground, haystack, hipRoof,
   ROOF_PITCH, onRow, plain, planks, rack, ramp, roofing, rounded, roundBattlements, shedRoof, slit, stone, table, target, tent, timbered, walls, window, yardFence, type Decor, type Slope,
 } from "./angle-parts.ts";
 import { hash } from "./grid.ts";
 import { structureCrest } from "./tower-art.ts";
 import { LEGACY_CRESTS, badgeId } from "./badge-art.ts";
+import { flatKey, flatKind } from "./flat-roofs.ts";
 
 /** Heights, in art pixels (the perspective rules' scale table). */
 export const H = { storey: 7, house: 7, hall: 9, tower: 18, keep: 10, keepTower: 22 } as const;
 
 /** What a recipe draws on: the model, the lot's inner box (one pixel in),
  * its look and a per-lot seed. */
-export type Lot = { m: Model; x0: number; y0: number; x1: number; y1: number; look: string; seed: number; cw: number; ch: number; crested?: boolean };
+export type Lot = { m: Model; x0: number; y0: number; x1: number; y1: number; look: string; seed: number; cw: number; ch: number; crested?: boolean; flat?: boolean };
 /** Where the hall being built wears its crest: a point on the screen, in
- * art pixels from the lot's top left before its depth is added. */
-let crestAt: { x: number; y: number } | null = null;
+ * art pixels from the lot's top left before its depth is added, and on a
+ * flat roof how wide the deck it is painted on is (`room`). */
+let crestAt: { x: number; y: number; room?: number } | null = null;
+/** A flat roof (`flatRoof`) on walls `zw` high over the box, its crest
+ * painted in the middle of its deck, the largest deck on the lot winning;
+ * returns the parapet's top. */
+function flatTop(lot: Lot, x0: number, y0: number, x1: number, y1: number, zw: number, roof: Ramp, parapet = R.stone) {
+  const { m } = lot, top = flatRoof(m, x0, y0, x1, y1, zw, deckRamp(roof), m.surface(stone(parapet, () => -1, lot.seed + 7)));
+  const room = Math.min(x1 - x0, y1 - y0) - 1;
+  if (!crestAt?.room || room > crestAt.room) crestAt = { x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2 - (zw + 1), room };
+  return top;
+}
 type Recipe = (lot: Lot) => void;
 
 const roofOf = (m: Model, r: Ramp, kind: Parameters<typeof roofing>[1], decor?: Decor) => (f: (x: number, y: number, z: number) => Slope) => m.surface(roofing(r, kind, f, decor));
@@ -174,7 +185,7 @@ function hall(lot: Lot, o: HallOpts = {}) {
   // A crested hall (`structureCrest`) wears its crest, a sprite of its own,
   // in the middle of its roof's south slope, or on its south gable, in
   // place of an emblem.
-  if (lot.crested) {
+  if (lot.crested && !lot.flat) {
     const mid = (hy0 + y1) / 2, yc = (mid + y1) / 2;
     crestAt = alongX ? { x: cx, y: yc - hgt - 1 - (y1 - yc) * ROOF_PITCH } : { x: cx, y: y1 - hgt - 1 - ((x1 - x0) / 2) * ROOF_PITCH * 0.5 };
   } else if (o.emblem) {
@@ -191,8 +202,8 @@ function hall(lot: Lot, o: HallOpts = {}) {
   walls(m, x0, hy0, x1, y1, hgt, ws);
   m.box(x0, hy0, 0, x1, y1, 0, plinth);
   // The door's step stays wall-coloured; the plinth shows either side.
-  const top = gableRoof(m, x0, hy0, x1, y1, hgt + 1, roofOf(m, o.roof ?? R.tile, o.roofKind ?? "tile"), ws, o.along);
-  if (o.chimney) {
+  const top = lot.flat ? flatTop(lot, x0, hy0, x1, y1, hgt, o.roof ?? R.tile, o.wallRamp === R.pale ? R.pale : R.stone) : gableRoof(m, x0, hy0, x1, y1, hgt + 1, roofOf(m, o.roof ?? R.tile, o.roofKind ?? "tile"), ws, o.along);
+  if (o.chimney && !lot.flat) {
     const cxk = x1 - 4, cyk = hy0 + 2, ch = m.surface(brick(R.brick));
     m.box(cxk, cyk, hgt, cxk + 1, cyk + 1, top + 2, ch);
   }
@@ -379,9 +390,12 @@ const palace: Recipe = (lot) => {
   const { m } = lot, x0 = lot.x0, y0 = lot.y0, x1 = lot.x1, y1 = lot.y1, cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2;
   const marble = m.surface(stone(R.marble, onRow(y1 - 6, decors(door(cx, 1, 5, 7), window(x0 + 11, 5), window(x1 - 12, 5))), lot.seed));
   walls(m, x0 + 6, y0 + 6, x1 - 6, y1 - 6, 12, marble);
-  const gold = m.surface(rounded(R.gold, cx, 7, false));
-  cylinder(m, cx, cy, 7, 12, 15, m.surface(rounded(R.marble, cx, 7)));
-  dome(m, cx, cy, 7, 16, gold, 0.8);
+  if (lot.flat) flatTop(lot, x0 + 6, y0 + 6, x1 - 6, y1 - 6, 12, R.marble, R.marble);
+  else {
+    const gold = m.surface(rounded(R.gold, cx, 7, false));
+    cylinder(m, cx, cy, 7, 12, 15, m.surface(rounded(R.marble, cx, 7)));
+    dome(m, cx, cy, 7, 16, gold, 0.8);
+  }
   for (const [tx, ty] of [[x0 + 3.5, y0 + 3.5], [x1 - 2.5, y0 + 3.5], [x0 + 3.5, y1 - 2.5], [x1 - 2.5, y1 - 2.5]]) {
     const ts = m.surface(rounded(R.marble, tx, 3.5));
     cylinder(m, tx, ty, 3.5, 0, 18, ts);
@@ -421,11 +435,13 @@ const darkKeep: Recipe = (lot) => {
   const keepWall = m.surface(stone(R.dark, onRow(k1y, decors(door(cx, 1, 5, 8), window(k0x + 6, 12, 0x8a3aaa), window(k1x - 7, 12, 0x8a3aaa), window(Math.floor(cx) - 1, 16, 0x8a3aaa))), lot.seed + 4));
   walls(m, k0x, k0y, k1x, k1y, 22, keepWall);
   battlements(m, k0x, k0y, k1x, k1y, 22, keepWall);
-  hipRoof(m, k0x + 3, k0y + 3, k1x - 3, k1y - 3, 23, roofOf(m, purple, "slate"));
+  if (lot.flat) flatTop(lot, k0x + 1, k0y + 1, k1x - 1, k1y - 1, 21, purple, R.dark);
+  else hipRoof(m, k0x + 3, k0y + 3, k1x - 3, k1y - 3, 23, roofOf(m, purple, "slate"));
   for (const [tx, ty] of [[k0x + 2.5, k0y + 2.5], [k1x - 1.5, k0y + 2.5], [k0x + 2.5, k1y - 1.5], [k1x - 1.5, k1y - 1.5]]) {
     cylinder(m, tx, ty, 3.5, 0, 26, m.surface(rounded(R.dark, tx, 3.5)));
     cone(m, tx, ty, 4.4, 27, m.surface(roofing(purple, "slate", (x) => (x + 0.5 < tx ? "W" : "E"))), 2.2);
   }
+  if (lot.flat) return;
   const spire = m.surface(glow([0x4a1a6a, 0x7a3aa8, 0xb07ae0, 0xe8c8ff]));
   m.box(Math.floor(cx) - 1, Math.floor(cy) - 2, 36, Math.floor(cx), Math.floor(cy) - 1, 44, spire);
 };
@@ -441,7 +457,8 @@ const library: Recipe = (lot) => {
   };
   const nave = m.surface(stone(R.pale, onRow(y1, decors(rose, door(cx, 1, 5, 9), window(x0 + 3, 6, 0x2a4a7a), window(x1 - 4, 6, 0x2a4a7a))), lot.seed));
   walls(m, x0, y0 + 4, x1, y1, 18, nave);
-  gableRoof(m, x0, y0 + 4, x1, y1, 19, roofOf(m, R.slate, "slate"), nave, "y");
+  if (lot.flat) flatTop(lot, x0, y0 + 4, x1, y1, 18, R.lead, R.pale);
+  else gableRoof(m, x0, y0 + 4, x1, y1, 19, roofOf(m, R.slate, "slate"), nave, "y");
   // Aisles: lower lean-tos either side.
   for (const [a, b] of [[lot.x0, x0 - 1], [x1 + 1, lot.x1]]) {
     const ais = m.surface(stone(R.pale, onRow(y1 - 2, decors(window(a + 3, 4, 0x2a4a7a))), lot.seed + 2));
@@ -458,7 +475,8 @@ const repairShop: Recipe = (lot) => {
   const { m } = lot, x0 = lot.x0, y0 = lot.y0, x1 = lot.x1, y1 = lot.y1;
   const w = m.surface(planks(R.plank, onRow(y1, decors(door((x0 + x1 + 1) / 2 - 6, 1, 3, 5)))));
   walls(m, x0, y0, x1, y1, 7, w);
-  shedRoof(m, x0, y0, x1, y1, 8, 12, m.surface(roofing(R.shingle, "shingle", () => "S")));
+  if (lot.flat) flatTop(lot, x0, y0, x1, y1, 7, R.shingle);
+  else shedRoof(m, x0, y0, x1, y1, 8, 12, m.surface(roofing(R.shingle, "shingle", () => "S")));
   const iron = m.surface(plain(R.iron)), f = fire(m);
   m.box(x1 - 9, y1, 1, x1 - 7, y1, 3, f);
   m.box(x1 - 4, y1, 0, x1 - 2, y1, 2, iron);
@@ -549,7 +567,7 @@ const cache = new Map<string, Render>();
 /** `kind`'s Angle view art on a `cw × ch` lot in `look`: its pixels (the
  * lot's rows at the bottom, its depth above) at damage `stage`. */
 export function angledStructure(kind: string, cw: number, ch: number, look = "", stage = 0, seed = 0): Render {
-  const key = `${kind}:${cw}x${ch}:${look}:${stage}:${seed}`;
+  const key = `${kind}:${cw}x${ch}:${look}:${stage}:${seed}${flatKey(kind)}`;
   let r = cache.get(key);
   if (!r) {
     const base = angledBase(kind, cw, ch, look);
@@ -562,16 +580,16 @@ export function angledStructure(kind: string, cw: number, ch: number, look = "",
 
 const bases = new Map<string, Render>();
 function angledBase(kind: string, cw: number, ch: number, look: string): Render {
-  const key = `${kind}:${cw}x${ch}:${look}`;
+  const key = `${kind}:${cw}x${ch}:${look}${flatKey(kind)}`;
   let r = bases.get(key);
   if (!r) {
     const w = cw * ART, h = ch * ART, m = new Model(w, h, Z_MAX);
-    const lot: Lot = { m, x0: 1, y0: 1, x1: w - 2, y1: h - 2, look, seed: hash(cw, ch, kind.length), cw, ch, crested: LEGACY_CRESTS ? !!structureCrest(kind, cw, ch, look) : !!badgeId(kind, look) };
+    const lot: Lot = { m, x0: 1, y0: 1, x1: w - 2, y1: h - 2, look, seed: hash(cw, ch, kind.length), cw, ch, crested: LEGACY_CRESTS ? !!structureCrest(kind, cw, ch, look) : !!badgeId(kind, look), flat: flatKind(kind) };
     crestAt = null;
     (RECIPES[kind] ?? ((l: Lot) => hall(l)))(lot);
     r = render(m);
-    const at = crestAt as { x: number; y: number } | null;
-    if (at) r.crest = { x: at.x, y: at.y + r.depth };
+    const at = crestAt as { x: number; y: number; room?: number } | null;
+    if (at) r.crest = { x: at.x, y: at.y + r.depth, room: at.room };
     crestAt = null;
     bases.set(key, r);
   }

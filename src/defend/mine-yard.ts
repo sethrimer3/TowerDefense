@@ -20,9 +20,10 @@
 import { ART } from "./art-scale.ts";
 import { Model, type Ramp, type Render, render, shade } from "./angle-blocks.ts";
 import {
-  R, barrel, brick, crate, cylinder, decors, door, dome, gableRoof, glow, onRow, plain, planks, rack, roofing, shedRoof, stone, table, tent, timbered, walls, window, type Decor, type Slope,
+  R, barrel, brick, crate, deckRamp, flatRoof, cylinder, decors, door, dome, gableRoof, glow, onRow, plain, planks, rack, roofing, shedRoof, stone, table, tent, timbered, walls, window, type Decor, type Slope,
 } from "./angle-parts.ts";
 import { hash } from "./grid.ts";
+import { flatKey, flatTops } from "./flat-roofs.ts";
 import { ART_NAMES, artOverride } from "./art-overrides.ts";
 
 /** The Mine's buildings, in the order a look spells their levels. */
@@ -220,6 +221,8 @@ function hall(m: Model, b: PartBox, o: HallOpts, view: View, seed: number) {
   const ws = m.surface(wall);
   walls(m, x0, y0, x1, y1, hgt - 1, ws);
   if (o.plinth) m.box(x0, y0, 0, x1, y1, 0, m.surface(stone(shadeRamp(R.stone, 0.85), () => -1, seed + 1)));
+  // Flat top buildings: a flat roof inside a low stone parapet, no chimneys.
+  if (flatTops()) return flatRoof(m, x0, y0, x1, y1, hgt - 1, deckRamp(o.roof), m.surface(stone(R.stone, () => -1, seed + 7)));
   const top = gableRoof(m, x0, y0, x1, y1, hgt, roofOf(m, o.roof, o.roofKind, view), ws);
   for (const k of o.chimneys ?? []) {
     const s = m.surface(k.brick === false ? stone(R.stone, () => -1, seed + 2) : brick(R.brick));
@@ -449,7 +452,7 @@ export function minePartPixels(part: MinePart, lv: number): Uint32Array {
   return artOverride(ART_NAMES.minePart(part, level(lv)), S, S) ?? topOf(part, lv).pixels;
 }
 function topOf(part: MinePart, lv: number) {
-  const key = `${part}:${level(lv)}`;
+  const key = `${part}:${level(lv)}${flatKey()}`;
   let t = tops.get(key);
   if (!t) tops.set(key, (t = topRender(partModel(part, level(lv), "top"))));
   return t;
@@ -458,7 +461,7 @@ function topOf(part: MinePart, lv: number) {
 /** Building `part` at `lv` in Angle view: the lot's rows at the bottom,
  * its height (`depth` rows) above. */
 export function minePartAngled(part: MinePart, lv: number): Render {
-  const key = `${part}:${level(lv)}`;
+  const key = `${part}:${level(lv)}${flatKey()}`;
   let r = slants.get(key);
   if (!r) slants.set(key, (r = render(partModel(part, level(lv), "angle"))));
   return r;
@@ -484,7 +487,7 @@ const reliefs = new Map<string, Float32Array>();
  * fence, the grass and paths at 0. `skip` leaves out buildings an artist's
  * sprite replaces (their own shapes stand in, at `flat`). */
 export function mineRelief(levels: MineLevels): Float32Array {
-  const key = MINE_PARTS.map((p) => levels[p]).join("");
+  const key = MINE_PARTS.map((p) => levels[p]).join("") + flatKey();
   let r = reliefs.get(key);
   if (r) return r;
   r = new Float32Array(S * S);
@@ -529,7 +532,7 @@ const covers = new Map<string, Uint8Array>();
  * nearer the viewer covers with its raised art (or its outline), so what
  * walks there is out of sight. */
 export function mineCover(levels: MineLevels): Uint8Array {
-  const key = MINE_PARTS.map((p) => levels[p]).join("");
+  const key = MINE_PARTS.map((p) => levels[p]).join("") + flatKey();
   let c = covers.get(key);
   if (c) return c;
   c = new Uint8Array(S * S);
@@ -550,7 +553,7 @@ const roofs = new Map<string, Uint8Array>();
 /** Seen from above: which of the yard's pixels a building's roof covers
  * (`S × S`), so a cart running under it is out of sight. */
 export function mineRoofs(levels: MineLevels): Uint8Array {
-  const key = MINE_PARTS.map((p) => levels[p]).join("");
+  const key = MINE_PARTS.map((p) => levels[p]).join("") + flatKey();
   let c = roofs.get(key);
   if (c) return c;
   c = new Uint8Array(S * S);

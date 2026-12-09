@@ -169,6 +169,9 @@ export type DefendHost = {
    * Settings page's Angle view, also the board's own checkbox). */
   angleView?(): boolean;
   setAngleView?(value: boolean): void;
+  /** Flat top buildings (Settings, also the board's checkbox). */
+  flatTops?(): boolean;
+  setFlatTops?(value: boolean): void;
   /** Orthogonal outlines per part (Settings, also the board's checkboxes). */
   orthogonal?(part: OutlinePart): boolean;
   setOrthogonal?(part: OutlinePart, value: boolean): void;
@@ -548,7 +551,7 @@ export class DefendPage {
             <div class="defend-specialty" id="defend-specialty" role="dialog" aria-label="Specialization" hidden></div>
             <div class="defend-banner" id="defend-banner" role="dialog" aria-label="The keep has fallen" hidden></div>
             <div class="defend-message" id="defend-message" aria-live="polite"></div>
-            <div class="defend-crisp"><button type="button" class="defend-diog" id="defend-diog" aria-label="Diagnostics">DIOG</button>${ORTHO_BOXES.map(([part, label]) => `<label><input type="checkbox" data-ortho="${part}"> ${label}</label>`).join("")}<label><input type="checkbox" id="defend-angle"> Angle view</label><label><input type="checkbox" id="defend-crisp"> Crisp pixels</label></div></div>
+            <div class="defend-crisp"><button type="button" class="defend-diog" id="defend-diog" aria-label="Diagnostics">DIOG</button>${ORTHO_BOXES.map(([part, label]) => `<label><input type="checkbox" data-ortho="${part}"> ${label}</label>`).join("")}<label><input type="checkbox" id="defend-angle"> Angle view</label><label><input type="checkbox" id="defend-flat"> Flat top buildings</label><label><input type="checkbox" id="defend-crisp"> Crisp pixels</label></div></div>
         </div>
       </div>
       <dialog class="defend-journal-dialog" aria-labelledby="defend-journal-title"></dialog>
@@ -573,6 +576,12 @@ export class DefendPage {
     angle.checked = !!this.host.angleView?.();
     angle.onchange = () => {
       this.host.setAngleView?.(angle.checked);
+      this.draw();
+    };
+    const flat = this.root.querySelector<HTMLInputElement>("#defend-flat")!;
+    flat.checked = !!this.host.flatTops?.();
+    flat.onchange = () => {
+      this.host.setFlatTops?.(flat.checked);
       this.draw();
     };
     this.root.querySelectorAll<HTMLInputElement>("[data-ortho]").forEach((box) => {
@@ -1647,6 +1656,8 @@ export class DefendPage {
     if (box && box.checked !== crisp) box.checked = crisp;
     const angle = this.root.querySelector<HTMLInputElement>("#defend-angle");
     if (angle && angle.checked !== !!this.host.angleView?.()) angle.checked = !!this.host.angleView?.();
+    const flatBox = this.root.querySelector<HTMLInputElement>("#defend-flat");
+    if (flatBox && flatBox.checked !== !!this.host.flatTops?.()) flatBox.checked = !!this.host.flatTops?.();
     this.root.querySelectorAll<HTMLInputElement>("[data-ortho]").forEach((box) => {
       const on = !!this.host.orthogonal?.(box.dataset.ortho as OutlinePart);
       if (box.checked !== on) box.checked = on;
