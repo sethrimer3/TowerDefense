@@ -112,7 +112,7 @@ const rand = stream("effects");
 let enabled: () => boolean = () => true;
 const NO_APPROVALS: readonly string[] = [];
 let approvals: () => readonly string[] = () => NO_APPROVALS;
-let preloadedReview: readonly string[] = NO_APPROVALS;
+let preloadedReview: readonly string[] | null = null;
 /** Whether the player has pressed anything yet: until then browsers keep a
  * page silent, and an audio context made sooner only starts suspended. */
 let pressed = false;
@@ -137,9 +137,13 @@ export function soundApprovalsFrom(read: () => readonly string[]) {
 /** Whether sound is on now. */
 export const soundOn = () => enabled();
 
+/** The takes a recording plays from: the ones approved in Sound Review, or
+ * every take while none of them is approved, so a recording always beats
+ * the made voice. */
 export function approvedReviewPaths(paths: readonly string[]): string[] {
   const approved = approvals();
-  return paths.filter((path) => approved.includes(path));
+  const chosen = paths.filter((path) => approved.includes(path));
+  return chosen.length ? chosen : [...paths];
 }
 
 /** The audio graph for other voices (the ambience), once the player has
@@ -178,7 +182,7 @@ function audio(): AudioContext | null {
   const approved = approvals();
   if (approved !== preloadedReview) {
     preloadedReview = approved;
-    for (const path of approved) if (REVIEW_ONE_SHOTS.has(path)) reviewedShot(ctx, path);
+    for (const { paths } of REVIEW_SAMPLES.values()) for (const path of approvedReviewPaths(paths)) reviewedShot(ctx, path);
   }
   if (ctx.state === "suspended") void ctx.resume();
   return ctx;
@@ -578,12 +582,10 @@ const reviewCue: Partial<Record<Cue, readonly [number, number, ...string[]]>> = 
 
 const REVIEW_SAMPLES = new Map(Object.entries(reviewCue).map(([cue, [gain, seconds, ...prefixes]]) =>
   [cue, { paths: reviewTakes(...prefixes), gain, seconds }] as const));
-const REVIEW_ONE_SHOTS = new Set([...REVIEW_SAMPLES.values()].flatMap(({ paths }) => paths));
 
 /** Movement detail only needs tracking when its recording can be used. */
 export function hasApprovedReviewCue(cue: Cue): boolean {
-  const approved = approvals();
-  return approved.length > 0 && (REVIEW_SAMPLES.get(cue)?.paths.some((path) => approved.includes(path)) ?? false);
+  return (REVIEW_SAMPLES.get(cue)?.paths.length ?? 0) > 0;
 }
 
 const FALLBACK: Partial<Record<Cue, Cue>> = {

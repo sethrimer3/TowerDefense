@@ -166,17 +166,10 @@ function record(g: Graph, name: Bed, level: number, t: number) {
   if (r.playing) ease(r.gain.gain, level * RECORDED[name], t);
 }
 
-/** Birdsong and owls are always recorded: the approved takes, or every
- * take while none is approved. */
-function recordedTakes(paths: readonly string[]): string[] {
-  const approved = approvedReviewPaths(paths);
-  return approved.length ? approved : [...paths];
-}
-
 /** Crossfade to a ready approved take and stop stale sources after they fade. */
 function reviewLoop(g: Graph, name: ReviewBed, level: number, t: number): boolean {
   const previous = g.reviews[name];
-  const paths = level > 0 ? (name === "forest" ? recordedTakes : approvedReviewPaths)(REVIEW_BEDS[name]) : [];
+  const paths = level > 0 ? approvedReviewPaths(REVIEW_BEDS[name]) : [];
   if (previous && paths.includes(previous.path)) {
     ease(previous.gain.gain, level, t);
     return true;
@@ -204,7 +197,7 @@ function reviewLoop(g: Graph, name: ReviewBed, level: number, t: number): boolea
 }
 
 function reviewOwl(g: Graph, t: number, level: number): boolean {
-  const buffers = recordedTakes(OWL).flatMap((path) => {
+  const buffers = approvedReviewPaths(OWL).flatMap((path) => {
     const buffer = reviewedShot(g.ctx, path);
     return buffer ? [buffer] : [];
   });
