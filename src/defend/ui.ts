@@ -1656,7 +1656,7 @@ export class DefendPage {
     const map = this.sim ? this.sim.map : this.currentMap();
     this.menu.position();
     const lifting = this.phase === "build" ? this.pointers.liftProgress() : null;
-    setBadgeScene({ build: this.phase === "build" && !this.sim && this.sideOpen.build, mode: this.host.buildingBadges?.() ?? "build", ranks: this.ranks() });
+    setBadgeScene({ build: this.phase === "build" && !this.sim && this.sideOpen.build, mode: this.host.buildingBadges?.() ?? "build" });
     this.renderer.draw(map, this.sim, this.overlay(), {
       area: areaForWave(this.sim?.unitTester ? 1 : Math.max(this.sim?.wave ?? 1, startingWave(this.save))).id,
       torches: this.sim?.unitTester ? 0 : torchesLit(this.sim?.wave ?? startingWave(this.save), !!this.sim),
@@ -1746,21 +1746,6 @@ export class DefendPage {
       settings: game?.settings ?? null,
       device: deviceInfo(),
     };
-  }
-
-  /** Each structure's rank on its path by uid, for its badge: in battle,
-   * the setup it started with; while building, the rank it wears. */
-  private ranks(): Record<number, number> {
-    const out: Record<number, number> = {};
-    if (this.sim) {
-      for (const [uid, paths] of Object.entries(this.sim.bonuses.structurePaths ?? {})) {
-        const rank = Object.values(paths)[0]?.rank;
-        if (rank) out[Number(uid)] = rank;
-      }
-      return out;
-    }
-    for (const st of this.save.layout.structures) if (st.rank) out[st.uid] = st.rank;
-    return out;
   }
 
   /** Each structure's path look by uid: in battle, the setup it started
