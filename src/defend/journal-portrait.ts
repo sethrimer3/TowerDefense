@@ -160,6 +160,20 @@ export function paintPortrait(canvas: HTMLCanvasElement, kind: EnemyKind) {
   const c = canvas.getContext("2d")!;
   c.imageSmoothingEnabled = false;
   paintFrame(c, kind);
+  paintFitted(c, kind, PORTRAIT, FIT);
+}
+
+/** Paints `kind` bare, as large as fits, on a small square canvas: the
+ * Unit tester's enemy count icons. */
+export function paintEnemyIcon(canvas: HTMLCanvasElement, kind: EnemyKind, size = 24) {
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext("2d")!;
+  c.imageSmoothingEnabled = false;
+  paintFitted(c, kind, size, size);
+}
+
+/** Draws `kind` centred in a `size` square, its sprite no bigger than `fit`. */
+function paintFitted(c: CanvasRenderingContext2D, kind: EnemyKind, size: number, fit: number) {
   scratch ??= Object.assign(document.createElement("canvas"), { width: SCRATCH, height: SCRATCH });
   // Measured at its art's own scale, then drawn again as large as fits:
   // baked sprites only in whole multiples, so their pixels stay even, and
@@ -167,13 +181,21 @@ export function paintPortrait(canvas: HTMLCanvasElement, kind: EnemyKind) {
   const native = scaleFor(kind), def = ENEMIES[kind];
   const first = drawOnScratch(scratch, kind, native);
   if (!first) return;
-  const size = Math.max(first.w, first.h), baked = def.siege || def.boat || kind === "iceGolem" || kind === "iceCube" || zoneEnemyRows(kind);
-  let px = size > FIT || !baked ? Math.max(2, Math.floor((native * FIT) / size)) : native * Math.floor(FIT / size);
+  const dims = Math.max(first.w, first.h), baked = def.siege || def.boat || kind === "iceGolem" || kind === "iceCube" || zoneEnemyRows(kind);
+  // Portraits keep at least two pixels a cell; small icons go down to one.
+  const least = fit === FIT ? 2 : 1;
+  let px = dims > fit || !baked ? Math.max(least, Math.floor((native * fit) / dims)) : native * Math.floor(fit / dims);
   let box = drawOnScratch(scratch, kind, px);
   // Rounding can leave it a pixel or two over: step down until it fits.
-  while (box && Math.max(box.w, box.h) > FIT && px > 2) box = drawOnScratch(scratch, kind, --px);
+  while (box && Math.max(box.w, box.h) > fit && px > least) box = drawOnScratch(scratch, kind, --px);
   if (!box) return;
-  c.drawImage(scratch, box.x, box.y, box.w, box.h, Math.round((PORTRAIT - box.w) / 2), Math.round((PORTRAIT - box.h) / 2), box.w, box.h);
+  if (least === 1 && Math.max(box.w, box.h) > fit) {
+    // Still too big at a pixel a cell: shrink the drawing itself.
+    const k = fit / Math.max(box.w, box.h), w = Math.max(1, Math.round(box.w * k)), h = Math.max(1, Math.round(box.h * k));
+    c.drawImage(scratch, box.x, box.y, box.w, box.h, Math.round((size - w) / 2), Math.round((size - h) / 2), w, h);
+    return;
+  }
+  c.drawImage(scratch, box.x, box.y, box.w, box.h, Math.round((size - box.w) / 2), Math.round((size - box.h) / 2), box.w, box.h);
 }
 
 /** Paints every portrait canvas (`data-portrait` naming its kind) under `root`. */

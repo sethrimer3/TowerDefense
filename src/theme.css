@@ -3018,3 +3018,33 @@ dialog.ad-dialog .ad-bar > i { display: block; height: 100%; width: 0; backgroun
 }
 @keyframes victory-in { from { transform: scale(0.7) translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes victory-stamp { from { transform: scale(1.8); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* The Unit tester's enemy counts: a parchment slip in the board's top left,
+ * each kind's icon beside its count; folded, only its toggle shows. */
+.defend-tally {
+  position: absolute;
+  left: 8px;
+  top: 8px;
+  z-index: 3;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  max-height: calc(100% - 96px);
+  padding: 3px;
+  color: var(--ink);
+  border: 1px solid #4a3218;
+  background: var(--parchment), #d8c496;
+  box-shadow: inset 0 0 12px #6b4416a0, 0 2px 0 #000, 0 4px 12px #000000a0;
+  font-size: 12px;
+  line-height: 1;
+  pointer-events: auto;
+}
+.defend-tally-toggle { min-width: 0; min-height: 0; width: 24px; height: 24px; padding: 0; font-size: 12px; line-height: 1; }
+.defend-tally ul { margin: 0; padding: 0 2px 0 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: calc(100dvh - 260px); overflow-y: auto; scrollbar-width: none; }
+.defend-tally ul:empty { display: none; }
+.defend-tally li { display: flex; align-items: center; gap: 2px; height: 24px; white-space: nowrap; }
+.defend-tally canvas { width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; }
+.defend-tally b { font-weight: bold; }
+:root.landscape .defend-tally { top: calc(var(--ls-in) + 52px); left: calc(var(--ls-in) + 4px); }
+.defend-tally-toggle svg { display: block; width: 12px; height: 12px; margin: auto; shape-rendering: crispEdges; }
+.defend-tally.folded .defend-tally-toggle { opacity: .75; }

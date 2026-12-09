@@ -168,7 +168,7 @@ One battle from the layout, wave after wave until the keep falls or the player a
 One group of enemies. Every 10th is a boss wave, fought at night, with warlords.
 
 **Unit tester**:
-A developer defense with manually summoned enemies and no automatic waves or progression rewards.
+A defense with manually summoned enemies and no automatic waves or progression rewards. Players open it from the enemy journal and summon only enemies they have beaten; Developer mode offers every enemy.
 
 **Mother**:
 A black enemy that splits into three broodlings when she dies.

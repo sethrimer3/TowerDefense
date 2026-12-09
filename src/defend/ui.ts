@@ -31,7 +31,7 @@ import { meteorReach } from "./meteor.ts";
 import { frostReach } from "./frost-nova.ts";
 import { dropSpots } from "./reinforcements.ts";
 import { allEnemyKinds, journalHTML, paintJournal } from "./journal.ts";
-import { paintPortraits } from "./journal-portrait.ts";
+import { paintEnemyIcon, paintPortraits } from "./journal-portrait.ts";
 import { wavePickerHTML } from "./wave-picker.ts";
 import { areaForWave, areaStyle, type AreaId } from "./areas.ts";
 import { outpostGame, outpostView, outpostWave } from "./outpost.ts";
@@ -195,6 +195,10 @@ export type DefendHost = {
 
 /** How soon (ms) and how near (CSS pixels) a second tap must come to make a double tap. */
 const DOUBLE_TAP_MS = 350, DOUBLE_TAP_SLOP = 30;
+/** The HUD's pixel demon, for enemy counts. */
+const DEMON_ICON = `<svg viewBox="0 0 12 12" aria-hidden="true"><path fill="#ce735a" d="M1 0h2v2h6V0h2v5h-1v4H8v2H4V9H2V5H1z"/><path fill="#241915" d="M3 4h2v2H3zm4 0h2v2H7zM5 8h2v2H5z"/></svg>`;
+/** CSS pixels a press on a Unit tester enemy may move and still be a tap. */
+const TAP_SLOP = 8;
 /** A path rank's face for the side panel's tree: its icon with the numeral. */
 const panelPathFace = (path: PathId, rank: number) => {
   const p = pathById(path), r = p.ranks[rank - 1];
@@ -342,7 +346,12 @@ export class DefendPage {
   private specialty: { target: TreeTarget; picked: string; map?: { picked: string } } | null = null;
   private tree: UpgradeGraph | null = null;
   private treeCircle: MagicCircle | null = null;
-  private summonHold: { kind: EnemyKind; button: HTMLButtonElement; pointerId: number; next: number } | null = null;
+  /** A press on a Unit tester enemy: a tap summons one on release, a still
+   * hold summons repeatedly, and moving past `TAP_SLOP` (a scroll) none. */
+  private summonHold: { kind: EnemyKind; button: HTMLButtonElement; pointerId: number; next: number; x: number; y: number; held: boolean } | null = null;
+  /** The Unit tester's enemy count box and when it was last counted. */
+  private tallyKey = "";
+  private tallyAt = 0;
 
   constructor(root: HTMLElement, host: DefendHost) {
     this.root = root;
@@ -358,10 +367,8 @@ export class DefendPage {
   show() {
     this.lastTime = 0;
     this.stopSummoning();
-    if (!this.host.devMode()) {
-      this.testerSelected = false;
-      if (this.sim?.unitTester) { this.phase = "build"; this.sim = null; this.map = null; this.weather = null; this.night = 0; this.hideBanner(); }
-    }
+    if (!this.host.devMode()) this.testerSelected = false;
+    if (!this.testerAllowed() && this.sim?.unitTester) { this.phase = "build"; this.sim = null; this.map = null; this.weather = null; this.night = 0; this.hideBanner(); }
     if (!this.built) this.build();
     if (!this.resumeOffered) { this.resumeOffered = true; void this.offerResume(); }
     if(!this.sim) {
@@ -417,7 +424,7 @@ export class DefendPage {
       if (this.performanceEnd) this.performance.finish(this.performanceEnd);
       this.performanceEnd = null;
     }
-    if (this.phase === "sim") { this.updateHud(); this.updateSkillCooldowns(); this.keepSnapshot(); }
+    if (this.phase === "sim") { this.updateHud(); this.updateTally(); this.updateSkillCooldowns(); this.keepSnapshot(); }
     if (measuring && this.renderer && !document.hidden) this.frameTimes.sample({
       frameMs: dt * 1000, updateMs: updated - start, ...this.renderer.timings,
       uiMs: drawing - updated + performance.now() - drawn,
@@ -603,9 +610,14 @@ export class DefendPage {
     this.journal = this.root.querySelector<HTMLDialogElement>(".defend-journal-dialog")!;
     this.journal.addEventListener("close", () => { this.lastTime = 0; this.root.querySelector<HTMLButtonElement>("#defend-journal")!.focus(); });
     this.root.querySelector<HTMLButtonElement>("#defend-journal")!.onclick = () => {
-      this.journal!.innerHTML = journalHTML(this.host.allJournal?.() ? allEnemyKinds() : this.save.discovered);
+      const tester = !this.testerAllowed() || this.sim?.unitTester ? "none" : this.phase === "build" ? "ready" : "busy";
+      this.journal!.innerHTML = journalHTML(this.host.allJournal?.() ? allEnemyKinds() : this.save.discovered, tester);
       paintPortraits(this.journal!);
       this.journal!.querySelector<HTMLButtonElement>("[data-journal-close]")!.onclick = () => this.journal!.close();
+      this.journal!.querySelector<HTMLButtonElement>("[data-journal-tester]")?.addEventListener("click", () => {
+        this.journal!.close();
+        this.startTester();
+      });
       this.journal!.showModal();
       this.save.journalRead = [...this.save.discovered];
       this.host.persist();
@@ -634,6 +646,7 @@ export class DefendPage {
     this.renderSide();
     this.renderSettings();
     this.updateHud();
+    this.updateTally(true);
   }
 
   /** Left actions, a centered start/status, and wave/speed beside the journal. */
@@ -664,7 +677,7 @@ export class DefendPage {
         }
         // A zone's first wave opens with its story on a scroll, the first
         // time; the run starts once the scroll is put away.
-        const story = this.testerSelected && this.host.devMode() ? null : this.unreadStory(startingWave(this.save));
+        const story = this.testerSelected && this.testerAllowed() ? null : this.unreadStory(startingWave(this.save));
         if (!story) {
           this.startRun();
           this.relayout();
@@ -744,7 +757,7 @@ export class DefendPage {
   /** Whether the next defense is held back for want of a city gate in the
    * keep's settlement (the home city's only; the Unit tester needs none). */
   private gateMissing(): boolean {
-    return !this.atOutpost && !(this.testerSelected && this.host.devMode()) && !gateReady(this.host.save().layout);
+    return !this.atOutpost && !(this.testerSelected && this.testerAllowed()) && !gateReady(this.host.save().layout);
   }
 
   /** The population pill beside the start: people housed over room. */
@@ -808,22 +821,28 @@ export class DefendPage {
   private renderPalette() {
     this.stopSummoning();
     const el = this.root.querySelector<HTMLElement>("#defend-palette")!;
-    if (this.sim?.unitTester && this.host.devMode()) {
+    if (this.sim?.unitTester && this.testerAllowed()) {
       el.innerHTML = `<small class="defend-palette-title">ENEMIES</small>` +
-        (Object.keys(ENEMIES) as EnemyKind[]).map(kind => `<button class="defend-item defend-enemy" data-enemy="${kind}" aria-label="Summon ${ENEMIES[kind].name}" title="Summon ${ENEMIES[kind].name}"><canvas data-portrait="${kind}" width="80" height="80" aria-hidden="true"></canvas><span>${ENEMIES[kind].name}</span></button>`).join("");
+        this.testerKinds().map(kind => `<button class="defend-item defend-enemy" data-enemy="${kind}" aria-label="Summon ${ENEMIES[kind].name}" title="Summon ${ENEMIES[kind].name}"><canvas data-portrait="${kind}" width="80" height="80" aria-hidden="true"></canvas><span>${ENEMIES[kind].name}</span></button>`).join("");
       paintPortraits(el);
       el.querySelectorAll<HTMLButtonElement>("[data-enemy]").forEach(button => {
         const kind = button.dataset.enemy as EnemyKind;
         button.onpointerdown = event => {
           if (event.button !== 0 || !event.isPrimary || this.phase !== "sim") return;
-          event.preventDefault();
           this.stopSummoning();
-          button.focus({ preventScroll: true });
-          button.setPointerCapture(event.pointerId);
-          this.summon(kind);
-          this.summonHold = { kind, button, pointerId: event.pointerId, next: performance.now() + 350 };
+          // Nothing yet: a swipe through the list to scroll must not summon.
+          this.summonHold = { kind, button, pointerId: event.pointerId, next: performance.now() + 350, x: event.clientX, y: event.clientY, held: false };
         };
-        button.onpointerup = button.onpointercancel = button.onlostpointercapture = () => this.stopSummoning();
+        button.onpointermove = event => {
+          const hold = this.summonHold;
+          if (hold?.button === button && hold.pointerId === event.pointerId && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) > TAP_SLOP) this.stopSummoning();
+        };
+        button.onpointerup = event => {
+          const hold = this.summonHold;
+          if (hold?.button === button && hold.pointerId === event.pointerId && !hold.held) this.summon(kind);
+          this.stopSummoning();
+        };
+        button.onpointercancel = button.onpointerleave = () => this.stopSummoning();
         button.onclick = event => { if (event.detail === 0) this.summon(kind); };
         button.oncontextmenu = event => event.preventDefault();
       });
@@ -886,22 +905,94 @@ export class DefendPage {
     });
   }
 
+  /** Whether the Unit tester is open to the player: always in Developer
+   * mode, otherwise once an enemy has been beaten. */
+  private testerAllowed() {
+    return this.host.devMode() || this.save.defeated.length > 0;
+  }
+
+  /** The enemies the Unit tester summons: every species in Developer mode,
+   * otherwise those the player has beaten, in catalog order. */
+  private testerKinds(): EnemyKind[] {
+    const all = Object.keys(ENEMIES) as EnemyKind[];
+    if (this.host.devMode()) return all;
+    const beaten = new Set(this.save.defeated);
+    return all.filter(k => beaten.has(k));
+  }
+
+  /** The journal's Unit tester: starts a tester run at once, its enemies open. */
+  private startTester() {
+    if (this.phase !== "build" || !this.testerAllowed()) return;
+    this.picked = null;
+    this.testerSelected = true;
+    this.sideOpen.sim = true;
+    this.startRun();
+    // Outside Developer mode the journal is the only way in; the next
+    // Start is an ordinary wave again.
+    if (!this.host.devMode()) this.testerSelected = false;
+    this.relayout();
+  }
+
+  /** The Unit tester's box of living enemies a kind, each `[icon] ×N`,
+   * counted a few times a second; folded to its button when hidden. */
+  private updateTally(force = false) {
+    const board = this.root.querySelector<HTMLElement>("#defend-board");
+    let el = this.root.querySelector<HTMLElement>("#defend-tally");
+    const sim = this.sim;
+    if (!board || !sim?.unitTester || this.phase !== "sim") {
+      el?.remove();
+      this.tallyKey = "";
+      return;
+    }
+    const now = performance.now();
+    if (!force && el && now - this.tallyAt < 200) return;
+    this.tallyAt = now;
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "defend-tally";
+      el.className = "defend-tally";
+      el.addEventListener("click", (event) => {
+        if (!(event.target as Element).closest("[data-tally-toggle]")) return;
+        this.save.tallyHidden = !this.save.tallyHidden || undefined;
+        this.host.persist();
+        this.updateTally(true);
+      });
+      board.append(el);
+    }
+    const counts = new Map<EnemyKind, number>();
+    // One a body: a fortress's parts and a worm's trailing segments are its own.
+    for (const e of sim.enemies) if (e.hp > 0 && !e.fortressPart && e.leader === undefined) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
+    const rows = [...counts].sort((a, b) => b[1] - a[1] || ENEMIES[a[0]].name.localeCompare(ENEMIES[b[0]].name));
+    const hidden = !!this.save.tallyHidden;
+    const key = hidden ? "hidden" : rows.map(([k]) => k).join(",");
+    if (key !== this.tallyKey) {
+      this.tallyKey = key;
+      el.classList.toggle("folded", hidden);
+      el.innerHTML = `<button class="defend-tally-toggle" data-tally-toggle aria-expanded="${!hidden}" aria-label="${hidden ? "Show enemy counts" : "Hide enemy counts"}" title="${hidden ? "Show enemy counts" : "Hide enemy counts"}">${DEMON_ICON}</button>` +
+        (hidden ? "" : `<ul>${rows.map(([k]) => `<li data-tally="${k}" title="${ENEMIES[k].name}"><canvas data-tally-icon="${k}" width="24" height="24" aria-hidden="true"></canvas><span>×<b></b></span></li>`).join("")}</ul>`);
+      el.querySelectorAll<HTMLCanvasElement>("canvas[data-tally-icon]").forEach((c) => paintEnemyIcon(c, c.dataset.tallyIcon as EnemyKind));
+    }
+    if (hidden) return;
+    for (const [k, n] of rows) {
+      const b = el.querySelector<HTMLElement>(`[data-tally="${k}"] b`);
+      if (b && b.textContent !== String(n)) b.textContent = String(n);
+    }
+  }
+
   private summon(kind: EnemyKind) {
-    if (this.phase !== "sim" || !this.host.devMode() || this.journal?.open) return;
+    if (this.phase !== "sim" || !this.testerAllowed() || this.journal?.open || !this.testerKinds().includes(kind)) return;
     if (!this.sim?.summonEnemy(kind)) this.setMessage("Enemy limit reached. Clear enemies before summoning more.");
   }
 
   private repeatSummon(now: number) {
     const hold = this.summonHold;
     if (!hold) return;
-    if (!this.host.devMode() || !this.sim?.unitTester || this.sim.lost || this.journal?.open || !this.sideOpen.sim) { this.stopSummoning(); return; }
-    if (now >= hold.next) { this.summon(hold.kind); hold.next = now + 100; }
+    if (!this.testerAllowed() || !this.sim?.unitTester || this.sim.lost || this.journal?.open || !this.sideOpen.sim) { this.stopSummoning(); return; }
+    if (now >= hold.next) { hold.held = true; this.summon(hold.kind); hold.next = now + 100; }
   }
 
   private stopSummoning() {
-    const hold = this.summonHold;
     this.summonHold = null;
-    if (hold?.button.hasPointerCapture(hold.pointerId)) hold.button.releasePointerCapture(hold.pointerId);
   }
 
   private updateSkillCooldowns() {
@@ -992,7 +1083,7 @@ export class DefendPage {
     const hp = Math.max(0, sim.keepHp()),
       max = sim.keepMaxHp();
     const remaining = sim.spawnQueue.length + sim.enemies.reduce((n, e) => n + Number(e.hp > 0 && !e.fortressPart), 0);
-    const html = `<span class="defend-wave-status"><span>${sim.unitTester ? `<b title="Unit tester">Tester</b>` : `<small>${t("control.wave")} </small><b>${sim.wave}</b>`}</span><span class="defend-enemies" title="${remaining} enemies remaining" aria-label="${remaining} enemies remaining"><svg viewBox="0 0 12 12" aria-hidden="true"><path fill="#ce735a" d="M1 0h2v2h6V0h2v5h-1v4H8v2H4V9H2V5H1z"/><path fill="#241915" d="M3 4h2v2H3zm4 0h2v2H7zM5 8h2v2H5z"/></svg><span>${remaining}</span></span></span><span class="defend-keep" title="Keep ${Math.ceil(hp)} / ${max}"><small>${t("control.keep")}</small><span class="defend-keep-meter"><i></i></span></span>`;
+    const html = `<span class="defend-wave-status"><span>${sim.unitTester ? `<b title="Unit tester">Tester</b>` : `<small>${t("control.wave")} </small><b>${sim.wave}</b>`}</span><span class="defend-enemies" title="${remaining} enemies remaining" aria-label="${remaining} enemies remaining">${DEMON_ICON}<span>${remaining}</span></span></span><span class="defend-keep" title="Keep ${Math.ceil(hp)} / ${max}"><small>${t("control.keep")}</small><span class="defend-keep-meter"><i></i></span></span>`;
     this.keepBricks?.set(hp / max);
     if (el.dataset.html !== html) {
       el.dataset.html = el.innerHTML = html;
@@ -1322,7 +1413,7 @@ export class DefendPage {
     this.sim.tallyHomes = new Map();
     musterWatch(this.sim, this.renderer?.cityLife.watchmenAt() ?? []);
     this.sim.speed = Math.min(this.save.battleSpeed, this.save.speed3 ? 3 : 2);
-    if (this.testerSelected && this.host.devMode()) this.sim.startUnitTester();
+    if (this.testerSelected && this.testerAllowed()) this.sim.startUnitTester();
     else this.sim.startAt(startingWave(this.save));
     this.phase = "sim";
     this.closeSpecialty();
@@ -1332,10 +1423,7 @@ export class DefendPage {
     this.weather = rollWeather(undefined, area);
     this.night = 0;
     this.renderChrome();
-    if (this.sim.unitTester) {
-      this.setMessage("Unit tester: open Enemies, then tap or hold an enemy to summon it.", 6);
-      return;
-    }
+    if (this.sim.unitTester) return;
     const w = this.weather, sky = w.blizzard ? "A blizzard howls in. " : w.snow ? "Snow drifts in. " : w.sand ? "A sandstorm blows in. " : w.mist ? "Mist creeps over the ground. " : w.rain ? "Rain rolls in. " : "";
     this.setMessage(`${sky}Here they come! ${this.sideOpen.sim ? "Drag" : "Open Skills and drag"} a bomb onto the field, plant the war banner to rally your troops, raise the fallen with Necromancy, call down a meteor, freeze them with a Frost nova, or drop in reinforcements.`, 4);
   }
@@ -1394,6 +1482,7 @@ export class DefendPage {
     for (const k of Object.keys(ENEMIES) as EnemyKind[]) if (this.sim.slain[k] > 0) encountered.add(k);
     let changed = false;
     for (const k of encountered) if (!this.save.discovered.includes(k)) { this.save.discovered.push(k); changed = true; }
+    for (const k of Object.keys(ENEMIES) as EnemyKind[]) if (this.sim.slain[k] > 0 && !this.save.defeated.includes(k)) { this.save.defeated.push(k); changed = true; }
     if (changed) { this.host.persist(); this.refreshJournal(); }
   }
 
