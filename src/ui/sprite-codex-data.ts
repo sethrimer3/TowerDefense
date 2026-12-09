@@ -20,7 +20,7 @@ export type CodexSprite = { name: string; about: string; w: number; h: number; p
 
 /** The kinds of sprite, in the order the codex shows them. */
 export const CODEX_GROUPS = [
-  "structures", "crests", "keep", "houses", "gates", "walls", "banners", "units", "enemies",
+  "structures", "badges", "crests", "keep", "houses", "gates", "walls", "banners", "units", "enemies",
   "projectiles", "effects", "scenery", "interface",
 ] as const;
 export type CodexGroup = (typeof CODEX_GROUPS)[number];

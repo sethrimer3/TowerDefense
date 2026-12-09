@@ -1,4 +1,5 @@
 import { PlacedBuildingMenu } from "../ui/placed-building-menu.ts";
+import { setBadgeScene } from "../defend/badge-art.ts";
 import { decodeOrders } from "../defend/building-orders.ts";
 import { applyOrders, aimPoint, controlsOf } from "../defend/building-controls.ts";
 import { center } from "../defend/pathing.ts";
@@ -644,6 +645,7 @@ export class AmbushBattlePage {
         }),
       );
     this.menu.position();
+    setBadgeScene({ build: false });
     r.draw(s.map, s.engine, this.pointers.session?.overlay() ?? this.spellBar?.overlay(s.engine) ?? null, {
       area: s.level.area,
       grid: 0,

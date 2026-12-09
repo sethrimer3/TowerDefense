@@ -22,6 +22,7 @@ import { onPixelArt, pixelKey } from "./pixel-sprites.ts";
 
 import { CREST_PX, CREST_SIZE, artLook, crestPixels, structureCrest, structurePixels, structureRubblePixels, structureYard, structureYardParts, type CrestName, type YardParts } from "./tower-art.ts";
 import { drawFenceSections } from "./fences.ts";
+import { BADGE_ART, BADGE_PX, LEGACY_CRESTS, badgeId, badgeOnBoard, badgePixels } from "./badge-art.ts";
 import type { PlacedKind } from "./layout.ts";
 
 /** Medieval roofing: terracotta tile, old brick, weathered timber, thatch,
@@ -37,12 +38,16 @@ export type ArtBox = { x: number; y: number; w: number; h: number; px: number };
 /** Paints a structure into `box`: the keep at its damage `stage` (see
  * `keepStage`), anything else at its `damageStage`, seeded by `seed` (its
  * lot) so each looks its own, in its path's `look` (`PATH_LOOKS`). */
-export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, stage = 0, seed = 0, path?: string, angle = false, crest = true) {
+export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, stage = 0, seed = 0, path?: string, angle = false, crest = true, rank = 0) {
   const x = Math.round(box.x), y = Math.round(box.y), w = Math.round(box.w), h = Math.round(box.h);
   const cw = Math.max(1, Math.round(box.w / box.px)), ch = Math.max(1, Math.round(box.h / box.px));
   if (kind === "keep") return paintKeep(c, { x, y, w, h, px: box.px }, stage, angle);
   const look = artLook(kind, path);
-  if (kind === "mine" && cw === MINE_CELLS && ch === MINE_CELLS && !hasArtOverride(ART_NAMES.structure(kind, cw, ch, ""))) return paintMineYard(c, box, stage, seed, look, angle);
+  if (kind === "mine" && cw === MINE_CELLS && ch === MINE_CELLS && !hasArtOverride(ART_NAMES.structure(kind, cw, ch, ""))) {
+    paintMineYard(c, box, stage, seed, look, angle);
+    if (crest && !LEGACY_CRESTS) paintBadge(c, kind, box, cw, ch, look, rank);
+    return;
+  }
   // Angle view has its own art, built from blocks seen at a slant
   // (`angle-recipes.ts`): as tall as its lot plus its height above it,
   // drawn so that, lifted by its kind's depth (`liftOf`), its lot's rows
@@ -52,15 +57,30 @@ export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKi
     const art = sprite(`angled:${kind}:${cw}x${ch}:${stage}:${seed}:${look}`, r.w, r.h, () => r.pixels);
     const top = Math.round(box.y + (lift - r.depth) * k);
     drawSprite(c, art, x, top, w, Math.round(box.y + box.h + lift * k) - top);
-    // The crest hangs on the roof's south slope (`Render.crest`).
-    if (crest && r.crest) paintCrest(c, kind, { ...box, y: top }, cw, ch, look, r.crest);
+    // The crest hangs on the roof's south slope (`Render.crest`); a badge
+    // is centred on all the building shows, its lot and its height.
+    if (crest && LEGACY_CRESTS && r.crest) paintCrest(c, kind, { ...box, y: top }, cw, ch, look, r.crest);
+    if (crest && !LEGACY_CRESTS) paintBadge(c, kind, { x: box.x, y: top, w: box.w, h: Math.round(box.y + box.h + lift * k) - top, px: box.px }, cw, ch, look, rank);
     return;
   }
   const art = sprite(`${kind}:${cw}x${ch}:${stage}:${seed}${look ? `:${look}` : ""}`, cw * ART, ch * ART, () => structurePixels(kind, cw, ch, stage, seed, look));
   drawSprite(c, art, x, y, w, h);
   paintYard(c, kind, box, cw, ch, look);
-  if (crest) paintCrest(c, kind, box, cw, ch, look);
+  if (crest && LEGACY_CRESTS) paintCrest(c, kind, box, cw, ch, look);
+  if (crest && !LEGACY_CRESTS) paintBadge(c, kind, box, cw, ch, look, rank);
 }
+
+/** Building `kind`'s badge (`badge-art.ts`) at `rank`, centred on `box` at
+ * one fine pixel to half an art pixel, when it wears one on the board now. */
+function paintBadge(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, cw: number, ch: number, look: string, rank: number) {
+  const id = badgeId(kind, look);
+  if (!id || !badgeOnBoard(cw, ch)) return;
+  const k = box.px / ART, s = BADGE_ART * k;
+  const X = Math.round(box.x + (box.w - s) / 2), Y = Math.round(box.y + (box.h - s) / 2);
+  drawSprite(c, badgeSprite(id, rank), X, Y, Math.round(box.x + (box.w + s) / 2) - X, Math.round(box.y + (box.h + s) / 2) - Y);
+}
+/** A badge's sprite: `BADGE_PX` fine pixels ringed by an orthogonal outline one fine pixel thick. */
+const badgeSprite = (id: string, rank: number) => sprite(`badge:${id}:${rank}`, BADGE_PX, BADGE_PX, () => badgePixels(id, rank), { orth: true });
 
 /** The Mine's fenced yard (`mine-yard.ts`) in `box`: its grass and paths
  * flat, the fence round it, and each of its buildings at the level its
@@ -110,10 +130,17 @@ function paintCrest(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBo
 
 /** Building `item`'s crest in `look` as a badge over the top right of an
  * `n`-pixel icon, larger than on the board, or nothing for one without. */
-function paintCrestBadge(c: CanvasRenderingContext2D, item: StructureKind, n: number, look?: string) {
-  const def = STRUCTURES[item], mark = structureCrest(item, def.w, def.h, artLook(item, look));
+function paintCrestBadge(c: CanvasRenderingContext2D, item: IconItem, n: number, look?: string, rank = 0) {
+  if (!LEGACY_CRESTS) {
+    const id = badgeId(item, artLook(item, look));
+    if (!id) return;
+    // Whole screen pixels to a fine pixel, the badge about 45% of the icon.
+    const k = Math.max(1, Math.floor((n * 0.45) / BADGE_PX)), s = k * BADGE_PX;
+    return drawSprite(c, badgeSprite(id, rank), n - s - k, k, s, s);
+  }
+  const def = STRUCTURES[item as StructureKind];
+  const mark = def && structureCrest(item, def.w, def.h, artLook(item, look));
   if (!mark) return;
-  // Whole screen pixels to a fine pixel, the badge about 45% of the icon.
   const k = Math.max(1, Math.floor((n * 0.45) / CREST_PX)), s = k * CREST_PX;
   drawSprite(c, crestSprite(mark.name), n - s - k, k, s, s);
 }
@@ -223,23 +250,25 @@ function drawIcon(canvas: HTMLCanvasElement, item: IconItem, t: number) {
   c.clearRect(0, 0, n, n);
   c.imageSmoothingEnabled = false;
   if (item === "cityTile") return paintCityIcon(c, n);
-  if (item === "cityGate") return paintGateIcon(c, n);
-  if (item === "wallSpikes") return paintSpikesIcon(c, n);
-  if (item === "wallBallista") return paintBallistaIcon(c, n);
-  if (item === "wallBlock") return paintWallBlockIcon(c, n);
+  const rank = Number(canvas.dataset.rank ?? 0) || 0;
+  const wall = item === "cityGate" ? paintGateIcon : item === "wallSpikes" ? paintSpikesIcon : item === "wallBallista" ? paintBallistaIcon : item === "wallBlock" ? paintWallBlockIcon : null;
+  if (wall) {
+    wall(c, n);
+    return paintCrestBadge(c, item, n, canvas.dataset.look, rank);
+  }
   if (item === "bomb") return paintBombIcon(c, n);
   if (item === "banner") return paintBannerIcon(c, n, t);
   if (item === "necromancy") return paintNecroIcon(c, n);
   if (item === "meteor") return paintMeteorIcon(c, n);
   if (item === "frostNova") return paintFrostIcon(c, n);
   if (item === "reinforcements") return paintReinforceIcon(c, n);
-  const box = iconBox(item, n);
-  paintStructureArt(c, item, box, 0, 0, canvas.dataset.look, false, false);
+  const box = iconBox(item as StructureKind, n);
+  paintStructureArt(c, item as StructureKind, box, 0, 0, canvas.dataset.look, false, false);
   // The keep's banner flies from its great tower, as on the board.
   if (item === "keep") drawFlag(c, box.px, { x: box.x + box.w / 2, y: box.y + box.h / 2, t, reduceMotion: false });
   // A crow's nest's archers pace it, as on the board.
   if (isArcherTower(item)) drawNest(c, box.x, box.y, box.px / ART, item, 0, t);
-  paintCrestBadge(c, item, n, canvas.dataset.look);
+  paintCrestBadge(c, item, n, canvas.dataset.look, rank);
 }
 
 /** A corner of the city: streets, roofs and a park, in the board's own

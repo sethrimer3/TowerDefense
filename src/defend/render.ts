@@ -1,4 +1,5 @@
 import type { Building } from "./citygen.ts";
+import { badgeKey } from "./badge-art.ts";
 import { enemyFlying } from "./catalog.ts";
 import { CityLife } from "./city-life.ts";
 import { drawCityLife } from "./city-life-art.ts";
@@ -1404,7 +1405,7 @@ export class DefendRenderer {
     k = P / this.px;
     this.layerScale = k;
     // Every building's damage stage is painted into the layer too.
-    const maskKey = `${this.area}:${pixelKey()}:${sim ? damageKey(sim) : -1}:${looks ? Object.entries(looks).join(",") : ""}`;
+    const maskKey = `${this.area}:${pixelKey()}:${sim ? damageKey(sim) : -1}:${looks ? Object.entries(looks).join(",") : ""}:${badgeKey()}`;
     const key = `${W}:${P}:${this.worldLighting}:${maskKey}`;
     if (map === this.map && key === this.layerKey && (!this.previousArea || key === this.previousKey)) return;
     // Only some buildings changed (a damage stage, a fall, a rebuilt
@@ -1412,7 +1413,7 @@ export class DefendRenderer {
     // lighting masks (a hitch of a tenth of a second or more on a big city,
     // many times a second while a worm tears through it and masons rebuild).
     const frame = `${W}:${P}:${this.worldLighting}:${this.area}:${pixelKey()}`;
-    const base = `${frame}:${looks ? Object.entries(looks).join(",") : ""}`;
+    const base = `${frame}:${looks ? Object.entries(looks).join(",") : ""}:${badgeKey()}`;
     const damaging = map === this.map && sim && sim === this.stagedSim && base === this.baseKey;
     const damage = damaging ? this.damageBoxes(map, sim) : null;
     // Through an area's fade, the outgoing area's layer too.

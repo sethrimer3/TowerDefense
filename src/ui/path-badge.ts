@@ -16,10 +16,11 @@ export function pathBadge(s: { path: PathId; rank: number } | undefined): string
   return `<span class="path-badge hue-${p.hue}" title="${specialtyLabel(s)}: ${r.name}" aria-hidden="true"><canvas data-path-icon="${r.icon}:${p.hue}"></canvas><b>${ROMAN[s.rank]}</b></span>`;
 }
 
-/** ` data-look="…"` for `kind`'s icon wearing `path`, when the path has a look. */
-export function pathLook(kind: string, path?: PathId): string {
+/** ` data-look="…"` for `kind`'s icon wearing `path`, when the path has a
+ * look, and ` data-rank="…"` at `rank`, for its badge. */
+export function pathLook(kind: string, path?: PathId, rank = 0): string {
   const look = artLook(kind, path);
-  return look ? ` data-look="${look}"` : "";
+  return (look ? ` data-look="${look}"` : "") + (rank ? ` data-rank="${rank}"` : "");
 }
 
 /** Paints every path icon (`data-path-icon="icon:hue"`) under `root`, and

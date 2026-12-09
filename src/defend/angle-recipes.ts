@@ -11,6 +11,7 @@ import {
 } from "./angle-parts.ts";
 import { hash } from "./grid.ts";
 import { structureCrest } from "./tower-art.ts";
+import { LEGACY_CRESTS, badgeId } from "./badge-art.ts";
 
 /** Heights, in art pixels (the perspective rules' scale table). */
 export const H = { storey: 7, house: 7, hall: 9, tower: 18, keep: 10, keepTower: 22 } as const;
@@ -565,7 +566,7 @@ function angledBase(kind: string, cw: number, ch: number, look: string): Render 
   let r = bases.get(key);
   if (!r) {
     const w = cw * ART, h = ch * ART, m = new Model(w, h, Z_MAX);
-    const lot: Lot = { m, x0: 1, y0: 1, x1: w - 2, y1: h - 2, look, seed: hash(cw, ch, kind.length), cw, ch, crested: !!structureCrest(kind, cw, ch, look) };
+    const lot: Lot = { m, x0: 1, y0: 1, x1: w - 2, y1: h - 2, look, seed: hash(cw, ch, kind.length), cw, ch, crested: LEGACY_CRESTS ? !!structureCrest(kind, cw, ch, look) : !!badgeId(kind, look) };
     crestAt = null;
     (RECIPES[kind] ?? ((l: Lot) => hall(l)))(lot);
     r = render(m);
