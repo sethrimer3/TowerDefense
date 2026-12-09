@@ -4,6 +4,7 @@
 import { ART } from "./art-scale.ts";
 import type { Building } from "./citygen.ts";
 import { angledDepth, angledHouseDepth, angledKeep, hasRecipe } from "./angle-recipes.ts";
+import { mineDepth } from "./mine-yard.ts";
 import { BASTION_DEPTH, BASTION_Z, GATE_DEPTH, GATE_HOUSE_Z, GATE_TOWER_Z, WALL_DEPTH } from "./angle-walls.ts";
 
 let on = false;
@@ -19,6 +20,9 @@ export function setAngled(value: boolean) {
 export function faceDepth(b: Building): number {
   if (b.kind === "house") return angledHouseDepth(b.rect.w, b.rect.h);
   if (b.kind === "keep" && b.rect.w >= 3) return angledKeep().depth;
+  // The Mine's buildings each rise on their own (`mine-yard.ts`): this is
+  // the most any of them reaches north of the lot.
+  if (b.kind === "mine") return mineDepth();
   if (hasRecipe(b.kind)) return angledDepth(b.kind, b.rect.w, b.rect.h);
   return kindFaceDepth(b.kind);
 }

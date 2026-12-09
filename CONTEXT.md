@@ -325,6 +325,9 @@ A celebration flag raised on a roof after a victory. Pennants stay up across wav
 **Subject** and **topic**:
 How every upgrade is filed: by subject (Realm, City, Towers, Infantry, Mine, Library) and within it by topic (one tower, one unit building…). The Smithy and the Study each show the topics they have something for. (They were once the Upgrades tab's, each topic with a Forge and a Study.)
 
+**Mine yard**:
+The Mine's tile on the board: a fenced grass yard that never changes size, holding the Mine's shaft house, barracks, warehouse, forge and smithy, each shown at the level bought for it in the Mine.
+
 **Smithy** (the room):
 The workshop below the Mine, reached by its ⚒ Smithy button: a topic's permanent upgrades paid with the mine's metal, its Armory levels and its Smithy rows.
 

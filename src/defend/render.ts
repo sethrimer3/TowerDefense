@@ -645,7 +645,7 @@ export class DefendRenderer {
     if (this.lit) this.lighting.drawUnitShadows(this.ctx, this.px, this.cityLife.visible, .65);
     drawCityLife(this.ctx, this.px, this.cityLife, sky?.time ?? 0, opts.now, opts.reduceMotion);
     drawFestivities(this.ctx, this.px, this.festivities, opts.now, opts.reduceMotion);
-    drawMineFolk(this.ctx, this.px, map.buildings, (b) => !sim || sim.intact(b), opts.now, opts.reduceMotion);
+    drawMineFolk(this.ctx, this.px, map.buildings, (b) => !sim || sim.intact(b), opts.now, opts.reduceMotion, opts.looks, angled());
     this.coverOverhangs(map);
     // Up on their decks, over the overhangs that hide what walks behind.
     drawNestArchers(this.ctx, this.px, map.buildings, (b) => !sim || sim.intact(b), sim, opts.now, opts.reduceMotion, angled());

@@ -227,7 +227,7 @@ function cityShadows(map: CityMap, sim: DefendSim | null, looks?: Readonly<Recor
   if (shadows?.map !== map || shadows.sim !== sim || shadows.version !== version || shadows.looks !== key) {
     const standing = (b: Building) => (!sim || sim.intact(b)) && !aloft({ looks }, b);
     const footprint = (b: Building) => spriteFootprint(map, b, b.structureUid !== undefined ? looks?.[b.structureUid] : undefined, "full");
-    shadows = { map, sim, version, looks: key, mask: shadowMask(heights(map, standing, footprint)) };
+    shadows = { map, sim, version, looks: key, mask: shadowMask(heights(map, standing, footprint, looks)) };
   }
   return shadows.mask;
 }
@@ -451,7 +451,8 @@ function paintPixelArt({ c }: Paint, art: HTMLCanvasElement | null) {
  * (`liftOf`), unless `p.flat`. */
 function paintBuilding(p: Paint, b: Building) {
   if (b.hidden) return;
-  const up = p.flat || !standsLifted(p, b) ? 0 : liftPx(b, p.px);
+  // The Mine's buildings each rise by their own height (`paintStructureArt`).
+  const up = p.flat || b.kind === "mine" || !standsLifted(p, b) ? 0 : liftPx(b, p.px);
   if (!up) return paintBuildingAt(p, b);
   const c = p.c;
   c.save();

@@ -23,6 +23,7 @@ import {
 } from "./wall-defense-art.ts";
 import { WOOD_GATE, woodGatePixels, woodGateRubblePixels } from "./wood-gate-art.ts";
 
+import { MINE_CELLS, MINE_PARTS, MINE_TOP_LEVEL, mineGroundPixels, minePartPixels } from "./mine-yard.ts";
 import { extraArtPieces } from "./art-export-extra.ts";
 import { COATS, POSES, beastName, beastPixels, beastSize } from "./livestock-art.ts";
 import { SPECIES } from "./livestock.ts";
@@ -63,6 +64,12 @@ export function artPieces(): ArtPiece[] {
           () => structurePixels(kind, cw, ch, 0, 0, look),
         );
   }
+  // The Mine's yard and each of its buildings at each level, on the whole lot.
+  const mine = MINE_CELLS * ART;
+  add(ART_NAMES.mineGround, mine, mine, "The Mine's yard: grass and paths (its fence is drawn in code)", mineGroundPixels);
+  for (const part of MINE_PARTS)
+    for (let lv = 1; lv <= MINE_TOP_LEVEL; lv++)
+      add(ART_NAMES.minePart(part, lv), mine, mine, `The Mine's ${part} at level ${lv}, where it stands on the Mine's lot`, () => minePartPixels(part, lv));
   for (const name of CREST_NAMES)
     add(ART_NAMES.crest(name), CREST_SIZE, CREST_SIZE, `A hall's roof crest: ${name}`, () => crestPixels(name));
   for (const species of SPECIES)

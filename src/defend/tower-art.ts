@@ -74,6 +74,7 @@ import { TURRET_INSET, type StructureKind } from "./catalog.ts";
 import { hash, hash01 } from "./grid.ts";
 import { ART } from "./park-art.ts";
 import { ART_NAMES, artOverride } from "./art-overrides.ts";
+import { MINE_CELLS, isMineLook, mineLevels, mineRelief, mineYardPixels } from "./mine-yard.ts";
 import { OUTLINE, STONE, damage, pixels, rubblePixels, rgba, shade, type Material, type Pix, type Ruin } from "./damage-art.ts";
 
 export type PlacedKind = Exclude<StructureKind, "keep">;
@@ -256,7 +257,7 @@ export const PATH_LOOKS: Partial<Record<PlacedKind, readonly string[]>> = {
 /** The look `kind` takes on `path`: the path when it has art, else "" (the
  * base art), so cache keys stay shared between looks that draw the same. */
 export const artLook = (kind: string, path?: string): string =>
-  path && PATH_LOOKS[kind as PlacedKind]?.includes(path) ? path : "";
+  kind === "mine" ? (isMineLook(path) ? path : "") : path && PATH_LOOKS[kind as PlacedKind]?.includes(path) ? path : "";
 
 /** A structure of `cw × ch` cells at damage `stage` (0 to 3), seeded by its
  * lot, as `(cw·ART) × (ch·ART)` RGBA pixels, in its path's `look` (see
@@ -2357,11 +2358,10 @@ function paintRepairShop(p: Pix) {
 
 // ── The Realm's economy buildings, each filling its whole city tile ──────────
 
-/** The economy buildings' relief: while `realmRelief` paints one, each part
- * records its height (in art pixels of shadow, as `shadow-art.ts` counts
- * them; below zero is dug into the ground), so the sun's shadows fall from
- * the cathedral's towers onto its lower roofs and from the pit's rim and
- * benches down into the mine, not from the sprite as one flat block. */
+/** The Library's relief: while `realmRelief` paints it, each part records
+ * its height (in art pixels of shadow, as `shadow-art.ts` counts them), so
+ * the sun's shadows fall from the cathedral's towers onto its lower roofs,
+ * not from the sprite as one flat block. */
 let relief: Float32Array | null = null;
 function lift(p: Pix, x: number, y: number, v: number) {
   if (relief && x >= 0 && y >= 0 && x < p.w && y < p.h) relief[y * p.w + x] = v;
@@ -2369,9 +2369,14 @@ function lift(p: Pix, x: number, y: number, v: number) {
 const reliefs = new Map<string, Float32Array | null>();
 /** The height of each pixel of a Mine's or Library's sprite, `(cw·ART) ×
  * (ch·ART)` of them, or null for other kinds (and for an artist's sprite,
- * whose shapes these heights wouldn't match). */
-export function realmRelief(kind: string, cw: number, ch: number): Float32Array | null {
+ * whose shapes these heights wouldn't match): the Mine's buildings at the
+ * levels its `look` shows (`mineRelief`), each casting its own shadow. */
+export function realmRelief(kind: string, cw: number, ch: number, look = ""): Float32Array | null {
   if (kind !== "mine" && kind !== "library") return null;
+  if (kind === "mine") {
+    if (cw !== MINE_CELLS || ch !== MINE_CELLS || artOverride(ART_NAMES.structure(kind, cw, ch, ""), cw * ART, ch * ART)) return null;
+    return mineRelief(mineLevels(artLook(kind, look)));
+  }
   const key = `${kind}:${cw}x${ch}`;
   let r = reliefs.get(key);
   if (r === undefined) {
@@ -2379,7 +2384,7 @@ export function realmRelief(kind: string, cw: number, ch: number): Float32Array 
     if (artOverride(ART_NAMES.structure(kind, cw, ch, ""), w, h)) r = null;
     else {
       relief = new Float32Array(w * h);
-      try { (kind === "mine" ? paintMine : paintLibrary)(pixels(new Uint32Array(w * h), w, h)); r = relief; }
+      try { paintLibrary(pixels(new Uint32Array(w * h), w, h)); r = relief; }
       finally { relief = null; }
     }
     reliefs.set(key, r);
@@ -2391,20 +2396,6 @@ export function realmRelief(kind: string, cw: number, ch: number): Float32Array 
 const LEAD = [0x343c4c, 0x4a5466, 0x606c82, 0x7c889e];
 /** Stained glass. */
 const GLASS = [0x5b8fd9, 0xd8553f, 0xe9c46a, 0xa06ac8];
-
-/** A small yard building: a one-pixel wall lit to the upper left round a
- * gabled roof, with no inner outline, so it reads at a few pixels across;
- * eaves `eaves` high, the ridge two and a half higher. */
-function shed(p: Pix, x0: number, y0: number, x1: number, y1: number, wall: readonly number[], roof: number, eaves: number) {
-  const along = x1 - x0 >= y1 - y0;
-  for (let y = y0; y <= y1; y++)
-    for (let x = x0; x <= x1; x++) {
-      p.set(x, y, x === x0 || y === y0 ? wall[3] : x === x1 || y === y1 ? wall[0] : wall[1]);
-      const inward = along ? Math.min(y - y0, y1 - y) : Math.min(x - x0, x1 - x);
-      lift(p, x, y, eaves + Math.min(2.5, inward * 0.8));
-    }
-  return gable(p, x0 + 1, y0 + 1, x1 - 1, y1 - 1, roof);
-}
 
 /** A four-sided pyramid roof (a tower's cap or a spire) of half width `r`
  * about (cx, cy): pale stone eaves, lead faces lit from the upper left and
@@ -2422,163 +2413,17 @@ function leadCap(p: Pix, cx: number, cy: number, r: number, base = 0, tip = 0) {
     }
 }
 
-/** The Mine: a yard of separate buildings beside an open pit. The
- * barracks, warehouse, forge, smithy and workshop stand along the north;
- * below, the pit drops in steep benches, each step's wall lit or
- * shadowed by its facing and each floor darker the deeper it lies, to a
- * pool at the bottom, and a haul road spirals down it, ramping from bench to
- * bench, with ore trucks on the way. */
-function paintMine(p: Pix) {
-  const { x0, y0, x1, y1 } = frame(p.w, p.h);
-  // The yard: trodden earth under the hall and round the heaps.
-  const yard = { x0, y0, x1, y1: y0 + 13 };
-  for (let y = yard.y0; y <= yard.y1; y++)
-    for (let x = yard.x0; x <= yard.x1; x++) {
-      if ((x === yard.x0 || x === yard.x1) && (y === yard.y0 || y === yard.y1)) continue;
-      const t = hash(x, y, 81) % 11;
-      p.set(x, y, t === 0 ? C.dirt[0] : t < 3 ? C.dirt[2] : t === 3 ? C.stone[1] : C.dirt[1]);
+/** The Mine as one picture (the palette's icon, the export): its fenced
+ * yard's grass and paths with its buildings at the levels its `look` shows
+ * (`mine-yard.ts`). On the board each building is drawn on its own. */
+function paintMine(p: Pix, look: string) {
+  const px = mineYardPixels(mineLevels(look));
+  for (let y = 0; y < p.h && y < MINE_CELLS * ART; y++)
+    for (let x = 0; x < p.w && x < MINE_CELLS * ART; x++) {
+      const c = px[y * MINE_CELLS * ART + x];
+      if (c >>> 24) p.set(x, y, ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff));
     }
-  // The pit: a rounded box, its depth in from the edge stepping down in
-  // benches three pixels wide, a pixel of wall and two of floor.
-  const cx = (x0 + x1 + 1) / 2, cy = (y0 + 12 + y1 + 1) / 2, hx = (x1 - x0 + 1) / 2, hy = (y1 - y0 - 12 + 1) / 2, rc = 9;
-  const depth = (x: number, y: number) => {
-    const qx = Math.abs(x + 0.5 - cx) - (hx - rc), qy = Math.abs(y + 0.5 - cy) - (hy - rc);
-    const out = Math.sqrt(Math.max(qx, 0) ** 2 + Math.max(qy, 0) ** 2) + Math.min(Math.max(qx, qy), 0) - rc;
-    return -out;
-  };
-  const BENCH = 4, RIM = 2, DEEP = 3, STEP = 4;
-  // How far below the yard each bench's floor lies.
-  const floorOf = (ring: number) => (ring < 0 ? 0 : -(ring + 1) * STEP);
-  const TERRACE = [0x8a7a5c, 0x6e6049, 0x544a39, 0x362f25];
-  const ringOf = (d: number) => Math.min(DEEP, Math.floor((d - RIM) / BENCH));
-  // The road: each bench carries it part way round (clockwise, from the
-  // north), and it ramps down through the wall into the next.
-  const TURN = Math.PI * 2, SPAN = TURN * 0.5, START = TURN * 0.04;
-  const angle = (x: number, y: number) => {
-    const a = Math.atan2(x + 0.5 - cx, -(y + 0.5 - cy) * (hx / hy));
-    return a < 0 ? a + TURN : a;
-  };
-  const along = (ring: number, a: number) => {
-    let t = a - (START + ring * SPAN);
-    t -= Math.floor(t / TURN) * TURN;
-    return t;
-  };
-  const ROAD = [0xd6ccb2, 0xb8ad94];
-  for (let y = y0 + 12; y <= y1; y++)
-    for (let x = x0; x <= x1; x++) {
-      const d = depth(x, y);
-      if (d < 0) continue;
-      if (d < RIM) {
-        // The lip: open ground round the pit.
-        const t = hash(x, y, 81) % 11;
-        p.set(x, y, d < 1 ? C.dirt[0] : t < 3 ? C.dirt[2] : C.dirt[1]);
-        continue;
-      }
-      const ring = ringOf(d), local = d - RIM - ring * BENCH;
-      // The wall's facing: the way the depth climbs, toward the middle.
-      const nx = depth(x + 1, y) - depth(x - 1, y), ny = depth(x, y + 1) - depth(x, y - 1);
-      const sunny = nx + ny < -0.2, a = angle(x, y);
-      const wall = local < 1 && (ring < DEEP || d - RIM - DEEP * BENCH < 1);
-      // The pit is dug into the ground: each bench lower than the last, the
-      // wall between halfway, so the rim and every step throw their shadow
-      // down onto the bench below.
-      lift(p, x, y, wall ? (floorOf(ring - 1) + floorOf(ring)) / 2 : floorOf(ring));
-      let c: number;
-      if (wall) {
-        const above = TERRACE[Math.max(0, ring - 1)];
-        c = sunny ? shade(above, 1.35) : shade(above, 0.42);
-        // A ramp cuts down through the wall where the road above turns in.
-        if (ring > 0 && along(ring - 1, a) > SPAN - 0.45) c = sunny ? ROAD[0] : ROAD[1];
-      } else {
-        c = TERRACE[ring];
-        if (hash(x, y, 83) % 9 === 0) c = shade(c, 0.86);
-        if (ring < DEEP && along(ring, a) < SPAN && local >= 1 && local < 3) c = local < 2 ? ROAD[0] : ROAD[1];
-        // Ore showing in the deeper benches.
-        if (ring >= 2 && hash(x, y, 85) % 23 === 0) c = [0xb06a34, 0xa6a6b0, 0xe9c46a][hash(x, y, 86) % 3];
-      }
-      p.set(x, y, c);
-    }
-  // A pool of seepage at the bottom.
-  const bottom = (x: number, y: number) => depth(x, y) - RIM - DEEP * BENCH >= 2;
-  for (let y = y0 + 12; y <= y1; y++)
-    for (let x = x0; x <= x1; x++)
-      if (bottom(x, y) && Math.abs(x + 0.5 - cx) < 6) p.set(x, y, bottom(x - 1, y - 1) && Math.abs(x - 0.5 - cx) < 6 ? C.sky[0] : C.sky[1]);
-  // The road comes in over the lip from the yard.
-  const ax = Math.round(cx + Math.sin(START) * hx) , ay = y0 + 12;
-  for (let y = ay - 1; y <= ay + RIM; y++) { p.set(ax - 1, y, ROAD[0]); p.set(ax, y, ROAD[0]); p.set(ax + 1, y, ROAD[1]); }
-  // Ore trucks on the road: yellow dump bodies, a dark cab.
-  const truck = (ring: number, t: number) => {
-    let best = -1, bx = 0, by = 0;
-    for (let y = y0 + 12; y <= y1; y++)
-      for (let x = x0; x <= x1; x++) {
-        const d = depth(x, y);
-        if (d < RIM || ringOf(d) !== ring || d - RIM - ring * BENCH < 1.5) continue;
-        const off = Math.abs(along(ring, angle(x, y)) - t);
-        if (best < 0 || off < best) { best = off; bx = x; by = y; }
-      }
-    const flat = Math.abs(Math.cos(START + ring * SPAN + t)) < 0.6;
-    const w = flat ? 1 : 2, h = flat ? 2 : 1; // cells left and up of (bx, by)
-    rect(p, bx - w + 1, by - h + 1, bx + 1, by + 1, 0xe0a82a);
-    const floor = floorOf(ring) + 1.2;
-    for (let y = by - h + 1; y <= by + 1; y++) for (let x = bx - w + 1; x <= bx + 1; x++) lift(p, x, y, floor);
-    p.set(bx - w + 1, by - h + 1, 0xf6d070);
-    p.set(bx + 1, by + 1, 0x8a5a16);
-    p.set(flat ? bx : bx + 1, flat ? by + 1 : by, 0x2a2a30);
-  };
-  truck(0, SPAN * 0.45);
-  truck(2, SPAN * 0.3);
-  // The mine's buildings, each standing apart on the yard so each throws
-  // its own shadow: the barracks, the warehouse, the forge with its brick
-  // chimney, the smithy with its anvil out front, and the workshop.
-  for (const b of MINE_BUILDINGS) {
-    const bx0 = x0 + b.x0, by0 = y0 + b.y0, bx1 = x0 + b.x1, by1 = y0 + b.y1;
-    shed(p, bx0, by0, bx1, by1, b.stone ? C.stone : C.plank, b.roof, b.eaves);
-    const dx = x0 + b.door;
-    p.set(dx, by1, C.plank[0]);
-    lift(p, dx, by1, 2.5);
-    if (b.id === "forge") {
-      // The chimney: brick round a glowing flue, standing well above the roof.
-      const kx = bx1 - 4, ky = by0 + 1;
-      for (let yy = 0; yy < 3; yy++)
-        for (let xx = 0; xx < 3; xx++) {
-          const rim = xx !== 1 || yy !== 1;
-          p.set(kx + xx, ky + yy, rim ? ((xx + yy) % 2 ? 0x8e3a26 : 0xb04a30) : C.ember);
-          lift(p, kx + xx, ky + yy, 8);
-        }
-      p.set(dx + 1, by1 + 1, C.fire[1]);
-    }
-    if (b.id === "smithy") {
-      // The anvil in the yard, on its block.
-      p.set(dx + 2, by1 + 2, C.iron[3]);
-      p.set(dx + 3, by1 + 2, C.iron[2]);
-      p.set(dx + 3, by1 + 3, C.plank[0]);
-      lift(p, dx + 2, by1 + 2, 1); lift(p, dx + 3, by1 + 2, 1); lift(p, dx + 3, by1 + 3, 0.8);
-    }
-    if (b.id === "workshop") {
-      // Timber stacked against its west wall.
-      for (let yy = by0 + 2; yy <= by1 - 1; yy++) { p.set(bx0 - 1, yy, yy % 2 ? C.plank[3] : C.plank[1]); lift(p, bx0 - 1, yy, 1.2); }
-    }
-    if (b.id === "warehouse") {
-      // Crates by its door.
-      p.set(dx + 2, by1 + 1, C.crate[3]); p.set(dx + 3, by1 + 1, C.crate[2]);
-      lift(p, dx + 2, by1 + 1, 1.2); lift(p, dx + 3, by1 + 1, 1.2);
-    }
-  }
 }
-
-/** Where the Mine's buildings stand, in art pixels in from its sprite's
- * frame (`frame`'s x0, y0), with each one's door on its south wall: the mine
- * folk walk between those doors (`mine-folk.ts`). The yard lane runs below
- * them, rows `MINE_LANE` in, to the road down into the pit at `MINE_PIT`. */
-export const MINE_BUILDINGS = [
-  { id: "barracks", x0: 0, y0: 0, x1: 7, y1: 6, door: 3, stone: false, roof: 0x7a4a2a, eaves: 2.5 },
-  { id: "warehouse", x0: 10, y0: 0, x1: 17, y1: 8, door: 13, stone: true, roof: 0x5a6470, eaves: 4 },
-  { id: "forge", x0: 20, y0: 1, x1: 26, y1: 8, door: 22, stone: true, roof: 0x4a3a34, eaves: 3.5 },
-  { id: "smithy", x0: 29, y0: 0, x1: 35, y1: 6, door: 31, stone: false, roof: 0x8e3a26, eaves: 3 },
-  { id: "workshop", x0: 38, y0: 2, x1: 44, y1: 8, door: 41, stone: false, roof: 0x9a7a48, eaves: 2.5 },
-] as const;
-export const MINE_LANE = 10;
-export const MINE_PIT = { x: 28, y: 12 } as const;
 
 /** The Library: a great cathedral of pale ashlar, a little larger than the
  * keep, standing alone. Its lead roofs make a cross: the nave between lower

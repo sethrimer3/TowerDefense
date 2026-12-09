@@ -1,7 +1,7 @@
 import { drawNest } from "./nest-archers.ts";
 import { drawSquareRange } from "./square-range-art.ts";
 import { angled } from "./angle-view.ts";
-import { angledDepth, angledStructure, hasRecipe } from "./angle-recipes.ts";
+import { angledDepth, angledStructure, damaged, hasRecipe } from "./angle-recipes.ts";
 import { ANGLED_KEEP_H, ANGLED_KEEP_W, angledKeepPixels } from "./keep-angle-art.ts";
 import { sourcePixels } from "./sprite-source.ts";
 import { flagPixels as profilePixels, type Flag } from "../profile/model.ts";
@@ -15,8 +15,9 @@ import { BALLISTA_ART, BALLISTA_DIRS, ballistaPixels, bastionPixels, spikePixels
 import { TILE_ICON_CELLS, cityTilePixels } from "./tile-art.ts";
 import { hash, hash01 } from "./grid.ts";
 import { ART } from "./park-art.ts";
-import { drawSprite, sprite, spriteCanvas } from "./damage-art.ts";
-import { ART_NAMES, artOverride } from "./art-overrides.ts";
+import { damage, drawSprite, maskMode, pixels as damagePixels, sprite, spriteCanvas } from "./damage-art.ts";
+import { MINE_CELLS, MINE_DRAW_ORDER, MINE_PARTS, mineFence, mineGroundPixels, mineLevels, minePartAngled, minePartPixels } from "./mine-yard.ts";
+import { ART_NAMES, artOverride, hasArtOverride } from "./art-overrides.ts";
 import { onPixelArt, pixelKey } from "./pixel-sprites.ts";
 
 import { CREST_SIZE, artLook, crestPixels, structureCrest, structurePixels, structureRubblePixels, structureYard, structureYardParts, type YardParts } from "./tower-art.ts";
@@ -41,6 +42,7 @@ export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKi
   const cw = Math.max(1, Math.round(box.w / box.px)), ch = Math.max(1, Math.round(box.h / box.px));
   if (kind === "keep") return paintKeep(c, { x, y, w, h, px: box.px }, stage, angle);
   const look = artLook(kind, path);
+  if (kind === "mine" && cw === MINE_CELLS && ch === MINE_CELLS && !hasArtOverride(ART_NAMES.structure(kind, cw, ch, ""))) return paintMineYard(c, box, stage, seed, look, angle);
   // Angle view has its own art, built from blocks seen at a slant
   // (`angle-recipes.ts`): as tall as its lot plus its height above it,
   // drawn so that, lifted by its kind's depth (`liftOf`), its lot's rows
@@ -57,6 +59,36 @@ export function paintStructureArt(c: CanvasRenderingContext2D, kind: StructureKi
   paintYard(c, kind, box, cw, ch, look);
   paintCrest(c, kind, box, cw, ch, look);
 }
+
+/** The Mine's fenced yard (`mine-yard.ts`) in `box`: its grass and paths
+ * flat, the fence round it, and each of its buildings at the level its
+ * `look` shows as a sprite of its own with its own outline, back row first; in Angle view each
+ * rises by its own height from where it stands. */
+function paintMineYard(c: CanvasRenderingContext2D, box: ArtBox, stage: number, seed: number, look: string, angle: boolean) {
+  const n = MINE_CELLS * ART, k = box.px / ART, levels = mineLevels(look);
+  const x = Math.round(box.x), y = Math.round(box.y), w = Math.round(box.x + n * k) - x, h = Math.round(box.y + n * k) - y;
+  // The ground lies under the lighting like any yard's: only the buildings
+  // are kept dark by the torchlight's mask.
+  if (!maskMode()) drawSprite(c, sprite(`mine:ground:${pixelKey()}`, n, n, mineGroundPixels, false), x, y, w, h);
+  const fence = mineFence(), ox = box.x / box.px, oy = box.y / box.px;
+  drawFenceSections(c, box.px, fence.sections.map((f) => ({ x1: ox + f.x1, y1: oy + f.y1, x2: ox + f.x2, y2: oy + f.y2, broken: false })), false, undefined, angle, fence.posts.map((q) => ({ x: ox + q.x, y: oy + q.y })));
+  for (const part of MINE_DRAW_ORDER) {
+    const lv = levels[part], hit = hash(seed, MINE_PARTS.indexOf(part), 0x3e2);
+    if (angle) {
+      const r = minePartAngled(part, lv), top = Math.round(box.y - r.depth * k);
+      drawSprite(c, sprite(`mine:angled:${part}:${lv}:${stage}:${hit}`, r.w, r.h, () => (stage ? damaged(r, stage, hit) : r).pixels), x, top, w, Math.round(box.y + n * k) - top);
+      continue;
+    }
+    const art = sprite(`mine:${part}:${lv}:${stage}:${hit}:${pixelKey()}`, n, n, () => {
+      const out = minePartPixels(part, lv).slice();
+      if (stage) damage(damagePixels(out, n, n), stage, hit, MINE_MATERIAL);
+      return out;
+    });
+    drawSprite(c, art, x, y, w, h);
+  }
+}
+/** How the Mine's buildings take damage: timber and roofing. */
+const MINE_MATERIAL = { tones: [0x4a3220, 0x6b4a2c, 0x86603a], roofed: true };
 
 /** A hall's crest (`structureCrest`), its own sprite drawn over its roof. */
 function paintCrest(c: CanvasRenderingContext2D, kind: StructureKind, box: ArtBox, cw: number, ch: number, look: string) {
