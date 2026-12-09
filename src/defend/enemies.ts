@@ -1,3 +1,4 @@
+import { reportBattleSound } from "./battle-sound-events.ts";
 import { isBlightWorm } from "./blight-worm-tuning.ts";
 import { stepFortressCore } from "./fortress.ts";
 import { isBlightFlier, stepDartBurst } from "./blight-fliers.ts";
@@ -86,6 +87,7 @@ function hitDefender({ sim, e, def }: Turn, foe: Soldier | Civilian) {
   e.cd = def.cooldown;
   if ("guard" in foe && foe.guard) return;
   const drained = sim.hurtDefender(foe, enemyDamage(sim, e));
+  if (drained > 0) reportBattleSound(sim, e.kind === "leechSwarm" ? "lifeDrain" : "clawHit");
   if (e.kind === "leechSwarm") e.hp = Math.min(e.maxHp, e.hp + drained);
   foe.flash = 0.12;
 }

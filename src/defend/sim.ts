@@ -6,7 +6,7 @@ import { inSquare } from "./square-range-art.ts";
 import { isBlightWorm, wormTuning } from "./blight-worm-tuning.ts";
 import { stepPlasma, type PlasmaShot, type PlasmaSphere } from "./blight-plasma.ts";
 import { stepBlightLasers, type BlightLaser } from "./blight-fortress.ts";
-import { BLIGHT_FLIERS, dartDirection, isBlightPrism } from "./blight-fliers.ts";
+import { BLIGHT_FLIERS, dartDirection, isBlightFlier, isBlightPrism } from "./blight-fliers.ts";
 import { BlightTrail } from "./blight-trail.ts";
 import { BLIGHT_WORM, initWorm, promoteWorm, cullShortWorms, wormOpenPoint, type WormState } from "./blight-worm.ts";
 import { EnemyCrowd } from "./enemy-crowd.ts";
@@ -1097,6 +1097,8 @@ export class DefendSim {
       if (blocked(this.solid, x, y)) continue;
       this.enemies.push(this.newEnemy(kind, x, y));
       this.waveSpawned++;
+      // The Dark One's hordes tear through from the burning dimension.
+      if (!at && ENEMIES[kind].faction === "darkOne" && !isBlightWorm(kind)) reportBattleSound(this, "portalArrival");
       let leader = this.enemies[this.enemies.length - 1];
       const worm = isBlightWorm(kind) ? [leader] : undefined;
       if (fort) assembleFortress(this, leader);
@@ -1192,6 +1194,7 @@ export class DefendSim {
       tetherBlobs(this);
     }
     if (!gone.size) return;
+    reportBattleSound(this, "blobMerge");
     this.enemies = this.enemies.filter(e => !gone.has(e));
     // Absorbed, not killed: no kill, Essence, corpse or brood.
     for (const e of gone) { this.blobFlows.push({ x: e.x, y: e.y, mass: e.hp, into: e.blob!.into!, t: 0 }); e.hp = 0; }
@@ -1226,6 +1229,7 @@ export class DefendSim {
       ...(ENEMIES[kind].shield ? { shieldHp: ENEMIES[kind].shield!.hp } : {}),
     };
     if (kind === "burrowingMole") reportBattleSound(this, "burrowRumble");
+    if (isBlightFlier(kind)) reportBattleSound(this, "flierScreech");
     if (ENEMIES[kind].shield) this.shieldGenerators.push(enemy);
     if (isBlobKind(kind)) { this.blobs = true; initBlob(enemy, this.time); }
     if (this.enemyLookupActive) this.enemyLookup.set(enemy.id, enemy);
@@ -1561,7 +1565,8 @@ export class DefendSim {
     this.flash[id] = BUILDING_FLASH;
     const b = this.map.buildings[id];
     if (this.hp[id] <= 0) this.collapse(b);
-    else if (this.hp[id] <= this.maxHp[id] * .5 && before > this.maxHp[id] * .5) {
+    else if (amount > 0) reportBattleSound(this, b.kind === "house" || b.kind === "gate" || b.fence ? "houseHit" : "wallHit");
+    if (this.hp[id] > 0 && this.hp[id] <= this.maxHp[id] * .5 && before > this.maxHp[id] * .5) {
       if (b.kind === "gate") reportBattleSound(this, "gateTimberSplit");
       else if (!b.fence && (b.kind === "wall" || b.kind === "wallBallista" || b.kind === "keep"))
         reportBattleSound(this, "masonryCrack");
@@ -1608,6 +1613,9 @@ export class DefendSim {
     this.foeSolid[cell] = 1;
     this.changed.push(cell);
     this.built[id]++;
+    // Scaffolding goes up with the first stone back; the last one finishes it.
+    if (this.built[id] === 1 && b.cells.length > 1) reportBattleSound(this, "scaffold");
+    else if (this.built[id] >= b.cells.length) reportBattleSound(this, "rebuilt");
     this.hp[id] = Math.min(this.maxHp[id], this.hp[id] + this.maxHp[id] / b.cells.length);
     this.pushOut(cell);
     this.fieldDirty = true;

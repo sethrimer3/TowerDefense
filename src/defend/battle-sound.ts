@@ -6,6 +6,8 @@ import { CellType } from "./citygen.ts";
 import { wetAt } from "./boats.ts";
 import { FORTRESS_GAIT } from "./fortress-motion-art.ts";
 import { cellAt } from "./pathing.ts";
+import { isBlobKind } from "./blobs.ts";
+import { isBlightFlier } from "./blight-fliers.ts";
 import type { Fireball } from "./mages.ts";
 import type { Arrow, Civilian, DefendSim, Enemy, Soldier } from "./sim.ts";
 
@@ -17,6 +19,18 @@ const SPEAR = new Set<Soldier["kind"]>(["spearman", "hoplite", "lancer"]);
 const BLADE = new Set<Soldier["kind"]>(["sword", "assassin", "hero"]);
 
 const STONE_WALKERS = new Set<Enemy["kind"]>(["iceGolem", "slagGolem", "crystalSentinel"]);
+/** Enemies that die in a clatter of plate. */
+const ARMORED = new Set<Enemy["kind"]>(["darkKnight", "mirrorKnight", "aegis", "shieldBearer", "shieldLesser", "shieldGreater",
+  "siegeBeetle", "bannerCaptain", "darkBlade", "lesserDarkBlade", "crystalSentinel", "slagGolem", "coralGuardian", "astralWarden"]);
+const ICY = new Set<Enemy["kind"]>(["iceGolem", "iceCube"]);
+/** Each gun's report, by the troop that fires it. */
+const GUN: Partial<Record<Soldier["kind"], Cue>> = {
+  gunner: "pistolShot", machineGunner: "gatlingBurst", gatlingGunner: "gatlingBurst", sniper: "sniperShot", railSniper: "sniperShot",
+};
+/** What every other shot sounds like when it leaves. */
+const SHOT_CUE: Record<NonNullable<Arrow["shot"]>, Cue> = {
+  stone: "slingRelease", bullet: "pistolShot", ball: "musketShot", rocket: "rocketLaunch", javelin: "javelinThrow", spear: "javelinThrow",
+};
 
 /** The battle as heard from the walls: each frame, what was loosed, cast,
  * burst or brought down since the last one becomes a cue, louder the more
@@ -36,6 +50,7 @@ export class BattleSound {
   private arrows: Arrow[] = [];
   private fireballs: Fireball[] = [];
   private soldiers: Soldier[] = [];
+  private enemies: Enemy[] = [];
   private civilians: Civilian[] = [];
   /** Each building's standing last frame (1) or not. */
   private standing = new Uint8Array(0);
@@ -51,6 +66,7 @@ export class BattleSound {
       this.openGates = new Set(sim.gateOpen.keys());
       this.strides = new WeakMap();
       this.arrows = this.fireballs = this.soldiers = this.civilians = [];
+      this.enemies = [];
       this.standing = Uint8Array.from(sim.map.buildings, (b) => (sim.hp[b.id] > 0 ? 1 : 0));
     }
     const count = <T extends object>(list: readonly T[], onNew?: (item: T) => void) => {
@@ -65,16 +81,28 @@ export class BattleSound {
     const cue = (c: Cue, n: number, loud: number) => {
       if (n > 0) play(c, loud * Math.min(1.6, 0.75 + 0.25 * Math.log2(n)));
     };
-    let flying = 0;
-    const arrows = count(sim.arrows, (a) => {
+    let flying = 0, bows = 0;
+    const shots = new Map<Cue, number>();
+    let kinds: Map<number, Soldier["kind"]> | null = null;
+    count(sim.arrows, (a) => {
       if (!a.shot && (a.sky || a.bowJavelin || Math.hypot(a.tx - a.x, a.ty - a.y) > 3)) flying++;
+      if (!a.shot || a.bowJavelin) return void bows++;
+      let c = SHOT_CUE[a.shot];
+      if (a.shot === "bullet" && a.origin?.attacker !== undefined) {
+        kinds ??= new Map(sim.soldiers.map((s) => [s.id, s.kind]));
+        const kind = kinds.get(a.origin.attacker);
+        c = (kind && GUN[kind]) ?? c;
+      }
+      shots.set(c, (shots.get(c) ?? 0) + 1);
     });
-    cue("arrow", arrows, 0.5);
+    cue("arrow", bows, 0.5);
+    for (const [c, n] of shots) cue(c, n, 0.5);
     cue("arrowFlight", flying, 0.35);
     const events = battleSoundEvents(sim);
     for (const [event, n] of events) cue(event, n, event === "plasmaCharge" || event === "plasmaDischarge" ? 0.85 : 0.55);
     events.clear();
     this.footsteps(sim, cue);
+    this.enemyVoices(sim, cue);
     let opened = 0, closed = 0;
     for (const id of sim.gateOpen.keys()) if (!this.openGates.has(id)) {
       this.openGates.add(id);
@@ -88,12 +116,14 @@ export class BattleSound {
     cue("gateClose", closed, 0.55);
     cue("cannon", count(sim.shells), 0.55);
     cue("thunk", count(sim.nanoShells), 0.5);
-    cue("cannon", count(sim.siegeShots), 0.5);
+    let rockets0 = 0;
+    cue("cannon", count(sim.siegeShots, (s) => { if (s.kind === "rocket") rockets0++; }) - rockets0, 0.5);
+    cue("rocketLaunch", rockets0, 0.4);
     cue("fireball", count(sim.fireballs), 0.55);
     cue("fireball", count(sim.flames), 0.35);
     cue("frost", count(sim.frosts), 0.5);
     cue("frost", count(sim.sigils), 0.3);
-    cue("zap", count(sim.bolts), 0.55);
+    cue("darkCast", count(sim.bolts), 0.55);
     cue("swish", count(sim.stabs), 0.5);
     cue("ballista", count(sim.ballistaBolts), 0.6);
     let booms = 0, dust = 0, steam = 0, rockets = 0, big = 0;
@@ -130,10 +160,58 @@ export class BattleSound {
     if (changes > 0) cue("hammer", changes, 0.45);
   }
 
+  /** The enemy: who died since last frame (heard by what they were), and
+   * the standing noises of what is still on the field: spiders, fliers,
+   * walking fortresses, boats and Blight cores. */
+  private enemyVoices(sim: DefendSim, cue: (c: Cue, n: number, loud: number) => void) {
+    if (!soundOn()) {
+      this.enemies = sim.enemies;
+      return;
+    }
+    let darklings = 0, blobs = 0, armored = 0, icy = 0, bosses = 0, cores = 0;
+    for (const e of this.enemies) {
+      if (e.hp > 0 || this.heard.has(e) || e.fortressPart || e.raidProxy) continue;
+      this.heard.add(e);
+      const def = ENEMIES[e.kind];
+      if (def.boat) continue;
+      if (e.kind === "blightCore") cores++;
+      else if (def.boss) bosses++;
+      else if (isBlobKind(e.kind) || e.kind === "blightSlime") blobs++;
+      else if (ICY.has(e.kind)) icy++;
+      else if (ARMORED.has(e.kind)) armored++;
+      else darklings++;
+    }
+    cue("darklingDeath", darklings, 0.5);
+    cue("blobDeath", blobs, 0.5);
+    cue("armoredDeath", armored, 0.55);
+    cue("iceEnemyDeath", icy, 0.55);
+    cue("bossDeath", bosses, 1);
+    cue("coreBurst", cores, 0.9);
+    this.enemies = sim.enemies;
+    let spiders = 0, fliers = 0, walkers = 0, boats = 0, alive = 0;
+    for (const e of sim.enemies) {
+      if (e.hp <= 0) continue;
+      const def = ENEMIES[e.kind];
+      if (e.kind === "blightSpider") spiders++;
+      else if (e.kind === "blightCore") alive++;
+      else if (isBlightFlier(e.kind)) fliers++;
+      else if (def.boat) boats++;
+      if (e.walker?.phase === "raised") walkers++;
+    }
+    cue("spiderSkitter", Math.min(1, spiders), 0.45);
+    cue("flierBuzz", Math.min(1, fliers), 0.4);
+    cue("fortressGrind", Math.min(1, walkers), 0.6);
+    cue("boatCreak", Math.min(1, boats), 0.5);
+    cue("corePulse", Math.min(1, alive), 0.5);
+  }
+
   /** Count distance-driven footfalls once per frame, without sampling every unit when disabled. */
   private footsteps(sim: DefendSim, cue: (c: Cue, n: number, loud: number) => void) {
     if (!soundOn()) return;
-    const desert = areaForWave(sim.wave).id === "desert" && hasApprovedReviewCue("sandScuff");
+    const area = areaForWave(sim.wave);
+    // Loose ground underfoot: the desert's sand, or the cold lands' snow.
+    const ground: Cue | null = area.id === "desert" ? "sandScuff" : area.climate === "cold" ? "snowStep" : null;
+    const desert = !!ground && hasApprovedReviewCue(ground);
     const heavy = hasApprovedReviewCue("heavyFootfall");
     if (!desert && !heavy) return;
     let scuffs = 0, stomps = 0;
@@ -165,7 +243,7 @@ export class BattleSound {
     if (desert) for (const s of sim.soldiers) {
       if (s.hp > 0 && s.kind !== "valkyrie" && sandy(s) && step(s, .48)) scuffs++;
     }
-    cue("sandScuff", scuffs, 0.33);
+    if (ground) cue(ground, scuffs, 0.33);
     cue("heavyFootfall", stomps, 0.65);
   }
 

@@ -42,6 +42,8 @@ export type Scene = {
    * absent, the made wind alone. */
   land?: "forest" | "frozen" | "desert";
   siege?: number;
+  /** A Blight core's low hum, while one is on the field. */
+  blight?: number;
 };
 
 /** Silence: what a page with no outdoors hears. */
@@ -64,6 +66,7 @@ const REVIEW_BEDS = {
   forest: reviewTakes("ambience/forest-wildlife"),
   cave: reviewTakes("ambience/cave-drips"),
   siege: reviewTakes("battle/siege-battle"),
+  blight: reviewTakes("magic/blight-core-hum"),
 };
 const OWL = reviewTakes("ambience/owl-call");
 type ReviewBed = keyof typeof REVIEW_BEDS;
@@ -118,6 +121,7 @@ export function hear(next: Scene) {
   const forest = reviewLoop(g, "forest", s.birds * (1 - Math.min(1, s.rain * 1.5)) * 0.18, t);
   const cave = reviewLoop(g, "cave", s.drips * 0.14, t);
   reviewLoop(g, "siege", (s.siege ?? 0) * 0.15, t);
+  reviewLoop(g, "blight", (s.blight ?? 0) * 0.08, t);
   const rainCovered = rainRecorded || stormRecorded;
   ease(g.rain.gain, rainCovered ? 0 : s.rain * BED.rain, t);
   ease(g.roar.gain, stormRecorded ? 0 : storm * BED.roar, t);
