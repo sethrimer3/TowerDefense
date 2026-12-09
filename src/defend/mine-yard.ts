@@ -98,6 +98,10 @@ export function mineGroundPixels(): Uint32Array {
   return out;
 }
 
+/** Whether the yard still has its fence: only until every building has
+ * reached level 2. */
+export const mineFenced = (levels: MineLevels) => MINE_PARTS.some((p) => levels[p] < 2);
+
 /** The fence round the yard, in cells from the lot's corner: its sections
  * (the south one broken by the gate) and its posts, at the corners and
  * either side of the gate. */
@@ -139,7 +143,7 @@ const SLOT: Record<MinePart, { x0: number; x1: number; south: number }> = {
  * its slot's): small and in the open at the first, filling the slot at
  * the fifth. */
 const BOXES: Record<MinePart, readonly (readonly [number, number, number])[]> = {
-  shaft: [[19, 9, 28], [18, 9, 29], [18, 8, 29], [17, 7, 30], [16, 6, 31]],
+  shaft: [[19, 7, 28], [18, 7, 29], [18, 7, 29], [17, 6, 30], [16, 5, 31]],
   barracks: [[4, 15, 13], [4, 15, 12], [4, 12, 13], [3, 9, 14], [3, 5, 14]],
   warehouse: [[35, 17, 42], [35, 16, 43], [34, 13, 44], [33, 10, 44], [33, 6, 44]],
   forge: [[5, 34, 14], [5, 34, 12], [4, 33, 14], [3, 32, 16], [3, 31, 19]],
@@ -261,14 +265,14 @@ function partModel(part: MinePart, lv: number, view: View): Model {
   const wood = m.surface(planks(R.plank)), timber = m.surface(planks(R.timber)), iron = m.surface(plain(R.iron));
   if (part === "shaft") {
     // The shaft stays where it was sunk; what stands over it grows.
-    const sx = 24, sy0 = 10, sy1 = 15;
+    const sx = 24, sy0 = 8, sy1 = 13;
     shaftMouth(m, sx - 3, sy0, sx + 2, sy1);
     if (lv === 1) {
       // A windlass: two posts and a drum across the mouth, a heap of spoil.
-      m.box(sx - 4, 12, 0, sx - 4, 13, 4, timber);
-      m.box(sx + 3, 12, 0, sx + 3, 13, 4, timber);
-      m.box(sx - 4, 12, 4, sx + 3, 13, 4, wood);
-      m.box(sx - 1, 13, 1, sx - 1, 13, 3, m.surface(plain(R.canvas)));
+      m.box(sx - 4, 10, 0, sx - 4, 11, 4, timber);
+      m.box(sx + 3, 10, 0, sx + 3, 11, 4, timber);
+      m.box(sx - 4, 10, 4, sx + 3, 11, 4, wood);
+      m.box(sx - 1, 11, 1, sx - 1, 11, 3, m.surface(plain(R.canvas)));
       dome(m, 20.5, 20, 2.6, 0, m.surface(plain(R.dirt)), 0.6);
       barrel(m, 26, 18, wood, iron);
       return m;
@@ -467,7 +471,7 @@ export function mineRelief(levels: MineLevels): Float32Array {
     const h = topOf(p, levels[p]).heights;
     for (let i = 0; i < h.length; i++) if (h[i]) raise(i % S, Math.floor(i / S), h[i] * SHADOW_SCALE);
   }
-  const { sections, posts } = mineFence();
+  const { sections, posts } = mineFenced(levels) ? mineFence() : { sections: [], posts: [] };
   for (const f of sections) {
     const n = Math.round(Math.max(Math.abs(f.x2 - f.x1), Math.abs(f.y2 - f.y1)) * ART);
     for (let k = 0; k <= n; k++) {
