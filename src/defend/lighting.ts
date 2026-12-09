@@ -524,12 +524,18 @@ export class DefendLighting {
     if (up && sheen) this.shine(c, up.rim, (r) => r.drawImage(this.glow!, 0, 0), { body: up.body, by: (frame.px / ART) * 0.75 });
   }
 
+  private rimHeld: HTMLCanvasElement | null = null;
+  private rimHeldBody: CanvasImageSource | null = null;
+  private rimHeldKey = "";
+  private rimHeldMisses = 0;
+  private rimHeldDirect = false;
+
   /** Lights outlines from this frame's glow (from the last `drawLight`),
    * as if the torchlight caught their edges: `outline` paints them onto
    * a screen-sized canvas, drawn unmoved; `c`'s transform places the
    * board; only their inner half beside `inner.body` shines (see `hug`).
    * For the units' contours. */
-  shineOutlines(c: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: Inner, near?: readonly Region[] | null) {
+  shineOutlines(c: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: Inner, near?: readonly Region[] | null, version?: number) {
     const glow = this.glow;
     if (!glow) return;
     const m = c.getTransform();
@@ -538,7 +544,7 @@ export class DefendLighting {
     r.setTransform(1, 0, 0, 1, 0, 0);
     r.globalCompositeOperation = "source-over";
     if (near) {
-      this.shinePieces(c, r, outline, inner, pieceRegions(near, Math.ceil(inner.by) + 2, width, height), m);
+      this.shinePieces(c, r, outline, inner, pieceRegions(near, Math.ceil(inner.by) + 2, width, height), m, version);
       return;
     }
     r.clearRect(0, 0, width, height);
@@ -556,36 +562,83 @@ export class DefendLighting {
   /** `shineOutlines` within `pieces` alone (whole pixels, never
    * overlapping, holding every pixel of the body grown by `inner.by`):
    * past the body grown, `hug` leaves nothing to shine. */
-  private shinePieces(c: CanvasRenderingContext2D, r: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: Inner, pieces: Region[], m: DOMMatrix) {
+  private shinePieces(c: CanvasRenderingContext2D, r: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: Inner, pieces: Region[], m: DOMMatrix, version?: number) {
     if (!pieces.length) return;
     const { width, height } = r.canvas;
-    for (const p of pieces) r.clearRect(p.x, p.y, p.w, p.h);
-    // Past the pieces the canvas keeps whatever it held: it's never used.
-    outline(r);
-    const grown = (this.grown = sized(this.grown, width, height)).getContext("2d")!;
-    for (const p of pieces) {
-      grown.save();
-      grown.beginPath(); grown.rect(p.x, p.y, p.w, p.h); grown.clip();
-      grown.globalCompositeOperation = "source-over";
-      grown.clearRect(p.x, p.y, p.w, p.h);
-      for (const dy of [-inner.by, 0, inner.by]) for (const dx of [-inner.by, 0, inner.by]) grown.drawImage(inner.body, dx, dy);
-      grown.restore();
+    const key = version !== undefined ? `${version}:${width}x${height}:${inner.by}` : "";
+    const repeat = !!key && key === this.rimHeldKey && inner.body === this.rimHeldBody;
+    if (key) {
+      this.rimHeldMisses = repeat ? 0 : this.rimHeldMisses + 1;
     }
-    for (const p of pieces) {
+    const buildMask = (dst: CanvasRenderingContext2D) => {
+      dst.setTransform(1, 0, 0, 1, 0, 0);
+      dst.globalCompositeOperation = "source-over";
+      for (const p of pieces) dst.clearRect(p.x, p.y, p.w, p.h);
+      // Past the pieces the canvas keeps whatever it held: it's never used.
+      outline(dst);
+      const grown = (this.grown = sized(this.grown, width, height)).getContext("2d")!;
+      for (const p of pieces) {
+        grown.save();
+        grown.beginPath(); grown.rect(p.x, p.y, p.w, p.h); grown.clip();
+        grown.globalCompositeOperation = "source-over";
+        grown.clearRect(p.x, p.y, p.w, p.h);
+        for (const dy of [-inner.by, 0, inner.by]) for (const dx of [-inner.by, 0, inner.by]) grown.drawImage(inner.body, dx, dy);
+        grown.restore();
+      }
+      for (const p of pieces) {
+        dst.save();
+        dst.setTransform(1, 0, 0, 1, 0, 0);
+        dst.beginPath(); dst.rect(p.x, p.y, p.w, p.h); dst.clip();
+        dst.globalCompositeOperation = "destination-in";
+        dst.drawImage(this.grown!, 0, 0);
+        dst.restore();
+      }
+      dst.globalCompositeOperation = "source-over";
+    };
+    if (!key || this.rimHeldMisses > 3) {
+      this.rimHeldKey = key;
+      this.rimHeldBody = inner.body;
+      this.rimHeldDirect = true;
+      buildMask(r);
+    } else {
+      const held = (this.rimHeld = sized(this.rimHeld, width, height));
+      if (!repeat || this.rimHeldDirect) {
+        this.rimHeldKey = key;
+        this.rimHeldBody = inner.body;
+        this.rimHeldDirect = false;
+        buildMask(held.getContext("2d")!);
+      }
+      for (const p of pieces) {
+        r.clearRect(p.x, p.y, p.w, p.h);
+        r.drawImage(held, p.x, p.y, p.w, p.h, p.x, p.y, p.w, p.h);
+      }
+    }
+    // When unscaled and integer-aligned (default zoom), mask with glow only
+    // in `pieces` (1:1 copies); scaled draws stay whole to preserve sampling.
+    const glow = this.glow!;
+    if (m.a === 1 && m.d === 1 && m.b === 0 && m.c === 0 && Number.isInteger(m.e) && Number.isInteger(m.f)) {
+      const ox = m.e, oy = m.f, gw = glow.width, gh = glow.height;
+      for (const p of pieces) {
+        const x0 = Math.max(0, p.x - ox), y0 = Math.max(0, p.y - oy);
+        const x1 = Math.min(gw, p.x + p.w - ox), y1 = Math.min(gh, p.y + p.h - oy);
+        if (x1 <= x0 || y1 <= y0) {
+          r.clearRect(p.x, p.y, p.w, p.h);
+          continue;
+        }
+        r.save();
+        r.setTransform(1, 0, 0, 1, 0, 0);
+        r.beginPath(); r.rect(p.x, p.y, p.w, p.h); r.clip();
+        r.globalCompositeOperation = "source-in";
+        r.drawImage(glow, x0, y0, x1 - x0, y1 - y0, x0 + ox, y0 + oy, x1 - x0, y1 - y0);
+        r.restore();
+      }
+    } else {
       r.save();
-      r.setTransform(1, 0, 0, 1, 0, 0);
-      r.beginPath(); r.rect(p.x, p.y, p.w, p.h); r.clip();
-      r.globalCompositeOperation = "destination-in";
-      r.drawImage(this.grown!, 0, 0);
+      r.globalCompositeOperation = "source-in";
+      r.setTransform(m);
+      r.drawImage(glow, 0, 0);
       r.restore();
     }
-    // The glow is drawn scaled: clipped, it would sample a shade
-    // differently at some zooms, so it goes over the whole canvas.
-    r.save();
-    r.globalCompositeOperation = "source-in";
-    r.setTransform(m);
-    r.drawImage(this.glow!, 0, 0);
-    r.restore();
     r.globalCompositeOperation = "source-over";
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
