@@ -5,9 +5,8 @@ import { reviewPlaybackRate, reviewTakes } from "./sound-review.ts";
 
 /** The world's background sound: looping beds of rain, wind, blowing sand
  * and crickets made in code, recorded beds (each land's wind, the old mine's
- * depths, fires) from `sound-files.ts`, and scattered voices over them
- * (birdsong by day, an owl by night, thunder in storms, drips in caves, a
- * fire's crackle). Each page that shows the
+ * depths, fires, and always the recorded birdsong and owls), and scattered
+ * voices over them (thunder in storms, drips in caves, a fire's crackle). Each page that shows the
  * outdoors says what it hears every frame (`hear`), as levels from 0 to 1,
  * and each layer eases toward its level, so the sound follows the weather
  * and the hour without a seam. Everything waits for the player's first
@@ -95,7 +94,7 @@ type Graph = {
 let graph: Graph | null = null;
 let scene: Scene = QUIET;
 /** When each scattered voice is next due, in audio-clock seconds. */
-const due = { gust: 0, bird: 0, owl: 0, thunder: 0, drip: 0, crackle: 0 };
+const due = { gust: 0, owl: 0, thunder: 0, drip: 0, crackle: 0 };
 
 /** How the gusts swell the wind, the howl and the sand just now. */
 const gust = { wind: 1, howl: 1, sand: 1 };
@@ -131,7 +130,7 @@ export function hear(next: Scene) {
   ease(g.crickets.gain, s.night * (1 - Math.min(1, s.rain * 1.6)) * BED.crickets, t);
   ease(g.fire.gain, fireRecorded ? 0 : s.fire * BED.fire, t);
   ease(g.muffle.frequency, 18000 - s.muffle * 16800, t);
-  if (!quiet) scatter(g, forest || cave || stormRecorded ? { ...s, birds: forest ? 0 : s.birds, drips: cave ? 0 : s.drips, thunder: stormRecorded ? 0 : s.thunder } : s, t);
+  if (!quiet) scatter(g, forest || cave || stormRecorded ? { ...s, drips: cave ? 0 : s.drips, thunder: stormRecorded ? 0 : s.thunder } : s, t);
 }
 // Hidden, the frames stop: fade out at once, and back in on return.
 if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => hear(scene));
@@ -167,10 +166,17 @@ function record(g: Graph, name: Bed, level: number, t: number) {
   if (r.playing) ease(r.gain.gain, level * RECORDED[name], t);
 }
 
+/** Birdsong and owls are always recorded: the approved takes, or every
+ * take while none is approved. */
+function recordedTakes(paths: readonly string[]): string[] {
+  const approved = approvedReviewPaths(paths);
+  return approved.length ? approved : [...paths];
+}
+
 /** Crossfade to a ready approved take and stop stale sources after they fade. */
 function reviewLoop(g: Graph, name: ReviewBed, level: number, t: number): boolean {
   const previous = g.reviews[name];
-  const paths = level > 0 ? approvedReviewPaths(REVIEW_BEDS[name]) : [];
+  const paths = level > 0 ? (name === "forest" ? recordedTakes : approvedReviewPaths)(REVIEW_BEDS[name]) : [];
   if (previous && paths.includes(previous.path)) {
     ease(previous.gain.gain, level, t);
     return true;
@@ -198,7 +204,7 @@ function reviewLoop(g: Graph, name: ReviewBed, level: number, t: number): boolea
 }
 
 function reviewOwl(g: Graph, t: number, level: number): boolean {
-  const buffers = approvedReviewPaths(OWL).flatMap((path) => {
+  const buffers = recordedTakes(OWL).flatMap((path) => {
     const buffer = reviewedShot(g.ctx, path);
     return buffer ? [buffer] : [];
   });
@@ -296,12 +302,8 @@ function scatter(g: Graph, s: Scene, t: number) {
     g.windBand.Q.setTargetAtTime(0.6 + rand() * 1.4, t, 0.9);
     g.howlBand.frequency.setTargetAtTime(650 + rand() * 700, t, 1.1);
   }
-  if (s.birds > 0.05 && t >= due.bird) {
-    due.bird = t + (3 + rand() * rand() * 12) / s.birds;
-    sing(g, t + rand() * 0.2, s.birds * (1 - Math.min(1, s.rain * 1.5)));
-  } else if (s.birds <= 0.05) due.bird = t + rand() * 2;
   if (s.night > 0.3 && t >= due.owl) {
-    if (due.owl && !reviewOwl(g, t, s.night)) hoot(g, t, s.night);
+    if (due.owl) reviewOwl(g, t, s.night);
     due.owl = t + 35 + rand() * 65;
   } else if (s.night <= 0.3) due.owl = t + 6 + rand() * 20;
   if (s.thunder > 0 && t >= due.thunder) {
@@ -348,57 +350,6 @@ function sweep(g: Graph, at: number, pitch: [number, number][], env: [number, nu
   osc.connect(v);
   osc.start(at);
   osc.stop(at + env[env.length - 1][0] + 0.05);
-}
-
-/** One bird's phrase: a whistled call, a trill, a warble, or far off, a
- * cuckoo. */
-function sing(g: Graph, at: number, loud: number) {
-  if (loud <= 0) return;
-  const pan = rand() * 1.6 - 0.8, a = (0.018 + rand() * 0.025) * Math.min(1, loud + 0.3), base = 2600 + rand() * 1600;
-  const kind = rand();
-  if (kind < 0.35) {
-    // Two or three falling whistles: "tee-oo, tee-oo".
-    const n = 2 + Math.floor(rand() * 2);
-    for (let i = 0; i < n; i++) {
-      const t = at + i * (0.22 + rand() * 0.05);
-      sweep(g, t, [[0, base * 1.15], [0.12, base * 0.85]], [[0.015, a], [0.1, a * 0.7], [0.14, 0]], pan);
-    }
-  } else if (kind < 0.65) {
-    // A trill of quick chirps, speeding up.
-    const n = 4 + Math.floor(rand() * 5);
-    let t = at;
-    for (let i = 0; i < n; i++) {
-      sweep(g, t, [[0, base], [0.035, base * 1.35]], [[0.005, a * 0.8], [0.03, 0]], pan);
-      t += 0.065 + rand() * 0.025 - i * 0.002;
-    }
-  } else if (kind < 0.93) {
-    // A warble: a wandering whistle with a fast flutter.
-    const len = 0.35 + rand() * 0.4, osc = g.ctx.createOscillator(), lfo = g.ctx.createOscillator(), depth = g.ctx.createGain();
-    osc.frequency.setValueAtTime(base, at);
-    osc.frequency.linearRampToValueAtTime(base * (0.8 + rand() * 0.5), at + len);
-    lfo.frequency.value = 5 + rand() * 4;
-    depth.gain.value = base * 0.015;
-    lfo.connect(depth).connect(osc.frequency);
-    const v = voice(g, at, pan);
-    v.gain.linearRampToValueAtTime(a * 0.8, at + 0.04);
-    v.gain.linearRampToValueAtTime(a * 0.6, at + len - 0.05);
-    v.gain.linearRampToValueAtTime(0, at + len);
-    osc.connect(v);
-    for (const o of [osc, lfo]) { o.start(at); o.stop(at + len + 0.05); }
-  } else {
-    // A cuckoo across the fields.
-    const c = 0.025 * Math.min(1, loud + 0.3);
-    for (const [dt, f] of [[0, 698], [0.32, 587]] as const)
-      sweep(g, at + dt, [[0, f], [0.25, f * 0.98]], [[0.04, c], [0.18, c * 0.7], [0.26, 0]], pan * 0.5, 0, "triangle");
-  }
-}
-
-/** An owl, a soft hollow "hoo… hoo-hoo-hooo" in the dark. */
-function hoot(g: Graph, at: number, loud: number) {
-  const a = 0.04 * loud, pan = rand() * 1.4 - 0.7, f = 330 + rand() * 60;
-  const notes: [number, number][] = [[0, 0.4], [0.75, 0.16], [0.95, 0.16], [1.15, 0.6]];
-  for (const [dt, len] of notes)
-    sweep(g, at + dt, [[0, f * 1.04], [0.06, f], [len, f * 0.93]], [[0.05, a], [len - 0.08, a * 0.8], [len, 0]], pan, 0.3);
 }
 
 /** Thunder: a crack when near, then a long low roll of noise swelling and
