@@ -140,6 +140,8 @@ const filmReach = (r: number) => Math.min(4, Math.PI * r * r * 0.7 / Math.max(0.
 /** The kernels of one blob at battle time `time`. */
 function splatBlob(field: BlobField, v: View, sim: LiquidSim, e: Enemy, time: number | undefined, still: boolean) {
   const mass = liquidMass(e), r = liquidRadius(mass);
+  // A core's blob burns with a thicker, deeper rim, by its tier.
+  if (e.blob?.core) field.core?.(sx(v, e.x), sy(v, e.y), r * v.a * v.px, e.blob.core);
   let s = creeps.get(e);
   if (!s) creeps.set(e, (s = { x: e.x, y: e.y, angle: e.facing ? Math.atan2(e.facing.y, e.facing.x) : Math.PI / 2, travelled: hash(e.id, 7) * 10, time: time ?? 0, moved: -1e9, wrap: 0, wall: -1, qx: 0, qy: 0, film: null, held: 0, clinging: false }));
   let dt = 0;

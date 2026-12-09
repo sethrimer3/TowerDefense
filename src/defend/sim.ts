@@ -31,7 +31,7 @@ import { stepBlackHoles, stepPoison } from "./hostile-attacks.ts";
 import { stepTears, type Tear } from "./dark-blade.ts";
 import { isBlightSlime } from "./blight-slime.ts";
 import { BLIGHT_SPIDER, isBlightSpider } from "./blight-spider.ts";
-import { BLOB_SIM, blobEssence, blastBlob, initBlob, isBlobKind, kindForMass as kindForPiece, mergeBlobs, pullBlob, refit, swallowBlobs, tetherBlobs, type BlobPiece } from "./blobs.ts";
+import { BLOB_SIM, CORES, blobEssence, expelCores, blastBlob, initBlob, isBlobKind, kindForMass as kindForPiece, mergeBlobs, pullBlob, refit, swallowBlobs, tetherBlobs, type BlobPiece } from "./blobs.ts";
 import { stepSiegeShots, type SiegeAim, type SiegeShot } from "./siege.ts";
 /** Real-time DEFEND simulation. Units move freely in continuous cell
  * coordinates (1 unit = 1 cell); the procedural city supplies the solid
@@ -204,7 +204,7 @@ export type Enemy = {
   aim?: SiegeAim;
   /** A Blight Blob (`blobs.ts`): when it last merged or split. Its health
    * is its mass. Absent on every other enemy. */
-  blob?: { t: number; into?: number; /** Surface tension worn down by pressing against other blobs (`BLOB_SIM.tension`). */ press?: number; /** The way it last meant to move. */ ax?: number; ay?: number; /** A Blight Core burns in it (`BLOB_SIM.core`). */ core?: true; /** The core reeling it in on a thread, and when it caught it. */ tether?: number; tetherT?: number };
+  blob?: { t: number; into?: number; /** Surface tension worn down by pressing against other blobs (`BLOB_SIM.tension`). */ press?: number; /** The way it last meant to move. */ ax?: number; ay?: number; /** A Blight Core burns in it, of this tier (`CORES`). */ core?: 1 | 2 | 3; /** Lesser Cores a Greater Core swallowed, their eyes floating inside it. */ inner?: number; /** The core reeling it in on a thread, and when it caught it. */ tether?: number; tetherT?: number };
 };
 
 export type Soldier = {
@@ -443,7 +443,7 @@ export class DefendSim {
   /** Each boss worm segment's head at spawn, so all its pieces share one
    * luck (`bossLuck`). Not part of the replayed state. */
   private readonly wormRoot = new Map<number, number>();
-  readonly slain: Record<EnemyKind, number> = { darkBlade: 0, lesserDarkBlade: 0, blightSlime: 0, blightSpider: 0, lesserBlightBlob: 0, blightBlob: 0, greaterBlightBlob: 0, vastBlightBlob: 0, blightCore: 0, smallBlightWorm: 0, mediumBlightWorm: 0, blightPlasmaFortress: 0, blightDinghy: 0, blightSailboat: 0, blightCutter: 0, blightCog: 0, blightSkiff: 0, blightSloop: 0, blightGalleon: 0, blightArk: 0, blightCannon: 0, blightLance: 0, blightFortress: 0, blightDart: 0, blightPrism: 0, greaterBlightPrism: 0, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 0, significantDarkling: 0, blightWorm: 0, roach: 0, orc: 0, ogre: 0, bat: 0, warlord: 0, mother: 0, broodling: 0, snake: 0, dragon: 0, shieldBearer: 0, aegis: 0, darkKnight: 0, bombOrc: 0, bombBird: 0, voidSparrow: 0, shieldLesser: 0, shieldGreater: 0, poisonLesser: 0, poisonBearer: 0, poisonGreater: 0, poisonSovereign: 0, siegeBeetle: 0, burrowingMole: 0, necromancer: 0, skeleton: 0, bannerCaptain: 0, mirrorKnight: 0, leechSwarm: 0, ashPhoenix: 0, phoenixEgg: 0, blinkImp: 0, fortressHut: 0, fortressOutpost: 0, fortressTower: 0, fortressKeep: 0, fortressLesser: 0, fortress: 0, fortressGreater: 0, fortressSovereign: 0, rollingCannon: 0, ballista: 0, fireworkLauncher: 0, trebuchet: 0, bombard: 0, rocketBattery: 0, boatDinghy: 0, boatSailboat: 0, boatCutter: 0, boatCog: 0, boatLesser: 0, boat: 0, boatGreater: 0, boatSovereign: 0, iceGolem: 0, iceCube: 0, briarling: 0, mossBoar: 0, rootTreant: 0, duneScorpion: 0, sunScarab: 0, sandVulture: 0, sporeling: 0, fungalBrute: 0, sporeMoth: 0, shardling: 0, crystalSentinel: 0, prismRay: 0, starWisp: 0, cometHound: 0, astralWarden: 0, brineCrab: 0, lanternJelly: 0, coralGuardian: 0, fernMantis: 0, mossTroll: 0, lanternHornet: 0, glassJackal: 0, duneTortoise: 0, dustDjinn: 0, cinderImp: 0, slagGolem: 0, emberMoth: 0, kelpStalker: 0, capCrawler: 0, myceliumHulk: 0, rotMite: 0, geodeCrab: 0, prismMoth: 0, shardBrood: 0, cryptHound: 0, graveWisp: 0, novaMoth: 0 };
+  readonly slain: Record<EnemyKind, number> = { darkBlade: 0, lesserDarkBlade: 0, blightSlime: 0, blightSpider: 0, lesserBlightBlob: 0, blightBlob: 0, greaterBlightBlob: 0, vastBlightBlob: 0, lesserBlightCore: 0, blightCore: 0, greaterBlightCore: 0, smallBlightWorm: 0, mediumBlightWorm: 0, blightPlasmaFortress: 0, blightDinghy: 0, blightSailboat: 0, blightCutter: 0, blightCog: 0, blightSkiff: 0, blightSloop: 0, blightGalleon: 0, blightArk: 0, blightCannon: 0, blightLance: 0, blightFortress: 0, blightDart: 0, blightPrism: 0, greaterBlightPrism: 0, miniDarkling: 0, darkling: 0, largeDarkling: 0, majorDarkling: 0, significantDarkling: 0, blightWorm: 0, roach: 0, orc: 0, ogre: 0, bat: 0, warlord: 0, mother: 0, broodling: 0, snake: 0, dragon: 0, shieldBearer: 0, aegis: 0, darkKnight: 0, bombOrc: 0, bombBird: 0, voidSparrow: 0, shieldLesser: 0, shieldGreater: 0, poisonLesser: 0, poisonBearer: 0, poisonGreater: 0, poisonSovereign: 0, siegeBeetle: 0, burrowingMole: 0, necromancer: 0, skeleton: 0, bannerCaptain: 0, mirrorKnight: 0, leechSwarm: 0, ashPhoenix: 0, phoenixEgg: 0, blinkImp: 0, fortressHut: 0, fortressOutpost: 0, fortressTower: 0, fortressKeep: 0, fortressLesser: 0, fortress: 0, fortressGreater: 0, fortressSovereign: 0, rollingCannon: 0, ballista: 0, fireworkLauncher: 0, trebuchet: 0, bombard: 0, rocketBattery: 0, boatDinghy: 0, boatSailboat: 0, boatCutter: 0, boatCog: 0, boatLesser: 0, boat: 0, boatGreater: 0, boatSovereign: 0, iceGolem: 0, iceCube: 0, briarling: 0, mossBoar: 0, rootTreant: 0, duneScorpion: 0, sunScarab: 0, sandVulture: 0, sporeling: 0, fungalBrute: 0, sporeMoth: 0, shardling: 0, crystalSentinel: 0, prismRay: 0, starWisp: 0, cometHound: 0, astralWarden: 0, brineCrab: 0, lanternJelly: 0, coralGuardian: 0, fernMantis: 0, mossTroll: 0, lanternHornet: 0, glassJackal: 0, duneTortoise: 0, dustDjinn: 0, cinderImp: 0, slagGolem: 0, emberMoth: 0, kelpStalker: 0, capCrawler: 0, myceliumHulk: 0, rotMite: 0, geodeCrab: 0, prismMoth: 0, shardBrood: 0, cryptHound: 0, graveWisp: 0, novaMoth: 0 };
   /** 1 while a cell is part of a standing (built) building. */
   readonly solid: Uint8Array;
   /** What blocks the city's own people: `solid`, but for the standing city
@@ -1174,8 +1174,10 @@ export class DefendSim {
     for (const p of this.blobPieces) {
       const open = p.x > 0 && p.y > 0 && p.x < CELLS_W && p.y < CELLS_H && !blocked(this.solid, p.x, p.y);
       const at = open ? p : p.from;
-      const piece = this.waveSpawned < waveCap(this.wave) ? this.newEnemy(kindForPiece(p.hp), at.x, at.y) : null;
+      const piece = this.waveSpawned < waveCap(this.wave) ? this.newEnemy(p.core ? CORES[p.core].kind : kindForPiece(p.hp), at.x, at.y) : null;
+      if (piece && p.core) { piece.cd = 0.4; this.enemies.push(piece); this.waveSpawned++; continue; }
       if (!piece) {
+        if (p.core) continue;
         // No room in the wave: the piece stays in its blob, if it lives.
         if (p.from.hp > 0) { p.from.hp += p.hp; p.from.maxHp += p.maxHp; refit(p.from); }
         continue;
@@ -1505,7 +1507,7 @@ export class DefendSim {
     if (e.brittle && e.freeze) amount *= SHATTER.brittle[1];
     if (e.venom) amount *= e.venom.more;
     // A Blight Core's blob loses only part of each blow.
-    if (e.blob?.core) amount *= BLOB_SIM.core.guard;
+    if (e.blob?.core) amount *= CORES[e.blob.core].guard;
     if (amount <= 0) return false;
     const hit = e.marked ? amount * (e.markDamage ?? SPOTTERS.mark[pathRank(this.bonuses.paths, "watchTower", "spotters")]) : amount;
     this.stats.current.dealt += Math.min(e.hp, hit);
@@ -1529,7 +1531,8 @@ export class DefendSim {
       }
     }
     // Worn too thin to hold its eye, a Blight Core gutters out in embers.
-    if (e.blob?.core && e.hp > 0 && e.hp < BLOB_SIM.core.hold) {
+    if (e.blob?.core && e.hp > 0 && e.hp < CORES[e.blob.core].hold) {
+      expelCores(this, e);
       delete e.blob.core;
       refit(e);
       this.effects.push({ kind: "splat", x: e.x, y: e.y, t: 0, r: enemySize(e), seed: e.id * 31 + 7, evaporate: true, embers: true });
@@ -1542,6 +1545,7 @@ export class DefendSim {
         ? { kind: "splat", x: e.x, y: e.y, t: 0, r: enemySize(e), seed: e.id, evaporate: true }
         : { kind: isBlightSlime(e.kind) || spider || e.blob ? "splat" : "spark", x: e.x, y: e.y, t: 0, r: enemySize(e) * (spider ? 1.6 : 1), ...(e.blob ? { blob: massBefore, seed: e.id } : {}) });
       if (e.venom) spreadVenom(this, e);
+      if (e.blob?.inner) expelCores(this, e);
     }
     return true;
   }

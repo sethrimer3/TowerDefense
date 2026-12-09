@@ -61,15 +61,16 @@ export const SLIME_WAVES: Readonly<Record<number, number>> = { 41: 4, 43: 6, 45:
  * waves from 3 to 19, released evenly through the wave. */
 export const SPIDER_WAVES: Readonly<Record<number, number>> = { 3: 1, 5: 1, 7: 2, 9: 2, 11: 3, 13: 3, 15: 4, 17: 4, 19: 2 };
 /** Blight Blobs among the even opening waves from 6 to 18, growing from
- * Lesser Blobs to Vast ones, with a Blight Core or two from wave 14. */
+ * Lesser Blobs to Vast ones, with Lesser Blight Cores from wave 12, a
+ * Blight Core on 14 and 16 and a Greater Core on 18. */
 export const BLOB_WAVES: Readonly<Record<number, readonly (readonly [EnemyKind, number])[]>> = {
   6: [["lesserBlightBlob", 8]],
   8: [["lesserBlightBlob", 12], ["blightBlob", 3]],
   10: [["blightBlob", 8], ["greaterBlightBlob", 1]],
-  12: [["blightBlob", 10], ["greaterBlightBlob", 3]],
-  14: [["greaterBlightBlob", 4], ["blightCore", 1]],
-  16: [["greaterBlightBlob", 6], ["vastBlightBlob", 1], ["blightCore", 1]],
-  18: [["vastBlightBlob", 2], ["blightCore", 2]],
+  12: [["blightBlob", 10], ["greaterBlightBlob", 3], ["lesserBlightCore", 1]],
+  14: [["greaterBlightBlob", 4], ["lesserBlightCore", 1], ["blightCore", 1]],
+  16: [["greaterBlightBlob", 6], ["vastBlightBlob", 1], ["lesserBlightCore", 2], ["blightCore", 1]],
+  18: [["vastBlightBlob", 2], ["lesserBlightCore", 2], ["greaterBlightCore", 1]],
 };
 const spiders = (wave: number, roster: readonly (readonly [EnemyKind, number])[]): EnemyKind[] =>
   mix([...roster, ...(SPIDER_WAVES[wave] ? [["blightSpider", SPIDER_WAVES[wave]] as const] : []), ...(BLOB_WAVES[wave] ?? [])]);

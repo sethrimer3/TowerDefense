@@ -1,11 +1,12 @@
 /** Blight Cores and evaporating blobs, drawn as pixel art on the board's
  * art-pixel lattice (`ART` art pixels a cell). Presentation only.
  *
- * - **Cores.** A burning eye in the middle of its blob (`EYE`): an almond of
+ * - **Cores.** A burning eye in the middle of its blob (`EYES`, by tier): an almond of
  *   orange art pixels lit from the upper right, its lower left dithered
  *   into shade, with a black pupil that turns to watch the blobs it reels
  *   in (else the nearest blob), now and then glances off on its own and
- *   blinks.
+ *   blinks. A Greater Core's swallowed Lesser eyes drift about inside it,
+ *   pushed softly off one another and the big eye.
  * - **Threads.** One art pixel wide, from each core to every blob it is
  *   reeling in (`Enemy.blob.tether`): a stepped line of flickering orange
  *   pixels, a few dark at any moment, so it crackles.
@@ -28,24 +29,76 @@ const hash = (a: number, b: number) => {
 const IRIS = ["#ffb21e", "#ff8f1f", "#f2661a"];
 const EMBERS = ["#ffd35a", "#ffa62b", "#f2701a", "#c4400c"];
 
-/** The eye, in art pixels: an almond `EYE.w` wide and `EYE.h` tall, the
- * pupil `EYE.pupil` across. Blobs under `BLOB_SIM.core.hold` can't hold
- * one this size. */
-export const EYE = { w: 9, h: 6, pupil: 1.5 } as const;
+/** The eye of each core tier, in art pixels: an almond `w` wide and `h`
+ * tall, the pupil `pupil` across. Blobs under their tier's `hold` can't
+ * hold one this size. */
+export const EYES = { 1: { w: 7, h: 4, pupil: 1.1 }, 2: { w: 9, h: 6, pupil: 1.5 }, 3: { w: 13, h: 8, pupil: 2.2 } } as const;
+export const EYE = EYES[2];
+type Eye = (typeof EYES)[1 | 2 | 3];
 
 /** Where each eye is looking (radians), turning toward its target, and
  * when it last chose one. */
-const looks = new WeakMap<Enemy, { angle: number; time: number }>();
+const looks = new WeakMap<object, { angle: number; time: number }>();
+
+/** The Lesser Cores' eyes a Greater Core swallowed, drifting about inside
+ * it (offsets in cells), each gently pushed off the others and the big eye
+ * and held within the blob. Presentation only. */
+type Inner = { x: number; y: number; vx: number; vy: number; key: object };
+const inners = new WeakMap<Enemy, { list: Inner[]; time: number }>();
+function innerEyes(core: Enemy, seconds: number): Inner[] {
+  const n = core.blob?.inner ?? 0;
+  const state = inners.get(core) ?? { list: [], time: seconds };
+  inners.set(core, state);
+  const { list } = state;
+  while (list.length > n) list.pop();
+  const R = blobRadius(core.hp) - EYES[1].w / 2 / ART;
+  while (list.length < n) {
+    const a = hash(core.id, list.length + 9) * Math.PI * 2;
+    list.push({ x: Math.cos(a) * R * 0.6, y: Math.sin(a) * R * 0.6, vx: 0, vy: 0, key: {} });
+  }
+  const dt = Math.min(0.05, Math.max(0, seconds - state.time));
+  state.time = seconds;
+  // Clear of the big eye and of one another, by their almonds' widths.
+  const big = (EYES[3].w + EYES[1].w) / 2 / ART + 0.06, small = (EYES[1].w + 1) / ART;
+  for (const [k, p] of list.entries()) {
+    // A slow wander of its own, so they never quite settle.
+    const w = seconds * 0.7 + k * 2.1 + core.id;
+    let fx = Math.cos(w) * 0.25, fy = Math.sin(w * 1.3) * 0.25;
+    // Repelled, softly, from the big eye in the middle and from each other.
+    const d0 = Math.hypot(p.x, p.y) || 1e-3;
+    if (d0 < big) { fx += p.x / d0 * (big - d0) * 8; fy += p.y / d0 * (big - d0) * 8; }
+    for (const q of list) if (q !== p) {
+      const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy) || 1e-3;
+      if (d < small) { fx += dx / d * (small - d) * 8; fy += dy / d * (small - d) * 8; }
+    }
+    // Held inside the blob.
+    if (d0 > R) { fx -= p.x / d0 * (d0 - R) * 10; fy -= p.y / d0 * (d0 - R) * 10; }
+    p.vx = (p.vx + fx * dt) * Math.exp(-2.5 * dt); p.vy = (p.vy + fy * dt) * Math.exp(-2.5 * dt);
+    p.x += p.vx * dt; p.y += p.vy * dt;
+  }
+  // Then kept apart outright, so no eye ever covers another.
+  for (let pass = 0; pass < 3; pass++) for (const p of list) {
+    for (const q of list) if (q !== p) {
+      const dx = p.x - q.x, dy = (p.y - q.y) * 1.6, d = Math.hypot(dx, dy) || 1e-3;
+      if (d < small) { const push = (small - d) / 2; p.x += dx / d * push; p.y += dy / d * push / 1.6; q.x -= dx / d * push; q.y -= dy / d * push / 1.6; }
+    }
+    const d = Math.hypot(p.x, p.y * 1.6) || 1e-3;
+    if (d < big) { p.x *= big / d; p.y *= big / d; }
+    const out = Math.hypot(p.x, p.y), room = Math.max(R, big * 1.05);
+    if (out > room) { p.x *= room / out; p.y *= room / out; }
+  }
+  return list;
+}
 
 /** One core's eye: it watches the blob it is reeling in nearest, else
  * the nearest blob in reach, and now and then glances off somewhere of its
  * own, or blinks. */
-function drawEye(dot: (i: number, j: number, color: string) => void, core: Enemy, sim: Pick<DefendSim, "enemies" | "livingEnemy">, seconds: number, at: (x: number, y: number) => number[]) {
-  const look = looks.get(core) ?? { angle: hash(core.id, 1) * Math.PI * 2, time: seconds };
-  looks.set(core, look);
-  const beat = Math.floor((seconds + hash(core.id, 2) * 3) / 2.2);
+function drawEye(dot: (i: number, j: number, color: string) => void, core: Enemy, sim: Pick<DefendSim, "enemies" | "livingEnemy">, seconds: number, at: (x: number, y: number) => number[], EYE: Eye = EYES[core.blob?.core ?? 2], key: object = core, ox = 0, oy = 0, id = core.id) {
+  const look = looks.get(key) ?? { angle: hash(id, 1) * Math.PI * 2, time: seconds };
+  looks.set(key, look);
+  const beat = Math.floor((seconds + hash(id, 2) * 3) / 2.2);
   let target: number | null = null;
-  if (hash(core.id, beat) < 0.3) target = hash(beat, core.id) * Math.PI * 2; // a glance of its own
+  if (hash(id, beat) < 0.3 || key !== core) target = hash(beat, id) * Math.PI * 2; // a glance of its own
   else {
     let best = Infinity;
     for (const e of sim.enemies) {
@@ -60,8 +113,8 @@ function drawEye(dot: (i: number, j: number, color: string) => void, core: Enemy
     look.angle += turn * Math.min(1, Math.max(0, seconds - look.time) * 7);
   }
   look.time = seconds;
-  const blink = (seconds + hash(core.id, 3) * 5) % 5 < 0.14;
-  const [cx, cy] = at(core.x, core.y), hw = EYE.w / 2, hh = EYE.h / 2;
+  const blink = (seconds + hash(id, 3) * 5) % 5 < 0.14;
+  const [cx, cy] = at(core.x + ox, core.y + oy), hw = EYE.w / 2, hh = EYE.h / 2;
   // Where the pupil sits: toward its gaze, inside the almond.
   const px = Math.cos(look.angle) * (hw - EYE.pupil - 1.6), py = Math.sin(look.angle) * Math.max(0, hh - EYE.pupil - 0.9);
   const flick = Math.floor(seconds * 6);
@@ -121,7 +174,10 @@ export function drawCores(c: CanvasRenderingContext2D, m: Lattice, sim: Pick<Def
       if (e2 <= dx) { err += dx; y0 += sy; }
     }
   }
-  for (const core of cores) drawEye(dot, core, sim, seconds, at);
+  for (const core of cores) {
+    if (core.blob?.inner) for (const [k, p] of innerEyes(core, seconds).entries()) drawEye(dot, core, sim, seconds, at, EYES[1], p.key, p.x, p.y, core.id * 131 + k);
+    drawEye(dot, core, sim, seconds, at);
+  }
   c.restore();
 }
 

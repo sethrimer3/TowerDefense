@@ -489,7 +489,7 @@ export class DefendPage {
       muffle: 0,
       mine: under ? 0.5 : 0,
       land: green ? "forest" : cold ? "frozen" : area.id === "desert" ? "desert" : undefined,
-      blight: this.phase === "sim" && this.sim?.blobs && this.sim.enemies.some((e) => e.kind === "blightCore" && e.hp > 0) ? 1 : 0,
+      blight: this.phase === "sim" && this.sim?.blobs && this.sim.enemies.some((e) => !!e.blob?.core && e.hp > 0) ? 1 : 0,
     };
   }
 
