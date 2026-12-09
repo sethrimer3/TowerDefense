@@ -610,6 +610,8 @@ export class DefendRenderer {
     this.cityLife.sync(map, sim, hasForest(this.area), opts.watchmen);
     const lifeDt = sim ? (sim === this.lifeSim ? Math.max(0, sim.time - this.lifeTime) : 0) : dt;
     this.lifeSim = sim; this.lifeTime = sim?.time ?? 0;
+    this.fences.sync(map);
+    this.cityLife.fenced(this.fences.sections);
     this.cityLife.update(lifeDt, sky?.time ?? 0, sky ? torchLevel(sky.time,0) > .5 : opts.night > .5, opts.reduceMotion, sim?.enemies ?? []);
     this.updateLivestock(map, sim, opts, lifeDt);
     // A new battle starts the welcome afresh (its pennants with it).
@@ -1168,7 +1170,7 @@ export class DefendRenderer {
    * battle's weather darkened with the city below them. */
   private drawTrees(map: CityMap, sim: DefendSim | null, opts: DrawOptions, dt: number) {
     this.trees.sync(map);
-    this.trees.update([...(sim ? beneath(sim) : []), ...this.cityLife.visible], dt, opts.reduceMotion);
+    this.trees.update(sim ? beneath(sim) : [], dt, opts.reduceMotion);
     this.trees.fall = this.arrival ? this.arrival.tree(opts.now) : null;
     const dim = this.lit && opts.weather ? (o: CanvasRenderingContext2D) => {
       o.fillStyle = `rgba(118,118,118,${opts.weather!.rain ? 0.2 : 0.12})`;
@@ -1270,7 +1272,7 @@ export class DefendRenderer {
       o.fillRect(0, 0, this.board.W, this.board.H);
       this.lighting.darken(o);
     } : undefined;
-    const under = [...(sim ? beneath(sim) : []), ...this.cityLife.visible];
+    const under = sim ? beneath(sim) : [];
     this.mistwood.drawCrowns(this.ctx, this.px, { now: opts.now, alpha, still: opts.reduceMotion || !(opts.effects ?? true), under, shade });
     this.mistwood.drawGlow(this.ctx, this.px, { now: opts.now, alpha, still: opts.reduceMotion, night: opts.night, effects: opts.effects ?? true });
   }
@@ -1300,7 +1302,7 @@ export class DefendRenderer {
       this.lighting.darken(o);
     } : undefined;
     const still = opts.reduceMotion || !(opts.effects ?? true);
-    const under = [...(sim ? beneath(sim) : []), ...this.cityLife.visible];
+    const under = sim ? beneath(sim) : [];
     this.magic.drawTrees(this.ctx, this.px, { now: opts.now, alpha, still, under, shade });
     this.magic.drawFireflies(this.ctx, this.px, { now: opts.now, alpha, still: opts.reduceMotion, night: opts.night });
   }
@@ -1309,7 +1311,7 @@ export class DefendRenderer {
    * battle's blasts, leaning in the wind and darkened like the parks'. */
   private drawForest(sim: DefendSim | null, opts: DrawOptions, dt: number) {
     const alpha = this.forestShare();
-    this.forest.update(sim, [...(sim ? beneath(sim) : []), ...this.cityLife.visible], dt, opts.reduceMotion);
+    this.forest.update(sim, sim ? beneath(sim) : [], dt, opts.reduceMotion);
     if (alpha <= 0) return;
     const w = sim ? opts.weather : null;
     const wind = opts.reduceMotion || !(opts.effects ?? true) ? 0 : w?.rain ? 2 : w && !w.clear ? 1.4 : 1;
@@ -1763,7 +1765,8 @@ function walkers(sim: DefendSim): Walker[] {
   return out;
 }
 
-/** Everyone a tree can stand over. */
+/** Everyone a tree can stand over and fade for: the battle's units, not
+ * the city's residents (`CityLife`), who only decorate it. */
 function beneath(sim: DefendSim): (Under & { foot?: boolean })[] {
   const out: (Under & { foot?: boolean })[] = [];
   for (const e of sim.enemies) if (!e.raidProxy) out.push({ x: e.x, y: e.y, size: enemySize(e), foot: !enemyFlying(e) });

@@ -1,21 +1,23 @@
 import { enemyFlying } from "./catalog.ts";
 import { enemySize } from "./catalog.ts";
-/** Wooden fences ringing some parks, drawn as stout as an outpost's. Purely
- * decorative — nothing is blocked by them — but enemies that walk across a
- * section (or a blast next to it) snap it: it splinters into pieces that
+/** Wooden fences ringing some parks, drawn as stout as an outpost's. The
+ * battle walks through them (the city's residents and the herds keep to
+ * them, `city-life.ts`, `livestock.ts`): enemies, and the larger defenders
+ * (`TRAMPLING`), that walk across a section (or a blast next to it) snap it: it splinters into pieces that
  * scatter, settle on the ground and fade away after 5–10 seconds. Fences
  * live only in the renderer and are rebuilt fresh for every city/run. */
 import { CELL_COUNT, CELLS_W, ORTHO, cellInBounds, cellIndex, defendRandom, hash01 } from "./grid.ts";
 
 const fx = defendRandom("effects");
 import { CellType, type CityMap } from "./citygen.ts";
-import { ENEMIES } from "./catalog.ts";
+import { TROOPS } from "./unit-bodies.ts";
 import type { DefendSim, Effect } from "./sim.ts";
 import type { Drop, Fall } from "./arrival.ts";
 import { FENCE_POST_RISE, FENCE_RISE, angled } from "./angle-view.ts";
 
-/** One cell-long section of fence, in cell coordinates. */
-export type FenceSection = { x1: number; y1: number; x2: number; y2: number; broken: boolean };
+/** One cell-long section of fence, in cell coordinates; a park's also
+ * names the cell beyond it (`out`, -1 off the board). */
+export type FenceSection = { x1: number; y1: number; x2: number; y2: number; broken: boolean; out?: number };
 type Splinter = { x: number; y: number; vx: number; vy: number; rot: number; vr: number; len: number; age: number; life: number; shade: number };
 
 /** How far inside the park edge the fence runs (cells). */
@@ -24,6 +26,9 @@ const INSET = 0.125;
 const FENCED = 0.6;
 /** Blasts remembered so each breaks fences once; forgotten past this many. */
 const BLAST_MEMORY = 200;
+/** Defenders this big (`TROOPS` size) or bigger snap the fences they walk
+ * through, as every enemy on foot does. */
+export const TRAMPLING = 0.42;
 /** Fences are edged in dark brown, not the black of buildings. */
 const OUTLINE = "#3a2312";
 
@@ -44,10 +49,13 @@ export function parkFences(map: CityMap): FenceSection[] {
     const cells = floodPark(map, start, flooded);
     if (cells.length < 4 || hash01(start, 91) > FENCED) continue;
     const sections = cells.flatMap((c) => perimeterEdges(map, c));
-    // Leave one straight section open as a gate (never a corner, so the
-    // corners all keep their posts).
-    const straight = sections.filter((s) => (s.x1 === s.x2 ? Math.abs(s.y2 - s.y1) : Math.abs(s.x2 - s.x1)) === 1);
-    if (straight.length > 2) sections.splice(sections.indexOf(straight[Math.floor(hash01(start, 92) * straight.length)]), 1);
+    // Every park leaves one section open as a gate: onto a street or open
+    // ground where it can (where people come in), and a straight one where
+    // it can, never a corner, so the corners all keep their posts.
+    const straight = (s: FenceSection) => (s.x1 === s.x2 ? Math.abs(s.y2 - s.y1) : Math.abs(s.x2 - s.x1)) === 1;
+    const street = (s: FenceSection) => s.out! >= 0 && (map.type[s.out!] === CellType.ROAD || map.type[s.out!] === CellType.OUT);
+    const gates = [sections.filter((s) => straight(s) && street(s)), sections.filter(straight), sections.filter(street), sections].find((g) => g.length)!;
+    sections.splice(sections.indexOf(gates[Math.floor(hash01(start, 92) * gates.length)]), 1);
     out.push(...sections);
   }
   return out;
@@ -91,12 +99,13 @@ function endShift(map: CityMap, x: number, y: number, dx: number, dy: number, sx
 
 /** The fence just inside cell (x, y)'s edge facing (dx, dy). */
 function edgeSection(map: CityMap, x: number, y: number, dx: number, dy: number): FenceSection {
+  const out = cellInBounds(x + dx, y + dy) ? cellIndex(x + dx, y + dy) : -1;
   if (dy !== 0) {
     const fy = dy < 0 ? y + INSET : y + 1 - INSET;
-    return { x1: x - endShift(map, x, y, dx, dy, -1, 0), y1: fy, x2: x + 1 + endShift(map, x, y, dx, dy, 1, 0), y2: fy, broken: false };
+    return { x1: x - endShift(map, x, y, dx, dy, -1, 0), y1: fy, x2: x + 1 + endShift(map, x, y, dx, dy, 1, 0), y2: fy, broken: false, out };
   }
   const fx = dx < 0 ? x + INSET : x + 1 - INSET;
-  return { x1: fx, y1: y - endShift(map, x, y, dx, dy, 0, -1), x2: fx, y2: y + 1 + endShift(map, x, y, dx, dy, 0, 1), broken: false };
+  return { x1: fx, y1: y - endShift(map, x, y, dx, dy, 0, -1), x2: fx, y2: y + 1 + endShift(map, x, y, dx, dy, 0, 1), broken: false, out };
 }
 
 /** The in-bounds cells of the 3×3 block around a section's midpoint. */
@@ -143,14 +152,20 @@ export class Fences {
     this.drift(dt);
   }
 
-  /** Walking enemies snap the sections they touch. */
+  /** Walking enemies, and the larger defenders out of their towers, snap
+   * the sections they touch. */
   private trample(sim: DefendSim) {
-    for (const e of sim.enemies) {
-      const def = ENEMIES[e.kind];
-      if (enemyFlying(e)) continue;
-      for (const s of this.byCell.get(cellIndex(Math.floor(e.x), Math.floor(e.y))) ?? [])
-        if (!s.broken && segDist(s, e.x, e.y) < enemySize(e) / 2 + 0.06) this.snap(s, e.x, e.y);
+    for (const e of sim.enemies) if (!enemyFlying(e)) this.tread(e.x, e.y, enemySize(e));
+    for (const u of sim.soldiers) {
+      const size = TROOPS[u.kind].size;
+      if (size >= TRAMPLING && u.hp > 0 && !u.perch?.up) this.tread(u.x, u.y, size);
     }
+  }
+
+  /** Snaps the sections something `size` across at (x, y) touches. */
+  private tread(x: number, y: number, size: number) {
+    const near = this.byCell.get(cellIndex(Math.floor(x), Math.floor(y)));
+    if (near) for (const s of near) if (!s.broken && segDist(s, x, y) < size / 2 + 0.06) this.snap(s, x, y);
   }
 
   /** Each new blast snaps every section within its radius, once. */
