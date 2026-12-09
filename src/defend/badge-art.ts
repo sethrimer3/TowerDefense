@@ -230,63 +230,56 @@ export function badgeId(kind: string, look = ""): string | null {
 /** Every badge id. */
 export const BADGE_IDS = Object.keys(DESIGNS);
 
-/** The badge `id` at `rank` (0 to 3) as `BADGE_PX` square RGBA pixels, no outline. */
-export function badgePixels(id: string, rank = 0): Uint32Array {
-  const n = BADGE_PX, art = artOverride(ART_NAMES.badge(id, rank), n, n);
+/** The side of a badge's design (its field and symbol) inside the border. */
+export const BADGE_DESIGN_PX = N;
+
+/** Badge `id`'s design, `BADGE_DESIGN_PX` square RGBA pixels: its field and
+ * symbol flat, like a flag's, each layer one colour with only a faint shade
+ * along its lower and right edges; an artist's (`badges/<id>`) if there is
+ * one. The border and rank are no part of it (`badgePixels`). */
+export function badgeDesignPixels(id: string): Uint32Array {
+  const art = artOverride(ART_NAMES.badge(id), N, N);
   if (art) return art;
-  const d = DESIGNS[id], out = new Uint32Array(n * n);
-  // The field: lit a little to the upper left, a dark line inside the rim.
-  for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const lift = (n - x - y) / (2 * n);
-      out[y * n + x] = rgba(tint(d.field, 1 + lift * 0.5));
-    }
-  // The symbol: each layer lit on its upper and left edges, shaded on its
-  // lower and right, over a shadow cast down and right onto the field.
+  const d = DESIGNS[id], out = new Uint32Array(N * N).fill(rgba(d.field));
   const own = new Int16Array(N * N).fill(-1);
   d.layers.forEach((l, i) => { for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (l.s(x + 0.5, y + 0.5)) own[y * N + x] = i; });
   const at = (x: number, y: number) => (x < 0 || y < 0 || x >= N || y >= N ? -1 : own[y * N + x]);
-  for (let y = 0; y < N; y++)
-    for (let x = 0; x < N; x++)
-      if (at(x, y) < 0 && at(x - 1, y - 1) >= 0) out[(y + RIM) * n + x + RIM] = rgba(tint(d.field, 0.55));
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
       const i = at(x, y);
       if (i < 0) continue;
       const l = d.layers[i], r = l.r;
-      const lit = !l.flat && (at(x - 1, y) !== i || at(x, y - 1) !== i);
-      const shade = !l.flat && (at(x + 1, y) !== i || at(x, y + 1) !== i);
-      out[(y + RIM) * n + x + RIM] = rgba(shade && !lit ? r[0] : lit && !shade ? r[2] : r[1]);
+      const shade = !l.flat && (at(x + 1, y) !== i || at(x, y + 1) !== i) && at(x - 1, y) === i && at(x, y - 1) === i;
+      out[y * N + x] = rgba(shade ? mix(r[1], r[0], 0.35) : r[1]);
     }
-  // The gold border, two pixels thick, its outer course lit on the top and
-  // left and its inner course shaded, corners square.
+  return out;
+}
+
+/** The badge `id` at `rank` (0 to 3) as `BADGE_PX` square RGBA pixels, no
+ * outline: its design (`badgeDesignPixels`) inside a flat gold border two
+ * pixels thick, a ruby set in the border's foot per rank climbed and at the
+ * last gold studs at the corners. */
+export function badgePixels(id: string, rank = 0): Uint32Array {
+  const n = BADGE_PX, out = new Uint32Array(n * n), design = badgeDesignPixels(id);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) out[(y + RIM) * n + x + RIM] = design[y * N + x];
   for (let y = 0; y < n; y++)
-    for (let x = 0; x < n; x++) {
-      const e = Math.min(x, y, n - 1 - x, n - 1 - y);
-      if (e >= RIM) continue;
-      const upper = x + y < n - 1;
-      out[y * n + x] = rgba(e === 0 ? (upper ? R.gold[2] : R.gold[1]) : upper ? R.gold[1] : R.gold[0]);
-    }
-  // The rank: a ruby set in the border's foot per rank climbed, and at the
-  // last, gold studs at the corners.
-  const ruby = [0x7a0c1c, 0xd8203a, 0xff9aa8];
-  const gem = (cx: number, cy: number, tones: readonly number[]) => {
+    for (let x = 0; x < n; x++) if (Math.min(x, y, n - 1 - x, n - 1 - y) < RIM) out[y * n + x] = rgba(R.gold[1]);
+  const gem = (cx: number, cy: number, c: number) => {
     for (let dy = -2; dy < 2; dy++)
       for (let dx = -2; dx < 2; dx++) {
         if (Math.abs(dx + 0.5) + Math.abs(dy + 0.5) > 2) continue;
         const x = cx + dx, y = cy + dy;
-        if (x < 0 || y < 0 || x >= n || y >= n) continue;
-        out[y * n + x] = rgba(dx + dy < -1 ? tones[2] : dx + dy > 0 ? tones[0] : tones[1]);
+        if (x >= 0 && y >= 0 && x < n && y < n) out[y * n + x] = rgba(c);
       }
   };
-  for (let i = 0; i < rank; i++) gem(Math.round(n / 2 + (i - (rank - 1) / 2) * 6), n - 1, ruby);
-  if (rank >= 3) for (const [cx, cy] of [[1, 1], [n - 1, 1], [1, n - 1], [n - 1, n - 1]]) gem(cx, cy, [R.gold[0], R.gold[2], 0xffffff]);
+  for (let i = 0; i < rank; i++) gem(Math.round(n / 2 + (i - (rank - 1) / 2) * 6), n - 1, 0xd8203a);
+  if (rank >= 3) for (const [cx, cy] of [[1, 1], [n - 1, 1], [1, n - 1], [n - 1, n - 1]]) gem(cx, cy, R.gold[2]);
   return out;
 }
 
-/** `c` (0xRRGGBB) brightened by `k`. */
-function tint(c: number, k: number) {
-  const f = (s: number) => Math.max(0, Math.min(255, Math.round(((c >> s) & 255) * k)));
+/** `a` and `b` (0xRRGGBB) mixed, `t` of the way to `b`. */
+function mix(a: number, b: number, t: number) {
+  const f = (s: number) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);
   return (f(16) << 16) | (f(8) << 8) | f(0);
 }
 
