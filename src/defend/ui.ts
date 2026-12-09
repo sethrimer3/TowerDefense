@@ -1061,7 +1061,10 @@ export class DefendPage {
     if (!this.renderer || !stage || !board || !stage.offsetParent) return;
     // Zoomed all the way out the field fits the canvas itself along its
     // tighter side, beside the side panel too, so no wilds show past it.
-    this.renderer.resize(board.clientWidth, board.clientHeight);
+    // While the panel slides the board keeps its scale and the camera
+    // zooms instead, so the city isn't repainted every frame of the slide.
+    const side = this.root.querySelector<HTMLElement>("#defend-side");
+    this.renderer.resize(board.clientWidth, board.clientHeight, !!side?.getAnimations().length);
   }
 
   /** The landscape layout: the board fills the window (CSS sizes it), the
