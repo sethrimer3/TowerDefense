@@ -315,7 +315,12 @@ export class DefendRenderer {
    * comes from the stage (`refW` × `refH` CSS pixels, the room the view has
    * with no panel open), so it holds still while a panel slides open and the
    * view narrows; the board point in the middle of the view stays there. */
-  resize(refW: number, refH: number) {
+  /** With `hold` (while a side panel slides) the board's scale stays put
+   * and the camera zooms the view to the new fit instead, so nothing painted
+   * at the board's scale (the city layer, the grounds, the grass) is redrawn
+   * every frame of the slide; the first `resize` without it takes the new
+   * scale, and the view lands exactly where it would have. */
+  resize(refW: number, refH: number, hold = false) {
     this.ref = { w: refW, h: refH };
     const dpr = this.dpr;
     const w = Math.max(1, Math.round(this.canvas.clientWidth * dpr)),
@@ -326,6 +331,22 @@ export class DefendRenderer {
     // whole device pixels an art pixel from the next step up, `snap`).
     const px = fit;
     const old = { w: this.canvas.width, h: this.canvas.height, px: this.px };
+    if (hold && px !== old.px && old.w && !this.rescale) {
+      if (w === old.w && h === old.h && px === this.heldPx) return;
+      this.heldPx = px;
+      const scale = this.cam.s * old.px,
+        cx = (old.w / 2 - this.cam.x) / scale,
+        cy = (old.h / 2 - this.cam.y) / scale;
+      const to = px * this.snap(this.want, px);
+      if (w !== old.w) this.canvas.width = w;
+      if (h !== old.h) this.canvas.height = h;
+      this.cam.s = to / old.px;
+      this.cam.x = w / 2 - cx * to;
+      this.cam.y = h / 2 - cy * to;
+      this.clampCam();
+      return;
+    }
+    this.heldPx = 0;
     if (w === old.w && h === old.h && px === old.px && !this.rescale) return;
     this.rescale = false;
     const scale = this.cam.s * old.px,
@@ -340,6 +361,8 @@ export class DefendRenderer {
     this.clampCam();
   }
   private ref = { w: 0, h: 0 };
+  /** The scale a held resize is zooming the view towards (0 when none is). */
+  private heldPx = 0;
 
   /** The most device pixels a CSS pixel the board draws at (Settings' Board
    * resolution; 0 for the screen's own). Fewer are cheaper; the browser
@@ -379,10 +402,10 @@ export class DefendRenderer {
 
   /** The zoom nearest `s` the view may take: with crisp pixels, a whole
    * number of device pixels an art pixel. */
-  private snap(s: number) {
+  private snap(s: number, px = this.px) {
     if (!this.crisp) return s;
     // The fit (s = 1), then whole device pixels an art pixel above it.
-    const b = this.px / ART, top = Math.floor(DefendRenderer.MAX_ZOOM * b) / b;
+    const b = px / ART, top = Math.floor(DefendRenderer.MAX_ZOOM * b) / b;
     const k = Math.round(s * b);
     if (k <= b) return 1;
     const step = Math.min(top, k / b);
