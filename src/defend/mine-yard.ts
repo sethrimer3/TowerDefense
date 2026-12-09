@@ -72,6 +72,29 @@ const onPath = (x: number, y: number) => {
   return (y >= P.north.y0 && y <= P.north.y1) || (y >= P.south.y0 && y <= P.south.y1) || (y >= P.north.y0 && x >= P.middle.x0 && x <= P.middle.x1);
 };
 
+/** The cart track, three art pixels wide (a rail either side of the
+ * sleepers): from the shaft's mouth south down the middle path, then west
+ * along the south lane to the forge. Its corners, in art pixels of the lot,
+ * the cart riding the middle of it. */
+export const MINE_TRACK = { x0: 22, y0: 13, y1: 43, west: 5 } as const;
+/** The cart's way along the track (its middle): from the shaft to the forge. */
+export const MINE_CART_PATH: readonly { x: number; y: number }[] = [
+  { x: MINE_TRACK.x0 + 1.5, y: MINE_TRACK.y0 + 1.5 },
+  { x: MINE_TRACK.x0 + 1.5, y: MINE_TRACK.y1 + 1.5 },
+  { x: MINE_TRACK.west + 1.5, y: MINE_TRACK.y1 + 1.5 },
+];
+const RAIL = 0x5a5a62, RAIL_LIT = 0x8a8a94, SLEEPER = 0x4a3220;
+/** The track's colour at (x, y), or -1 off it. */
+function trackAt(x: number, y: number): number {
+  const T = MINE_TRACK, down = x >= T.x0 && x <= T.x0 + 2 && y >= T.y0 && y <= T.y1 + 2, along = y >= T.y1 && y <= T.y1 + 2 && x >= T.west && x <= T.x0 + 2;
+  if (!down && !along) return -1;
+  // Where the two runs meet, the rails curve round the outside.
+  if (down && along) return x === T.x0 + 2 || y === T.y1 + 2 ? RAIL : (x + y) % 2 ? SLEEPER : -1;
+  const edge = down ? x === T.x0 || x === T.x0 + 2 : y === T.y1 || y === T.y1 + 2;
+  if (edge) return (down ? y : x) % 4 === 0 ? RAIL_LIT : RAIL;
+  return (down ? y : x) % 2 === 0 ? SLEEPER : -1;
+}
+
 const GRASS = [0x2e4a26, 0x3a5a2e, 0x46693a, 0x557a44] as const;
 const DIRT = [0x5a4632, 0x6e5840, 0x82694c, 0x96805e] as const;
 const FLOWERS = [0xe8d24a, 0xd8d0c0, 0xb86ac8] as const;
@@ -93,14 +116,15 @@ export function mineGroundPixels(): Uint32Array {
         c = h % 9 === 0 ? GRASS[0] : h % 4 === 0 ? GRASS[3] : h % 3 === 0 ? GRASS[1] : GRASS[2];
         if (h % 97 === 3) c = FLOWERS[hash(x, y, 0x31f) % FLOWERS.length];
       }
-      out[y * S + x] = rgba(c);
+      const t = trackAt(x, y);
+      out[y * S + x] = rgba(t >= 0 ? t : c);
     }
   return out;
 }
 
 /** Whether the yard still has its fence: only until every building has
- * reached level 2. */
-export const mineFenced = (levels: MineLevels) => MINE_PARTS.some((p) => levels[p] < 2);
+ * reached level 2, or any one level 3. */
+export const mineFenced = (levels: MineLevels) => MINE_PARTS.some((p) => levels[p] < 2) && MINE_PARTS.every((p) => levels[p] < 3);
 
 /** The fence round the yard, in cells from the lot's corner: its sections
  * (the south one broken by the gate) and its posts, at the corners and
@@ -143,7 +167,7 @@ const SLOT: Record<MinePart, { x0: number; x1: number; south: number }> = {
  * its slot's): small and in the open at the first, filling the slot at
  * the fifth. */
 const BOXES: Record<MinePart, readonly (readonly [number, number, number])[]> = {
-  shaft: [[19, 7, 28], [18, 7, 29], [18, 7, 29], [17, 6, 30], [16, 5, 31]],
+  shaft: [[19, 6, 28], [18, 6, 29], [18, 6, 29], [17, 5, 30], [16, 4, 31]],
   barracks: [[4, 15, 13], [4, 15, 12], [4, 12, 13], [3, 9, 14], [3, 5, 14]],
   warehouse: [[35, 17, 42], [35, 16, 43], [34, 13, 44], [33, 10, 44], [33, 6, 44]],
   forge: [[5, 34, 14], [5, 34, 12], [4, 33, 14], [3, 32, 16], [3, 31, 19]],
@@ -265,14 +289,14 @@ function partModel(part: MinePart, lv: number, view: View): Model {
   const wood = m.surface(planks(R.plank)), timber = m.surface(planks(R.timber)), iron = m.surface(plain(R.iron));
   if (part === "shaft") {
     // The shaft stays where it was sunk; what stands over it grows.
-    const sx = 24, sy0 = 8, sy1 = 13;
+    const sx = 24, sy0 = 7, sy1 = 12;
     shaftMouth(m, sx - 3, sy0, sx + 2, sy1);
     if (lv === 1) {
       // A windlass: two posts and a drum across the mouth, a heap of spoil.
-      m.box(sx - 4, 10, 0, sx - 4, 11, 4, timber);
-      m.box(sx + 3, 10, 0, sx + 3, 11, 4, timber);
-      m.box(sx - 4, 10, 4, sx + 3, 11, 4, wood);
-      m.box(sx - 1, 11, 1, sx - 1, 11, 3, m.surface(plain(R.canvas)));
+      m.box(sx - 4, 9, 0, sx - 4, 10, 4, timber);
+      m.box(sx + 3, 9, 0, sx + 3, 10, 4, timber);
+      m.box(sx - 4, 9, 4, sx + 3, 10, 4, wood);
+      m.box(sx - 1, 10, 1, sx - 1, 10, 3, m.surface(plain(R.canvas)));
       dome(m, 20.5, 20, 2.6, 0, m.surface(plain(R.dirt)), 0.6);
       barrel(m, 26, 18, wood, iron);
       return m;
@@ -519,6 +543,22 @@ export function mineCover(levels: MineLevels): Uint8Array {
       }
   }
   covers.set(key, c);
+  return c;
+}
+
+const roofs = new Map<string, Uint8Array>();
+/** Seen from above: which of the yard's pixels a building's roof covers
+ * (`S × S`), so a cart running under it is out of sight. */
+export function mineRoofs(levels: MineLevels): Uint8Array {
+  const key = MINE_PARTS.map((p) => levels[p]).join("");
+  let c = roofs.get(key);
+  if (c) return c;
+  c = new Uint8Array(S * S);
+  for (const p of MINE_PARTS) {
+    const px = minePartPixels(p, levels[p]);
+    for (let i = 0; i < px.length; i++) if (px[i] >>> 24 >= 128) c[i] = 1;
+  }
+  roofs.set(key, c);
   return c;
 }
 

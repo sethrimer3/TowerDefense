@@ -1,7 +1,7 @@
 import type { Building } from "./citygen.ts";
 import { ART } from "./art-scale.ts";
 import { hash01 } from "./grid.ts";
-import { MINE_CELLS, MINE_PATHS, mineCover, mineLevels, mineStops, type MineLevels } from "./mine-yard.ts";
+import { MINE_CART_PATH, MINE_CELLS, MINE_PATHS, mineCover, mineLevels, mineRoofs, mineStops, type MineLevels } from "./mine-yard.ts";
 
 /** The mine folk: little workers, one art pixel each in a quarter art pixel
  * black ring, walking the Mine's yard from door to door (the shaft house,
@@ -18,6 +18,35 @@ export const MINE_FOLK = {
   /** Seconds a trip takes, walking and then out of sight indoors. */
   trip: 14,
 } as const;
+
+/** The ore cart on the Mine's track (`MINE_TRACK`): now and then it rolls
+ * from the shaft to the forge loaded, stands while it is emptied, and rolls
+ * back. */
+export const MINE_CART = {
+  /** Art pixels a second. */
+  speed: 4,
+  /** Seconds it stands at each end. */
+  wait: 9,
+} as const;
+
+const CART_LENGTH = MINE_CART_PATH.slice(1).reduce((n, q, i) => n + Math.abs(q.x - MINE_CART_PATH[i].x) + Math.abs(q.y - MINE_CART_PATH[i].y), 0);
+
+/** Where mine `id`'s cart is at `seconds` (art pixels in from the lot's
+ * corner, its middle), whether it carries ore, and whether it runs along
+ * the lane (east–west) rather than down the middle. */
+export function cartAt(id: number, seconds: number): { x: number; y: number; loaded: boolean; across: boolean } {
+  const run = CART_LENGTH / MINE_CART.speed, period = 2 * (run + MINE_CART.wait);
+  let t = (seconds + hash01(id, 4113) * period) % period;
+  let d: number, loaded: boolean;
+  if (t < MINE_CART.wait) { d = 0; loaded = true; }
+  else if ((t -= MINE_CART.wait) < run) { d = t * MINE_CART.speed; loaded = true; }
+  else if ((t -= run) < MINE_CART.wait) { d = CART_LENGTH; loaded = false; }
+  else { d = CART_LENGTH - (t - MINE_CART.wait) * MINE_CART.speed; loaded = false; }
+  const at = along(MINE_CART_PATH as { x: number; y: number }[], d);
+  return { ...at, loaded, across: at.y > MINE_CART_PATH[1].y - 1 && d > MINE_CART_PATH[1].y - MINE_CART_PATH[0].y };
+}
+
+const ORE = ["#b06a34", "#a6a6b0", "#e9c46a", "#6a5a4a"] as const;
 
 /** Tunics, one per walker. */
 const TUNICS = ["#c98a3a", "#6f8f4e", "#5f7f9f", "#b5523b", "#d8c9a0", "#8a6a9c"] as const;
@@ -80,6 +109,28 @@ export function drawMineFolk(c: CanvasRenderingContext2D, px: number, buildings:
     if (!any) { c.save(); c.imageSmoothingEnabled = false; any = true; }
     const levels = mineLevels(b.structureUid !== undefined ? looks?.[b.structureUid] : undefined), cover = slant ? mineCover(levels) : null;
     const ox = b.rect.x * ART * dot, oy = b.rect.y * ART * dot, n0 = MINE_CELLS * ART;
+    // The cart: three art pixels across the track, two along it, in a
+    // quarter-pixel black ring; out of sight under a roof, or behind a
+    // building in Angle view.
+    const cart = cartAt(b.id, seconds), hide = cover ?? mineRoofs(levels);
+    if (!hide[Math.floor(cart.y) * n0 + Math.floor(cart.x)]) {
+      const w = cart.across ? 2 : 3, h = cart.across ? 3 : 2;
+      const x0 = Math.round(ox + (cart.x - w / 2) * dot), y0 = Math.round(oy + (cart.y - h / 2) * dot);
+      const x1 = Math.round(ox + (cart.x + w / 2) * dot), y1 = Math.round(oy + (cart.y + h / 2) * dot);
+      c.fillStyle = "#000";
+      c.fillRect(x0 - o, y0 - o, x1 - x0 + 2 * o, y1 - y0 + 2 * o);
+      c.fillStyle = "#4a4a52";
+      c.fillRect(x0, y0, x1 - x0, y1 - y0);
+      c.fillStyle = "#2a2a30";
+      c.fillRect(x0, y1 - Math.round(dot), x1 - x0, Math.round(dot));
+      if (cart.loaded) {
+        const k = Math.round(dot);
+        for (let i = 0; i < (cart.across ? 2 : 3); i++) {
+          c.fillStyle = ORE[(b.id + i) % ORE.length];
+          c.fillRect(x0 + (cart.across ? 0 : i * k), y0 + (cart.across ? i * k : 0), k, k);
+        }
+      }
+    }
     for (let n = 0; n < MINE_FOLK.count; n++) {
       const at = minerAt(b.id, n, seconds, levels);
       if (!at) continue;

@@ -47,12 +47,33 @@ test("each building casts its own shadow and the yard between them none", () => 
   }
 });
 
-test("the fence stands until every building reaches level 2", async () => {
+test("the fence stands until every building reaches level 2 or any reaches level 3", async () => {
   const { mineFenced } = await import("../src/defend/mine-yard.ts");
   assert.equal(mineFenced(mineLevels("m11111")), true);
-  assert.equal(mineFenced(mineLevels("m52222")), false);
-  assert.equal(mineFenced(mineLevels("m55515")), true);
+  assert.equal(mineFenced(mineLevels("m21212")), true);
+  assert.equal(mineFenced(mineLevels("m22222")), false);
+  assert.equal(mineFenced(mineLevels("m11311")), false);
   // Without the fence nothing casts a shadow at the yard's edge.
   const r = mineRelief(mineLevels("m22222"));
   for (let x = 0; x < S; x++) assert.equal(r[1 * S + x], 0);
+});
+
+test("the ore cart rides the track from the shaft to the forge and back", async () => {
+  const { cartAt, MINE_CART } = await import("../src/defend/mine-folk.ts");
+  const { MINE_TRACK, mineGroundPixels } = await import("../src/defend/mine-yard.ts");
+  const ground = mineGroundPixels();
+  let ends = { shaft: 0, forge: 0 }, loaded = new Set<boolean>();
+  for (let t = 0; t < 200; t += 0.25) {
+    const c = cartAt(4, t);
+    const onDown = Math.abs(c.x - (MINE_TRACK.x0 + 1.5)) < 1e-6 && c.y >= MINE_TRACK.y0 && c.y <= MINE_TRACK.y1 + 2;
+    const onLane = Math.abs(c.y - (MINE_TRACK.y1 + 1.5)) < 1e-6 && c.x >= MINE_TRACK.west && c.x <= MINE_TRACK.x0 + 2;
+    assert.ok(onDown || onLane, `on the track at ${t}s`);
+    loaded.add(c.loaded);
+    if (c.y < MINE_TRACK.y0 + 2) ends.shaft++;
+    if (c.x < MINE_TRACK.west + 2) ends.forge++;
+  }
+  assert.ok(ends.shaft > 0 && ends.forge > 0 && MINE_CART.wait > 0);
+  assert.equal(loaded.size, 2, "out loaded, back empty");
+  // The track is laid in the ground art.
+  assert.notEqual(ground[(MINE_TRACK.y0 + 4) * S + MINE_TRACK.x0], ground[(MINE_TRACK.y0 + 4) * S + MINE_TRACK.x0 - 3]);
 });
