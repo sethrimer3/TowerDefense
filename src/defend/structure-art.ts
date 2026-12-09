@@ -134,8 +134,9 @@ function paintCrestBadge(c: CanvasRenderingContext2D, item: IconItem, n: number,
   if (!LEGACY_CRESTS) {
     const id = badgeId(item, artLook(item, look));
     if (!id) return;
-    // Whole screen pixels to a fine pixel, the badge about 45% of the icon.
-    const k = Math.max(1, Math.floor((n * 0.45) / BADGE_PX)), s = k * BADGE_PX;
+    // Whole canvas pixels to a fine pixel, the badge about two thirds of
+    // the icon (three canvas pixels a fine pixel on the 96-pixel icons).
+    const k = Math.max(1, Math.floor((n * 0.675) / BADGE_PX)), s = k * BADGE_PX;
     return drawSprite(c, badgeSprite(id, rank), n - s - k, k, s, s);
   }
   const def = STRUCTURES[item as StructureKind];
