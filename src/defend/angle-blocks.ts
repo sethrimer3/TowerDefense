@@ -53,7 +53,7 @@ export class Model {
 /** A rendered model: `w` × `h` RGBA pixels, the lot's rows at the bottom,
  * `depth` rows of height above them; `from` names the surface that drew
  * each pixel (0 for none). */
-export type Render = { pixels: Uint32Array; w: number; h: number; depth: number; from?: Uint8Array };
+export type Render = { pixels: Uint32Array; w: number; h: number; depth: number; from?: Uint8Array; /** Where its crest is centred, in its pixels (`structure-art.ts`'s `paintCrest`). */ crest?: { x: number; y: number } };
 
 const rgba = (c: number) => ((255 << 24) | ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff)) >>> 0;
 export const shade = (c: number, f: number) => {

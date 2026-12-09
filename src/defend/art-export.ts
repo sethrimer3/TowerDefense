@@ -12,7 +12,7 @@ import { gateRect, SIDES } from "./layout.ts";
 import { ART } from "./park-art.ts";
 import { houseRubblePixels, roofPixels } from "./roof-art.ts";
 import { keepPixels, keepRubblePixels, flagPixels, FLAG_W, FLAG_H, ROOFS } from "./structure-art.ts";
-import { CREST_NAMES, CREST_SIZE, KINDS, PATH_LOOKS, crestPixels, structurePixels, structureRubblePixels } from "./tower-art.ts";
+import { CREST_NAMES, CREST_PX, KINDS, PATH_LOOKS, crestPixels, structurePixels, structureRubblePixels } from "./tower-art.ts";
 import {
   BALLISTA_ART,
   BALLISTA_DIRS,
@@ -71,7 +71,7 @@ export function artPieces(): ArtPiece[] {
     for (let lv = 1; lv <= MINE_TOP_LEVEL; lv++)
       add(ART_NAMES.minePart(part, lv), mine, mine, `The Mine's ${part} at level ${lv}, where it stands on the Mine's lot`, () => minePartPixels(part, lv));
   for (const name of CREST_NAMES)
-    add(ART_NAMES.crest(name), CREST_SIZE, CREST_SIZE, `A hall's roof crest: ${name}`, () => crestPixels(name));
+    add(ART_NAMES.crest(name), CREST_PX, CREST_PX, `A building's crest at half pixel scale: ${name}`, () => crestPixels(name));
   for (const species of SPECIES)
     for (const baby of [false, true])
       for (let coat = 0; coat < COATS[species]; coat++)

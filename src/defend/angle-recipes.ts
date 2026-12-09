@@ -7,16 +7,20 @@ import { ART } from "./art-scale.ts";
 import { Model, type Ramp, type Render, mix, render, shade } from "./angle-blocks.ts";
 import {
   FENCE_POST, FENCE_RAIL, R, accent, barrel, battlements, brick, cone, crate, cylinder, decors, dome, door, earth, flag, gableRoof, glow, glyph, ground, haystack, hipRoof,
-  onRow, plain, planks, rack, ramp, roofing, rounded, roundBattlements, shedRoof, slit, stone, table, target, tent, timbered, walls, window, yardFence, type Decor, type Slope,
+  ROOF_PITCH, onRow, plain, planks, rack, ramp, roofing, rounded, roundBattlements, shedRoof, slit, stone, table, target, tent, timbered, walls, window, yardFence, type Decor, type Slope,
 } from "./angle-parts.ts";
 import { hash } from "./grid.ts";
+import { structureCrest } from "./tower-art.ts";
 
 /** Heights, in art pixels (the perspective rules' scale table). */
 export const H = { storey: 7, house: 7, hall: 9, tower: 18, keep: 10, keepTower: 22 } as const;
 
 /** What a recipe draws on: the model, the lot's inner box (one pixel in),
  * its look and a per-lot seed. */
-export type Lot = { m: Model; x0: number; y0: number; x1: number; y1: number; look: string; seed: number; cw: number; ch: number };
+export type Lot = { m: Model; x0: number; y0: number; x1: number; y1: number; look: string; seed: number; cw: number; ch: number; crested?: boolean };
+/** Where the hall being built wears its crest: a point on the screen, in
+ * art pixels from the lot's top left before its depth is added. */
+let crestAt: { x: number; y: number } | null = null;
 type Recipe = (lot: Lot) => void;
 
 const roofOf = (m: Model, r: Ramp, kind: Parameters<typeof roofing>[1], decor?: Decor) => (f: (x: number, y: number, z: number) => Slope) => m.surface(roofing(r, kind, f, decor));
@@ -166,7 +170,13 @@ function hall(lot: Lot, o: HallOpts = {}) {
   const wins: Decor[] = [];
   if (o.windows !== false) for (let x = x0 + 3; x + 1 <= x1 - 3; x += 6) if (Math.abs(x + 1 - cx) > dw / 2 + 2) wins.push(window(x, 4));
   const emblemD: Decor[] = [];
-  if (o.emblem) {
+  // A crested hall (`structureCrest`) wears its crest, a sprite of its own,
+  // in the middle of its roof's south slope, or on its south gable, in
+  // place of an emblem.
+  if (lot.crested) {
+    const mid = (hy0 + y1) / 2, yc = (mid + y1) / 2;
+    crestAt = alongX ? { x: cx, y: yc - hgt - 1 - (y1 - yc) * ROOF_PITCH } : { x: cx, y: y1 - hgt - 1 - ((x1 - x0) / 2) * ROOF_PITCH * 0.5 };
+  } else if (o.emblem) {
     const er = o.emblem.rows, ew = er[0].length;
     // Over the door on the wall (east–west ridge) or in the gable.
     const ez = alongX ? hgt - er.length : hgt + 1;
@@ -555,9 +565,13 @@ function angledBase(kind: string, cw: number, ch: number, look: string): Render 
   let r = bases.get(key);
   if (!r) {
     const w = cw * ART, h = ch * ART, m = new Model(w, h, Z_MAX);
-    const lot: Lot = { m, x0: 1, y0: 1, x1: w - 2, y1: h - 2, look, seed: hash(cw, ch, kind.length), cw, ch };
+    const lot: Lot = { m, x0: 1, y0: 1, x1: w - 2, y1: h - 2, look, seed: hash(cw, ch, kind.length), cw, ch, crested: !!structureCrest(kind, cw, ch, look) };
+    crestAt = null;
     (RECIPES[kind] ?? ((l: Lot) => hall(l)))(lot);
     r = render(m);
+    const at = crestAt as { x: number; y: number } | null;
+    if (at) r.crest = { x: at.x, y: at.y + r.depth };
+    crestAt = null;
     bases.set(key, r);
   }
   return r;
