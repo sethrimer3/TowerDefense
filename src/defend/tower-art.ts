@@ -602,25 +602,11 @@ function paintBarracks(p: Pix, look: string) {
   // Halberdiers a mossy one.
   // Its chimney is the hall's own (`dressRoof`).
   hall(p, x0, y0, x1, y1, crusaders ? C.lead : berserk ? C.kiln[1] : halberd ? C.moss : C.red, "stone", true);
-  const sx = Math.round((x0 + x1) / 2) - 2, sy = Math.round((y0 + y1) / 2) - 3;
-  // The shield on the ridge, mid-roof: blue with a lit upper left and a
-  // gold boss, pointed at the foot; the Crusaders' white with a red cross,
-  // the Berserkers' red with crossed axes, the Halberdiers' gold with a
-  // halberd.
-  const white = [0xa8a49c, 0xdcd8d0, 0xfaf8f2];
-  const face = crusaders ? white : berserk ? C.banner : halberd ? C.gold : C.shield;
-  const shape = ["0000000", "0233110", "0231110", "0114110", "0111110", "0011100", "0001000"];
-  shape.forEach((row, j) =>
-    [...row].forEach((ch, i) => {
-      if (j === 6 && i !== 3) return;
-      if (j === 5 && (i < 1 || i > 5)) return;
-      const cross = crusaders && ch !== "0" && (i === 3 || j === 2);
-      const axes = berserk && ch !== "0" && j <= 4 && (i - 1 === j || 5 - i === j);
-      const pole = halberd && ch !== "0" && (i === 3 || (j === 1 && i === 4));
-      const c = ch === "0" ? OUTLINE : cross ? (i === 3 && j < 2 ? C.banner[2] : C.banner[1]) : axes ? C.iron[3] : pole ? (j <= 1 ? C.iron[3] : C.plank[1]) : ch === "4" ? C.gold[1] : face[+ch - 1];
-      p.set(sx - 1 + i, sy + j, c);
-    }),
-  );
+  // The shield on the ridge, mid-roof: a sprite of its own over the roof
+  // (`crestPixels`), blue with a gold boss, or the Crusaders' white with a
+  // red cross, the Berserkers' red with crossed axes, the Halberdiers' gold
+  // with a halberd.
+  crest(p, Math.round((x0 + x1) / 2), Math.round((y0 + y1) / 2), crusaders ? "crusaderShield" : berserk ? "axeShield" : halberd ? "halberdShield" : "shield");
 }
 
 /** The barracks' branch halls: the barracks in its branch's look, with a
@@ -657,7 +643,7 @@ function glyph(p: Pix, x: number, y: number, rows: readonly string[], pal: Recor
 const CREST_PAL: Record<string, number> = {
   k: OUTLINE, w: 0xe8ecf2, s: 0x9aa2ae, S: 0x5c6470, g: 0xf2cc5a, G: 0xb08a3e, b: 0xa87a48, B: 0x6e4a26,
   r: 0xd8443a, R: 0x8e2620, o: 0xf0a040, y: 0xfff4c8, n: 0x8ac83a, N: 0x3e7a2c, u: 0x6a9ee8, U: 0x2f5592,
-  p: 0xa07ad8, P: 0x4e3478, e: 0xe0a878, E: 0xa8683e, x: 0xf4efe0, X: 0xb8ae94, m: 0x3a3440,
+  p: 0xa07ad8, P: 0x4e3478, f: 0xf6cca0, e: 0xe0a878, E: 0xa8683e, x: 0xf4efe0, X: 0xb8ae94, m: 0x3a3440,
 };
 /** The painted parchment of a crest, shaded to lit. */
 const PARCHMENT = [0xb4a074, 0xd6c496, 0xece0bc];
@@ -701,28 +687,142 @@ const CREST = {
   bow: ["..kB...", ".kB.k..", "kB...k.", "B.kkkkw", "kB...k.", ".kB.k..", "..kB..."],
 } as const;
 
-/** A crest's name: a key of `CREST`. */
-export type CrestName = keyof typeof CREST;
-export const CREST_NAMES = Object.keys(CREST) as CrestName[];
+/** The barracks line's heater shields: no symbol of seven by seven, their
+ * whole face drawn at the fine scale (`FINE`). */
+const SHIELDS = ["shield", "crusaderShield", "axeShield", "halberdShield"] as const;
+
+/** A crest's name: a key of `CREST`, or a barracks shield. */
+export type CrestName = keyof typeof CREST | (typeof SHIELDS)[number];
+export const CREST_NAMES = [...Object.keys(CREST), ...SHIELDS] as CrestName[];
 /** A crest's size in art pixels, before the outline the loader rings it with. */
 export const CREST_SIZE = 9;
+/** Crest pixels to an art pixel: crests are drawn at half the board's pixel
+ * scale, for more detail, and ringed by a half-pixel outline. */
+export const CREST_RES = 2;
+/** A crest sprite's side in its own (half) pixels. */
+export const CREST_PX = CREST_SIZE * CREST_RES;
 
-/** A crest as a sprite of its own, `CREST_SIZE` square: a round parchment
- * plaque lit to the upper left with its symbol painted on it, no outline
- * (the loader rings it in ink); an artist's (`art-overrides.ts`) if there
- * is one. */
+/** Crests redrawn at the fine scale: fourteen by fourteen symbols (keys into
+ * `CREST_PAL`, "." the parchment) on the plaque. The rest are their seven by
+ * seven symbols doubled. */
+const FINE: Partial<Record<CrestName, readonly string[]>> = {
+  fist: [
+    "..kk.kk.kk.kk.",
+    ".kfekfekfekfek",
+    ".kfekfekfekfek",
+    ".kfekfekfekfek",
+    ".keEkeEkeEkeEk",
+    "kkkkkkkkkkkkkk",
+    "kfffffeeEkfeEk",
+    "kEEEEEEEEkeeEk",
+    ".kkkkkkkkkeeEk",
+    "..keeeeeeeeeEk",
+    "..keeeeeeeeEEk",
+    "..kEeeeeeeEEk.",
+    "...kEEEEEEEk..",
+    "...kRrrrrRk...",
+  ],
+  spear: [
+    "......kk......",
+    ".....kwsk.....",
+    ".....kwsk.....",
+    "....kwwsSk....",
+    "....kwwsSk....",
+    "....kwssSk....",
+    ".....kwSk.....",
+    "......kk......",
+    ".....rbBr.....",
+    "....rRbBRr....",
+    "....R.bB.R....",
+    "......bB......",
+    "......bB......",
+    "......bB......",
+  ],
+  dagger: [
+    "......kk......",
+    ".....kwsk.....",
+    ".....kwsk.....",
+    ".....kwsk.....",
+    ".....kwsk.....",
+    ".....kwsk.....",
+    ".....kwSk.....",
+    ".kkkkkkkkkkkk.",
+    ".kgggggggggGk.",
+    ".kkkkkbBkkkkk.",
+    ".....kbBk.....",
+    ".....kbBk.....",
+    "....kgggGk....",
+    ".....kkkk.....",
+  ],
+};
+
+/** Whether a fine pixel (x, y) of a `CREST_PX` sprite is on its round plaque. */
+const onPlaque = (x: number, y: number) => Math.hypot(x + 0.5 - CREST_PX / 2, y + 0.5 - CREST_PX / 2) <= CREST_PX / 2;
+
+/** A crest as a sprite of its own, `CREST_PX` square fine pixels (half an
+ * art pixel each): a round parchment plaque lit to the upper left with its
+ * symbol painted on it, or a barracks shield; no outline (the loader rings
+ * it in ink, half an art pixel thick); an artist's (`art-overrides.ts`) if
+ * there is one. */
 export function crestPixels(name: CrestName): Uint32Array {
-  const n = CREST_SIZE, own = artOverride(ART_NAMES.crest(name), n, n);
+  const n = CREST_PX, own = artOverride(ART_NAMES.crest(name), n, n);
   if (own) return own;
-  const out = new Uint32Array(n * n), symbol = CREST[name];
-  const on = (x: number, y: number) => Math.hypot(x - 4, y - 4) <= 4.5;
+  if ((SHIELDS as readonly string[]).includes(name)) return shieldPixels(name as (typeof SHIELDS)[number]);
+  const out = new Uint32Array(n * n), fine = FINE[name], symbol = (CREST as Record<string, readonly string[]>)[name];
+  // The symbol's key at fine pixel (x, y): fine art from two pixels in,
+  // else the coarse symbol doubled from an art pixel in.
+  const key = (x: number, y: number) => fine ? fine[y - 2]?.[x - 2] : symbol[Math.floor(y / CREST_RES) - 1]?.[Math.floor(x / CREST_RES) - 1];
   for (let y = 0; y < n; y++)
     for (let x = 0; x < n; x++) {
-      if (!on(x, y)) continue;
-      const dx = x - 4, dy = y - 4, key = symbol[y - 1]?.[x - 1];
+      if (!onPlaque(x, y)) continue;
+      const k = key(x, y), d = x + y + 1 - n;
       // Ink that would touch the rim is left to the ring the loader draws.
-      const rim = key === "k" && !(on(x - 1, y) && on(x + 1, y) && on(x, y - 1) && on(x, y + 1));
-      out[y * n + x] = rgba(key && key !== "." && !rim ? CREST_PAL[key] : PARCHMENT[dx + dy < -3.5 ? 2 : dx + dy > 3.5 ? 0 : 1]);
+      const rim = k === "k" && !(onPlaque(x - 1, y) && onPlaque(x + 1, y) && onPlaque(x, y - 1) && onPlaque(x, y + 1));
+      out[y * n + x] = rgba(k && k !== "." && !rim ? CREST_PAL[k] : PARCHMENT[d < -7 ? 2 : d > 7 ? 0 : 1]);
+    }
+  return out;
+}
+
+/** A barracks heater shield, `CREST_PX` square: a steel rim round its
+ * field, lit to the upper left; the Barracks' blue with a gold boss, the
+ * Crusaders' white with a red cross, the Berserkers' red with crossed axes,
+ * the Halberdiers' gold with a halberd. */
+function shieldPixels(name: (typeof SHIELDS)[number]): Uint32Array {
+  const n = CREST_PX, out = new Uint32Array(n * n), c = (n - 1) / 2;
+  // Half the shield's width on row y: straight sides, then curving in to its point.
+  const half = (y: number) => y < 8 ? 7.5 : 7.5 * Math.sqrt(Math.max(0, 1 - ((y - 7.5) / 10.2) ** 2));
+  const inside = (x: number, y: number) => y >= 0 && y < n && Math.abs(x - c) <= half(y);
+  const white = [0xa8a49c, 0xdcd8d0, 0xfaf8f2];
+  const field = name === "crusaderShield" ? white : name === "axeShield" ? C.banner : name === "halberdShield" ? C.gold : C.shield;
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++) {
+      if (!inside(x, y)) continue;
+      const edge = !(inside(x - 1, y) && inside(x + 1, y) && inside(x, y - 1) && inside(x, y + 1));
+      const lit = x - c + y * 0.6 < 2 ? 2 : x > c + 3 ? 0 : 1;
+      let v = edge ? (x < c ? 0xc8ccd4 : 0x6c7480) : field[lit];
+      // The rim's inner line, dark where it meets the field.
+      if (!edge && !(inside(x - 2, y) && inside(x + 2, y) && inside(x, y - 2) && inside(x, y + 2))) v = shade(field[0], 0.7);
+      const u = x - c, w = y;
+      if (!edge && v === field[lit]) {
+        if (name === "shield" && Math.hypot(u, w - 7.5) < 2.2) v = Math.hypot(u + 0.7, w - 6.8) < 1 ? C.gold[2] : u + w - 7.5 > 1 ? C.gold[0] : C.gold[1];
+        if (name === "crusaderShield" && ((Math.abs(u) < 1.5 && w >= 2 && w <= 14) || (w >= 5 && w <= 7 && Math.abs(u) < 6))) v = Math.abs(u) < 1.5 && u < 0 && w < 5 ? C.banner[2] : C.banner[1];
+        if (name === "axeShield") {
+          // Two hafts crossing, axe heads at the top corners.
+          const haft = Math.abs(u - (w - 8.5)) < 0.8 || Math.abs(u + (w - 8.5)) < 0.8;
+          const head = w >= 2 && w <= 6 && Math.abs(u) >= 3 && Math.abs(u) <= 6 && Math.abs(Math.abs(u) - 4.5) + Math.abs(w - 4) <= 2.5;
+          if (head) v = Math.abs(u) - w > 0 ? C.iron[2] : C.iron[3];
+          else if (haft && w > 3 && w < 15) v = C.plank[1];
+        }
+        if (name === "halberdShield") {
+          const shaft = (u === -0.5 || u === 0.5) && w >= 3 && w <= 15;
+          const blade = w >= 3 && w <= 8 && u > 0.5 && u <= 4 && (u - 0.5) <= 3.5 - Math.abs(w - 5.5) * 0.7;
+          const spike = w >= 1 && w < 3 && Math.abs(u) < 1;
+          const fluke = w >= 4 && w <= 6 && u < -0.5 && u >= -2.5;
+          if (blade || spike || fluke) v = u > 1.5 || w < 3 ? C.iron[3] : C.iron[2];
+          else if (shaft) v = u < 0 ? C.plank[2] : C.plank[0];
+        }
+      }
+      out[y * n + x] = rgba(v);
     }
   return out;
 }
@@ -736,8 +836,8 @@ export type StructureCrest = { name: CrestName; x: number; y: number };
 /** Marks the crest of `symbol` (a `CREST` entry) centred at (cx, cy); it is
  * no part of the building's art but a sprite drawn over it
  * (`structureCrest`, `crestPixels`). */
-function crest(_p: Pix, cx: number, cy: number, symbol: readonly string[]) {
-  const name = CREST_NAMES.find((k) => CREST[k] === symbol);
+function crest(_p: Pix, cx: number, cy: number, symbol: readonly string[] | CrestName) {
+  const name = typeof symbol === "string" ? symbol : CREST_NAMES.find((k) => (CREST as Record<string, readonly string[]>)[k] === symbol);
   if (name) crestMark = { name, x: cx - 4, y: cy - 4 };
 }
 
