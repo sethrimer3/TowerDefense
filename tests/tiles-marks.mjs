@@ -56,7 +56,7 @@ try {
     assert.equal(await archers.count(), 1);
     assert.equal(await braziers.count(), 2);
     const marks = await page.locator('.tile[data-tile="archerTower"], .tile[data-tile="brazierTower"]').evaluateAll((ts) => ts.map((t) => [t.querySelectorAll('.mark.became').length, t.querySelectorAll('.mark.rank').length, !!t.querySelector('.path-badge')]));
-    assert.deepEqual(marks.sort(), [[1, 0, false], [2, 2, true], [2, 2, true]]);
+    assert.deepEqual(marks.sort(), [[1, 0, false], [2, 2, false], [2, 2, false]]);
     assert.match(await braziers.first().getAttribute('title'), /Watch tower → Archer tower → Brazier tower → Fire arrows II/);
     // Plain basic buildings say they have none; universal kinds stay one stack.
     assert.equal(await page.locator('.tile[data-tile="watchTower"]').count(), 2);

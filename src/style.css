@@ -1304,9 +1304,6 @@ nav button > span img { display: block; width: 42px; height: 42px; max-width: 10
   .defend-item .defend-item-face {
     display: block;
   }
-  .defend-item .path-badge {
-    display: grid;
-  }
   .defend-category,
   .defend-categories button {
     font-size: 8px;
@@ -2310,9 +2307,6 @@ nav button > .tab-idle[hidden] { display: none; }
 /* A building's path badge: the worn rank's icon in a small medallion on its
    face, its rank beside it. */
 .tile-face, .defend-item-face { position: relative; }
-.path-badge { position: absolute; right: -5px; bottom: -5px; display: grid; place-items: center; width: 20px; height: 20px; box-sizing: border-box; pointer-events: none; }
-.path-badge canvas { width: 11px; height: 11px; image-rendering: pixelated; }
-.path-badge b { position: absolute; left: -7px; bottom: -3px; font-size: 7px; line-height: 1; padding: 1px 2px; }
 .defend-item .defend-item-face { display: block; line-height: 0; }
 
 .spec-row { display: flex; gap: 10px; align-items: flex-start; }
@@ -2726,7 +2720,6 @@ nav button[data-mode] > .tab-label { min-height: 2.4em; }
 /* Content-box, so the frame's border and padding go round the portrait rather than over it. */
 .building-panel .bp-portrait { position: relative; align-self: center; box-sizing: content-box; width: 96px; height: 96px; display: grid; place-items: center; }
 .building-panel .bp-portrait canvas[data-icon] { width: 96px; height: 96px; image-rendering: pixelated; }
-.building-panel .bp-portrait .path-badge { position: absolute; right: -4px; bottom: -4px; }
 .building-panel .bp-kills { margin: 0; display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; padding: 0 4px; }
 .building-panel .bp-kills[hidden] { display: none; }
 .building-panel .bp-modes { display: flex; justify-content: space-between; gap: 3px; }
