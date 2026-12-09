@@ -62,9 +62,9 @@ export const HOLD_MS = 450;
 /** How long (ms) a press on a city tile must stay put to lift it. */
 export const LIFT_MS = 500;
 /** How far (in cells) above the pointer a held item rides, while the
- * setting is on, so the finger doesn't hide where it goes: four quarter
- * tiles of the board's grid. */
-export const RAISE = 4 * QC;
+ * setting is on, so the finger doesn't hide where it goes: two quarter
+ * tiles of the board's grid (half a tile). */
+export const RAISE = 2 * QC;
 
 type Point = { x: number; y: number };
 
