@@ -2645,6 +2645,23 @@ nav button[data-mode] > .tab-label { min-height: 2.4em; }
   user-select: none;
 }
 .defend-crisp label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+/* DIOG: copies (double tap saves) the performance snapshot, `defend/diagnostics.ts`. */
+.defend-crisp .defend-diog {
+  min-height: 0;
+  margin: 2px 0;
+  padding: 2px 6px;
+  font: inherit;
+  font-weight: bold;
+  letter-spacing: 1px;
+  color: #f3e3c0;
+  background: rgba(60, 38, 18, 0.9);
+  border: 1px solid #8a6a3a;
+  border-radius: 2px;
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.defend-crisp .defend-diog:active { background: rgba(110, 72, 30, 0.95); }
 
 /* ── The building menu (ui/building-menu.ts): a square frame of bars round
  * a placed building, its open middle letting taps through to the board. */
