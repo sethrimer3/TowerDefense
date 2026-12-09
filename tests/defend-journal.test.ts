@@ -17,6 +17,25 @@ test('journal discovery and unread entries persist and reject unknown save value
   assert.deepEqual(decodeDefendSave(legacy).discovered, []);
 });
 
+test('beaten enemies persist, and older saves count every enemy met as beaten', () => {
+  const save = defaultDefendSave();
+  assert.deepEqual(save.defeated, []);
+  save.discovered = ['roach', 'dragon'];
+  save.defeated = ['roach'];
+  assert.deepEqual(decodeDefendSave(JSON.parse(JSON.stringify(save))).defeated, ['roach']);
+  assert.deepEqual(decodeDefendSave({ ...save, defeated: ['fake', 'roach', 'roach'] }).defeated, ['roach']);
+  const legacy = { ...save } as any; delete legacy.defeated;
+  assert.deepEqual(decodeDefendSave(legacy).defeated, ['roach', 'dragon']);
+  assert.equal(decodeDefendSave(save).tallyHidden, undefined);
+  assert.equal(decodeDefendSave({ ...save, tallyHidden: true }).tallyHidden, true);
+});
+
+test('journal offers the Unit tester only when it may, disabled mid-battle', () => {
+  assert.doesNotMatch(journalHTML(['roach']), /data-journal-tester/);
+  assert.match(journalHTML(['roach'], 'ready'), /<button data-journal-tester>Unit tester<\/button>/);
+  assert.match(journalHTML(['roach'], 'busy'), /data-journal-tester disabled/);
+});
+
 test('journal shows only discovered enemies and describes their actual special abilities', () => {
   assert.doesNotMatch(journalHTML([]), /<article>/);
   const html = journalHTML(['roach', 'poisonSovereign', 'aegis']);

@@ -66,7 +66,11 @@ export function paintJournal(canvas: HTMLCanvasElement, unread: boolean) {
 /** Every species in the catalog, for the journal with all its entries unlocked. */
 export const allEnemyKinds = () => Object.keys(ENEMIES) as EnemyKind[];
 
-export function journalHTML(discovered: EnemyKind[]): string {
+/** The journal's Unit tester button: absent with nothing to summon,
+ * disabled mid-battle. */
+export type JournalTester = "none" | "ready" | "busy";
+
+export function journalHTML(discovered: EnemyKind[], tester: JournalTester = "none"): string {
   const entries = [...discovered].sort((a, b) => ENEMIES[a].cost - ENEMIES[b].cost || ENEMIES[a].name.localeCompare(ENEMIES[b].name));
   const groups = AREAS.map(area => {
     const roster = new Set(AREA_ENEMIES[area.id]);
@@ -131,5 +135,5 @@ export function journalHTML(discovered: EnemyKind[]): string {
       if (k === "voidSparrow") notes.push("Creates a black hole 1.5 tiles across: 300 damage every half-second for eight seconds.");
       return `<article><canvas class="defend-journal-portrait" data-portrait="${k}" width="80" height="80" aria-hidden="true"></canvas><div><h3>${d.name}</h3><p class="defend-journal-stats">Difficulty ${d.cost.toLocaleString()} · HP ${(d.fortress ? d.fortress.turrets * d.fortress.partHp : d.hp).toLocaleString()} · Attack ${d.damage} · Speed ${d.speed}</p><p>${notes.join(" ")}</p></div></article>`;
     }).join("")}</section>`).join("") : ""}</div>
-    <div class="dialog-actions"><button data-journal-close autofocus>Close journal</button></div>`;
+    <div class="dialog-actions">${tester === "none" ? "" : `<button data-journal-tester${tester === "busy" ? ` disabled title="Not during a battle"` : ""}>Unit tester</button>`}<button data-journal-close autofocus>Close journal</button></div>`;
 }

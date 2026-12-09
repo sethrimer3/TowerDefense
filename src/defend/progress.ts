@@ -92,7 +92,12 @@ export type DefendSave = {
   /** Zones whose story scroll has been read (zone-stories.ts); each shows once. */
   storiesSeen: AreaId[];
   discovered: EnemyKind[];
+  /** Species the player has killed at least once outside the Unit tester;
+   * the journal's Unit tester summons only these. */
+  defeated: EnemyKind[];
   journalRead: EnemyKind[];
+  /** The Unit tester's enemy count box is folded away. */
+  tallyHidden?: boolean;
   paletteSide: "left" | "right";
   /** 3× battle speed has been bought in the Armory. */
   speed3: boolean;
@@ -196,6 +201,7 @@ export function defaultDefendSave(seed?: number): DefendSave {
     startWave: 1,
     storiesSeen: [],
     discovered: [],
+    defeated: [],
     journalRead: [],
     paletteSide: "left",
     speed3: false,
@@ -443,6 +449,9 @@ export function decodeDefendSave(raw: any): DefendSave {
   const areaIds: readonly string[] = AREAS.map((a) => a.id);
   d.storiesSeen = Array.isArray(s.storiesSeen) ? [...new Set<AreaId>((s.storiesSeen as unknown[]).filter((id): id is AreaId => typeof id === "string" && areaIds.includes(id)))] : [];
   d.journalRead = d.discovered.filter(k => Array.isArray(s.journalRead) && s.journalRead.includes(k));
+  // Saves from before kills were recorded count every enemy met as beaten.
+  d.defeated = Array.isArray(s.defeated) ? kinds.filter(k => (s.defeated as unknown[]).includes(k)) : [...d.discovered];
+  if (s.tallyHidden === true) d.tallyHidden = true;
   const wallRanks = decodeWallRanks(s.wallRanks);
   if (wallRanks) d.wallRanks = wallRanks;
   const compact = Array.isArray(s.legacyCompact) ? s.legacyCompact.filter((k: unknown)=>k==='darkKeep'||k==='valkyriePalace') as PlacedKind[] : [];

@@ -1086,6 +1086,9 @@ frames, with stats and special abilities. Discoveries and read entries persist
 in the Defend save; legacy saves start with an empty journal. A red pixel
 exclamation marks unread discoveries. Opening the journal marks its entries
 read and pauses the battle until the dialog closes (Close button or Escape).
+Once the player has beaten an enemy, the journal's Unit tester button (while
+building) starts a tester defense that summons only the enemies they have
+beaten, with a foldable box counting the enemies on the board a kind.
 
 
 Tough enemy healthbars can be toggled in the main Settings page or Defend's

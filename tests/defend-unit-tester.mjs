@@ -75,7 +75,7 @@ try {
   await page.waitForFunction(() => window.stressPage);
   await page.evaluate(() => {
     const p = window.stressPage;
-    p.phase = 'build'; p.sim = null; p.host.devMode = () => true;
+    p.phase = 'build'; p.sim = null; p.host.devMode = () => true; p.gateMissing = () => false;
     p.renderChrome(); p.relayout();
     requestAnimationFrame(function frame(now) { p.frame(now); requestAnimationFrame(frame); });
   });
@@ -111,6 +111,14 @@ try {
   assert.ok(touchHeld >= held + 6, 'touch hold summons repeatedly');
   await page.waitForTimeout(250);
   assert.equal(await count(), touchHeld, 'touch release stops repeats');
+  // A swipe that starts on an enemy scrolls the list and summons nothing.
+  const swiped = await count();
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  for (let dy = 6; dy <= 60; dy += 6) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 - dy }] });
+  await page.waitForTimeout(500);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(150);
+  assert.equal(await count(), swiped, 'a swipe through the list summons nothing');
   await page.mouse.down();
   await page.evaluate(() => window.stressPage.pause());
   const paused = await count();
@@ -144,7 +152,41 @@ try {
   assert.equal(await page.locator('#defend-start').textContent(), 'Start Defense');
   await page.locator('#defend-start').click();
   assert.equal(await page.locator('[data-enemy]').count(), 0, 'normal battle restores skills palette');
+  assert.equal(await page.locator('#defend-tally').count(), 0, 'no enemy counts outside the tester');
+
+  // Outside Developer mode the journal opens the tester, with only beaten enemies.
+  await page.locator('#defend-abandon').click(); await page.locator('#defend-abandon').click();
+  await page.locator('[data-defeat-close]').first().click();
+  await page.evaluate(() => { const p = window.stressPage; p.host.devMode = () => false; p.save.defeated = []; p.renderChrome(); });
+  await page.locator('#defend-journal').click();
+  assert.equal(await page.locator('[data-journal-tester]').count(), 0, 'no tester before any enemy is beaten');
+  await page.locator('[data-journal-close]').click();
+  await page.evaluate(() => { const p = window.stressPage; p.save.defeated = ['fernMantis', 'roach']; });
+  await page.locator('#defend-journal').click();
+  await page.locator('[data-journal-tester]').click();
+  await page.waitForTimeout(400);
+  assert.deepEqual(await page.locator('[data-enemy]').evaluateAll(els => els.map(e => e.dataset.enemy).sort()), ['fernMantis', 'roach']);
+  assert.equal(await page.locator('#defend-start').count(), 0, 'the tester starts at once');
+  await page.locator('[data-enemy="roach"]').click();
+  await page.locator('[data-enemy="roach"]').click();
+  await page.locator('[data-enemy="fernMantis"]').click();
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.locator('#defend-tally li').evaluateAll(els => els.map(e => `${e.dataset.tally}${e.textContent}`)), ['roach×2', 'fernMantis×1']);
+  await page.screenshot({ path: 'test-results/defend-unit-tester-tally.png' });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'test-results/defend-unit-tester-tally-390.png' });
+  await page.setViewportSize({ width: 1040, height: 800 });
+  await page.locator('[data-tally-toggle]').click();
+  assert.equal(await page.locator('#defend-tally li').count(), 0, 'the counts fold away');
+  assert.equal(await page.evaluate(() => window.stressPage.save.tallyHidden), true);
+  await page.locator('[data-tally-toggle]').click();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator('#defend-tally li').count(), 2, 'and come back');
+  await page.locator('#defend-abandon').click(); await page.locator('#defend-abandon').click();
+  await page.locator('[data-defeat-close]').first().click();
+  assert.equal(await page.locator('#defend-start').textContent(), 'Start Defense', 'the next Start is an ordinary wave');
   assert.deepEqual(errors, []);
   await context.close();
-  console.log('Developer gate, tester selection, all portraits, mobile fit, summons, hold cancellation and reward isolation passed.');
+  console.log('Developer gate, tester selection, all portraits, mobile fit, summons, hold cancellation and reward isolation, swipes, the journal tester and enemy counts passed.');
 } finally { await browser.close(); }
