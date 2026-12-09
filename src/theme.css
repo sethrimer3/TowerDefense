@@ -1976,14 +1976,7 @@ dialog::backdrop {
 .research-project button { flex: 0 0 auto; font-size: .75rem; }
 @media (max-width: 480px) { .research-project { flex-wrap: wrap; } .research-project > div:first-child { flex-basis: 100%; } }
 
-/* The path badge: a lit medallion in the path's colours, rimmed in black. */
-.path-badge {
-  border: 1px solid #000;
-  border-radius: 50%;
-  background: radial-gradient(circle at 40% 35%, var(--hue), var(--hue-deep) 78%);
-  box-shadow: 0 0 0 1px #000, 0 1px 2px #000, 0 0 6px color-mix(in srgb, var(--hue) 60%, transparent);
-}
-.path-badge b, .spec-choice .path-medal b, .spec-row .path-medal b {
+.spec-choice .path-medal b, .spec-row .path-medal b {
   color: #2e1f10;
   border: 1px solid #000;
   border-radius: 2px;

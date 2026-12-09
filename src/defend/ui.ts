@@ -70,7 +70,7 @@ import { BattlePerformance, FrameTimeOverlay } from "./performance.ts";
 import type { Overlay } from "./edit-overlay.ts";
 import { paintIcon, type IconItem } from "./structure-art.ts";
 import { artLook } from "./tower-art.ts";
-import { pathBadge, pathLook, paintPathIcons } from "../ui/path-badge.ts";
+import { pathLook, paintPathIcons } from "../ui/path-badge.ts";
 import { BoardPointers, eventCell, type BoardAim } from "./board-pointers.ts";
 import { bannerFor, climbsTowers, deployCircle, rallyAim, type Rally } from "./deployment.ts";
 import { shootsFlat } from "./gun-sight.ts";
@@ -856,11 +856,11 @@ export class DefendPage {
       const item = id.split("~")[0] as PaletteItem;
       return isPlacedKind(item) && populationCost(item) > room;
     };
-    const all: { id: string; name: string; count: number; icon: IconItem; look?: string; badge?: string }[] =
+    const all: { id: string; name: string; count: number; icon: IconItem; look?: string }[] =
       this.phase === "build"
         ? PALETTE_ITEMS.filter((item) => inCategory(item, this.category) && !(this.atOutpost && (item === "mine" || item === "library"))).flatMap((item) => [
             { id: item, name: ITEM_NAMES[item], count: plainAvailable(s, item), icon: item as IconItem },
-            ...keptGroups(s, item).map((g) => ({ id: `${item}~${g.path}~${g.rank}`, name: `${ITEM_NAMES[item]} · ${specialtyLabel(g)}`, count: g.count, icon: item as IconItem, look: pathLook(item, g.path, g.rank), badge: pathBadge(g) })),
+            ...keptGroups(s, item).map((g) => ({ id: `${item}~${g.path}~${g.rank}`, name: `${ITEM_NAMES[item]} · ${specialtyLabel(g)}`, count: g.count, icon: item as IconItem, look: pathLook(item, g.path, g.rank) })),
           ])
         : [
             { id: "bomb", name: "Bomb", count: s.bombs, icon: "bomb" },
@@ -877,7 +877,7 @@ export class DefendPage {
         .map(
           (e) =>
             `<button class="defend-item ${e.count ? "" : "empty"}${crowded(e.id) ? " crowded" : ""}" data-item="${e.id}" title="${e.name}" aria-label="${e.name}, ${e.count === Infinity ? "unlimited" : `${e.count} left`}">
-              <span class="defend-item-face"><canvas width="96" height="96" data-icon="${e.icon}"${e.look ?? ""}></canvas>${e.badge ?? ""}</span><span>${e.name}</span><b>×${e.count === Infinity ? "∞" : e.count}</b></button>`,
+              <span class="defend-item-face"><canvas width="96" height="96" data-icon="${e.icon}"${e.look ?? ""}></canvas></span><span>${e.name}</span><b>×${e.count === Infinity ? "∞" : e.count}</b></button>`,
         )
         .join("") +
       (entries.length ? "" : `<small class="defend-palette-none">None owned</small>`);
@@ -2085,7 +2085,7 @@ export class DefendPage {
     if(b.piece)return {icon:"wallBlock"};
     if(!(b.kind in STRUCTURES))return {icon:"cityTile"};
     const target=this.treeTarget(b),wear=target&&"uid" in target?specialtyOf(this.save,target):undefined;
-    return {icon:b.kind as IconItem,look:artLook(b.kind,wear?.path),rank:wear?.rank,badge:pathBadge(wear)};
+    return {icon:b.kind as IconItem,look:artLook(b.kind,wear?.path),rank:wear?.rank};
   }
   /** The side panel's small tree for `b`: the nodes it has climbed, the
    * upgrades open next and what a downgrade gives back. Null for the trees

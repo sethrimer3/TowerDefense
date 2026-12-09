@@ -1,10 +1,10 @@
 import {t as tr,translateWithin,type MessageKey} from "../i18n/index.ts";
-import { pathBadge, pathLook, paintPathIcons } from "./path-badge.ts";
+import { pathLook, paintPathIcons } from "./path-badge.ts";
 import { buildingSheet, type StatSheet } from "./specialty.ts";
 /** The Tiles tab: the player's tiles laid out in a hall of the keep they
  * defend, under its great window. Each tile shows the Knowledge upgrades
  * it carries (`marksHtml`: a diamond for each building it became, a pip in
- * its path's colour for each rank, and its path's badge on its face).
+ * its path's colour for each rank, and its badge on its face).
  * Buildings upgraded one at a time are spread, a tile a copy, unless
  * stacked, when copies with the same upgrades share a stack; kinds whose
  * upgrades every copy shares (city tiles, walls, skills) are always one
@@ -238,7 +238,7 @@ export class TilesPage {
     const shop = this.mode === "shop", open = this.open === t.id, offer = shopOffer(this.save, t.id);
     if (shop) return this.shopRowHtml(t) + (open ? this.detailHtml(t) : "");
     const name = TILE_NAMES[t.id], type = `type-${t.type}`;
-    const face = (wear?: Wear) => `<span class="tile-face"><canvas width="96" height="96" data-icon="${iconOf(t.id)}"${wear ? pathLook(t.id, wear.path, wear.rank) : ""}></canvas>${pathBadge(wear)}</span>`;
+    const face = (wear?: Wear) => `<span class="tile-face"><canvas width="96" height="96" data-icon="${iconOf(t.id)}"${wear ? pathLook(t.id, wear.path, wear.rank) : ""}></canvas></span>`;
     const layers = (n: number) => (n > 2 ? " layers-2" : n > 1 ? " layers-1" : "");
     const where = (placed: number, count: number) => (placed === count ? "In the city" : placed ? `${placed} in the city` : count > 1 ? "In the palette" : "Ready");
     let tiles: string;
@@ -316,7 +316,7 @@ export class TilesPage {
     const where = copy?.placed ? "IN THE CITY" : "IN THE PALETTE";
     const sheet = this.sheet(t.id, wear);
     return `<div class="tile-detail type-${t.type}" data-key="detail:${t.id}" data-grow role="region" aria-label="${name}">
-        <header><span class="tile-face big"><canvas width="96" height="96" data-icon="${iconOf(t.id)}"${wear ? pathLook(t.id, wear.path, wear.rank) : ""}></canvas>${pathBadge(wear)}</span>
+        <header><span class="tile-face big"><canvas width="96" height="96" data-icon="${iconOf(t.id)}"${wear ? pathLook(t.id, wear.path, wear.rank) : ""}></canvas></span>
           <div><small>${copy && !this.stacked ? where : `${TILE_TYPE_NAMES[TILE_TYPE[t.id]].toUpperCase()} TILE · ${counts}`}</small><h3>${name}</h3>${sheet.about ? `<p>${sheet.about}</p>` : ""}</div>
           <button class="tile-close" data-close aria-label="Close">×</button></header>
         ${sheet.stats.length ? `<ul class="tile-stats" aria-label="Stats">${sheet.stats.map((x) => `<li>${x}</li>`).join("")}</ul>` : ""}
