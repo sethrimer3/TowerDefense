@@ -28,6 +28,7 @@ export const ART_NAMES = {
   crest: (name: string) => `crests/${name}`,
   /** A building's badge design (`badge-art.ts`): its field and symbol, inside the border the code adds. */
   badge: (id: string) => `badges/${id.replace(".", "-")}`,
+  icon: (id: string) => `icons/${id.replace(".", "-")}`,
   /** One of the Mine's buildings at a level, on the Mine's whole lot. */
   minePart: (part: string, level: number) => `structures/mine-${part}-${level}`,
   mineGround: "structures/mine-ground",

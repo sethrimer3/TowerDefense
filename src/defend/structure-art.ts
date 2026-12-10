@@ -143,10 +143,12 @@ function artCentre(key: string, w: number, h: number, pixels: () => Uint32Array)
   }
   return at;
 }
-/** A badge's sprite: `BADGE_PX` fine pixels ringed by an orthogonal outline one fine pixel thick. */
-const badgeSprite = (id: string, rank: number) => sprite(`badge:${id}:${rank}`, BADGE_PX, BADGE_PX, () => badgePixels(id, rank), { orth: true });
-/** A board icon's sprite: `ICON_PX` fine pixels ringed by an orthogonal outline one fine pixel thick. */
-const iconSprite = (id: string) => sprite(`board-icon:${id}`, ICON_PX, ICON_PX, () => boardIconPixels(id), { orth: true });
+/** Icons' and badges' outline, in fine pixels. */
+const ICON_OUTLINE = 2;
+/** A badge's sprite: `BADGE_PX` fine pixels ringed by an orthogonal outline `ICON_OUTLINE` fine pixels thick. */
+const badgeSprite = (id: string, rank: number) => sprite(`badge:${id}:${rank}`, BADGE_PX, BADGE_PX, () => badgePixels(id, rank), { orth: true, width: ICON_OUTLINE });
+/** A board icon's sprite: `ICON_PX` fine pixels ringed by an orthogonal outline `ICON_OUTLINE` fine pixels thick. */
+const iconSprite = (id: string) => sprite(`board-icon:${id}`, ICON_PX, ICON_PX, () => boardIconPixels(id), { orth: true, width: ICON_OUTLINE });
 
 /** The Mine's fenced yard (`mine-yard.ts`) in `box`: its grass and paths
  * flat, the fence round it, and each of its buildings at the level its
@@ -203,7 +205,8 @@ function paintCrestBadge(c: CanvasRenderingContext2D, item: IconItem, n: number,
     // Whole canvas pixels to a fine pixel, the badge about two thirds of
     // the icon (three canvas pixels a fine pixel on the 96-pixel icons).
     const k = Math.max(1, Math.floor((n * 0.675) / BADGE_PX)), s = k * BADGE_PX;
-    return drawSprite(c, badgeSprite(id, rank), n - s - k, k, s, s);
+    // Set in by its outline, so the ring stays on the canvas.
+    return drawSprite(c, badgeSprite(id, rank), n - s - ICON_OUTLINE * k, ICON_OUTLINE * k, s, s);
   }
   const def = STRUCTURES[item as StructureKind];
   const mark = def && structureCrest(item, def.w, def.h, artLook(item, look));

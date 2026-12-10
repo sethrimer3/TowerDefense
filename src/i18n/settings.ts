@@ -95,6 +95,7 @@ export const SETTINGS_TEXT = [
  ["codex.back","Back","Volver","Retour","Zurück","Voltar","Indietro","戻る","뒤로","返回"],
  ["codex.group.structures","Buildings","Edificios","Bâtiments","Gebäude","Edifícios","Edifici","建物","건물","建筑"],
  ["codex.group.badges","Badges","Insignias","Insignes","Abzeichen","Insígnias","Insegne","徽章","휘장","徽章"],
+ ["codex.group.icons","Icons","Iconos","Icônes","Symbole","Icones","Icone","アイコン","아이콘","图标"],
  ["codex.group.crests","Crests","Blasones","Blasons","Wappen","Brasões","Stemmi","紋章","문장","纹章"],
  ["codex.group.keep","Keep","Torre del homenaje","Donjon","Bergfried","Torre de menagem","Mastio","天守","본성","主堡"],
  ["codex.group.houses","Houses","Casas","Maisons","Häuser","Casas","Case","家","집","房屋"],

@@ -12,7 +12,7 @@ import { gateRect, SIDES } from "./layout.ts";
 import { ART } from "./park-art.ts";
 import { houseRubblePixels, roofPixels } from "./roof-art.ts";
 import { keepPixels, keepRubblePixels, flagPixels, FLAG_W, FLAG_H, ROOFS } from "./structure-art.ts";
-import { BADGE_DESIGN_PX, BADGE_IDS, badgeDesignPixels } from "./badge-art.ts";
+import { BADGE_DESIGN_PX, BADGE_IDS, ICON_PX, badgeDesignPixels, boardIconPixels } from "./badge-art.ts";
 import { CREST_NAMES, CREST_PX, KINDS, PATH_LOOKS, crestPixels, structurePixels, structureRubblePixels } from "./tower-art.ts";
 import {
   BALLISTA_ART,
@@ -73,6 +73,8 @@ export function artPieces(): ArtPiece[] {
       add(ART_NAMES.minePart(part, lv), mine, mine, `The Mine's ${part} at level ${lv}, where it stands on the Mine's lot`, () => minePartPixels(part, lv));
   for (const id of BADGE_IDS)
     add(ART_NAMES.badge(id), BADGE_DESIGN_PX, BADGE_DESIGN_PX, `A building's badge design (field and symbol) at half pixel scale, inside the gold border the code adds: ${id}`, () => badgeDesignPixels(id));
+  for (const id of BADGE_IDS)
+    add(ART_NAMES.icon(id), ICON_PX, ICON_PX, `A building's board icon, one colour, at half pixel scale, no outline: ${id}`, () => boardIconPixels(id));
   for (const name of CREST_NAMES)
     add(ART_NAMES.crest(name), CREST_PX, CREST_PX, `A building's crest at half pixel scale: ${name}`, () => crestPixels(name));
   for (const species of SPECIES)
