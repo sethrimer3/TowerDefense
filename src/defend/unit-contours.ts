@@ -13,11 +13,14 @@ type PixelRow = { y: number; h: number; radius: number; spans: number[]; sorted:
 type Box = { x: number; y: number; w: number; h: number };
 /** The part of a scratch canvas that may hold paint: null when clear. */
 type Held = Box | null;
-/** Which `CELL`-pixel squares of the screen a channel's paint may reach. */
-type Cells = { on: Uint8Array; cols: number; rows: number; any: boolean };
+/** Which `size`-pixel squares of the screen a channel's paint may reach. */
+type Cells = { on: Uint8Array; cols: number; rows: number; size: number; any: boolean };
 const CELL = 64;
+/** Finer grid for the portal channel: `paintPortal` runs 7 blended passes over
+ * every marked piece, so tighter cells cut empty fill around scattered Dark Ones. */
+const PORTAL_CELL = 16;
 /** `ortho`: the contour reaches out edge to edge only, no corners (`outline-corners.ts`). */
-type Channel = { ortho: boolean; held: Held; cells?: Cells; pixels: Path2D[]; pixelRows: Map<string, PixelRow>; lastRow: PixelRow | null; pixelBounds: Bounds | null; radius: number; unbounded: boolean; mergePixels: boolean; bounds: Bounds | null; faded: boolean; rectangles: Path2D; expanded: Path2D; path: Path2D; strokes: Map<string, Stroke>; canvas: HTMLCanvasElement; c: Ctx };
+type Channel = { ortho: boolean; cellSize: number; held: Held; cells?: Cells; pixels: Path2D[]; pixelRows: Map<string, PixelRow>; lastRow: PixelRow | null; pixelBounds: Bounds | null; radius: number; unbounded: boolean; mergePixels: boolean; bounds: Bounds | null; faded: boolean; rectangles: Path2D; expanded: Path2D; path: Path2D; strokes: Map<string, Stroke>; canvas: HTMLCanvasElement; c: Ctx };
 const ctxCache = new WeakMap<HTMLCanvasElement, Ctx>();
 function ctxOf(cv: HTMLCanvasElement): Ctx {
   let c = ctxCache.get(cv);
@@ -110,8 +113,6 @@ export class UnitContours {
   private scale = 1;
   private screenWidth = 0;
   private screenHeight = 0;
-  private cellCols = 0;
-  private cellRows = 0;
 
   private syncMatrix(m: DOMMatrix) {
     const a = m.a, b = m.b, c = m.c, d = m.d, e = m.e, f = m.f;
@@ -122,25 +123,26 @@ export class UnitContours {
   }
 
   private ensureCells(channel: Channel) {
-    const cols = this.cellCols, rows = this.cellRows;
+    const size = channel.cellSize;
+    const cols = Math.ceil(this.screenWidth / size), rows = Math.ceil(this.screenHeight / size);
     let cells = channel.cells;
-    if (!cells || cells.cols !== cols || cells.rows !== rows) {
-      cells = channel.cells = { on: new Uint8Array(cols * rows), cols, rows, any: false };
+    if (!cells || cells.cols !== cols || cells.rows !== rows || cells.size !== size) {
+      cells = channel.cells = { on: new Uint8Array(cols * rows), cols, rows, size, any: false };
     }
     return cells;
   }
 
   begin(c: Ctx, width: number) {
     this.screenWidth = c.canvas.width; this.screenHeight = c.canvas.height;
-    this.cellCols = Math.ceil(this.screenWidth / CELL);
-    this.cellRows = Math.ceil(this.screenHeight / CELL);
     this.syncMatrix(c.getTransform()); this.scale = this.matrixScale;
     this.innerChannel = null; this.pixelMode = false; this.radius = width * this.scale; this.ink = undefined; this.activeChannel = undefined; this.pen = new Path2D(); this.penBounds = null; this.penUnbounded = false; this.penRects.length = 0; this.rectOnly = true; this.bodyPixels = 0;
     for (const [ink, channel] of this.channels) {
       channel.pixels = [new Path2D(), new Path2D(), new Path2D()]; channel.pixelRows.clear(); channel.lastRow = null; channel.pixelBounds = null; channel.radius = this.radiusOf(ink); channel.ortho = orthogonal(inkPart(ink)); channel.unbounded = false; channel.path = new Path2D(); channel.rectangles = new Path2D(); channel.expanded = new Path2D(); channel.strokes.clear(); channel.faded = false; channel.mergePixels = false; channel.bounds = null;
       if (channel.cells) {
-        if (channel.cells.cols !== this.cellCols || channel.cells.rows !== this.cellRows) {
-          channel.cells = { on: new Uint8Array(this.cellCols * this.cellRows), cols: this.cellCols, rows: this.cellRows, any: false };
+        const size = channel.cellSize;
+        const cols = Math.ceil(this.screenWidth / size), rows = Math.ceil(this.screenHeight / size);
+        if (channel.cells.cols !== cols || channel.cells.rows !== rows || channel.cells.size !== size) {
+          channel.cells = { on: new Uint8Array(cols * rows), cols, rows, size, any: false };
         } else if (channel.cells.any) {
           channel.cells.on.fill(0); channel.cells.any = false;
         }
@@ -162,7 +164,9 @@ export class UnitContours {
     if (this.activeChannel) return this.activeChannel;
     if (!this.ink) return;
     const canvas = document.createElement('canvas'), c = ctxOf(canvas);
-    const channel: Channel = { ortho: orthogonal(inkPart(this.ink)), held: null, cells: { on: new Uint8Array(this.cellCols * this.cellRows), cols: this.cellCols, rows: this.cellRows, any: false }, pixels: [new Path2D(), new Path2D(), new Path2D()], pixelRows: new Map(), lastRow: null, pixelBounds: null, radius: this.radiusOf(this.ink), unbounded: false, mergePixels: false, bounds: null, faded: false, rectangles: new Path2D(), expanded: new Path2D(), path: new Path2D(), strokes: new Map(), canvas, c };
+    const cellSize = this.ink === PORTAL_UNIT_INK ? PORTAL_CELL : CELL;
+    const cols = Math.ceil(this.screenWidth / cellSize), rows = Math.ceil(this.screenHeight / cellSize);
+    const channel: Channel = { ortho: orthogonal(inkPart(this.ink)), cellSize, held: null, cells: { on: new Uint8Array(cols * rows), cols, rows, size: cellSize, any: false }, pixels: [new Path2D(), new Path2D(), new Path2D()], pixelRows: new Map(), lastRow: null, pixelBounds: null, radius: this.radiusOf(this.ink), unbounded: false, mergePixels: false, bounds: null, faded: false, rectangles: new Path2D(), expanded: new Path2D(), path: new Path2D(), strokes: new Map(), canvas, c };
     this.channels.set(this.ink, channel);
     this.activeChannel = channel;
     return channel;
@@ -197,16 +201,15 @@ export class UnitContours {
     this.boundRect(channel, b.x0, b.y0, b.x1, b.y1, pad);
   }
   /** Marks the cells a box of paint reaches, padded like `box`. */
-  private mark(channel: Channel, x0: number, y0: number, x1: number, y1: number) {
-    const cells = channel.cells && channel.cells.cols === this.cellCols && channel.cells.rows === this.cellRows ? channel.cells : this.ensureCells(channel);
-    const cols = cells.cols, rows = cells.rows, on = cells.on;
-    const pad = channel.radius * 2 + 2;
+  private mark(channel: Channel, x0: number, y0: number, x1: number, y1: number, pad = channel.radius * 2 + 2) {
+    const cells = channel.cells ?? this.ensureCells(channel);
+    const cols = cells.cols, rows = cells.rows, on = cells.on, size = cells.size;
     const lx = x0 - pad, ly = y0 - pad, rx = x1 + pad, ry = y1 + pad;
     if (!(lx <= rx && ly <= ry)) { on.fill(1); cells.any = true; return; }
-    let c0 = Math.floor(lx / CELL); if (c0 < 0) c0 = 0;
-    let c1 = Math.floor(rx / CELL); if (c1 >= cols) c1 = cols - 1;
-    let r0 = Math.floor(ly / CELL); if (r0 < 0) r0 = 0;
-    let r1 = Math.floor(ry / CELL); if (r1 >= rows) r1 = rows - 1;
+    let c0 = Math.floor(lx / size); if (c0 < 0) c0 = 0;
+    let c1 = Math.floor(rx / size); if (c1 >= cols) c1 = cols - 1;
+    let r0 = Math.floor(ly / size); if (r0 < 0) r0 = 0;
+    let r1 = Math.floor(ry / size); if (r1 >= rows) r1 = rows - 1;
     if (c0 > c1 || r0 > r1) return;
     cells.any = true;
     if (c0 === c1 && r0 === r1) {
@@ -222,8 +225,8 @@ export class UnitContours {
    * rows; the whole box if the channel is unbounded or has no cells. */
   private pieces(channel: Channel, box: Box): Box[] {
     const cells = channel.cells;
-    if (channel.unbounded || !cells || cells.cols !== this.cellCols || cells.rows !== this.cellRows) return [box];
-    return cellPieces(cells.on, cells.cols, cells.rows, CELL, box);
+    if (channel.unbounded || !cells) return [box];
+    return cellPieces(cells.on, cells.cols, cells.rows, cells.size, box);
   }
   rect(x: number, y: number, w: number, h: number) {
     if (!w || !h) return;
@@ -264,7 +267,7 @@ export class UnitContours {
         } else channel.pixelBounds = { x0: left, y0: top, x1: right, y1: bottom };
       } else if (channel.ortho) { channel.expanded.rect(left - r, top, width + 2 * r, height); channel.expanded.rect(left, top - r, width, height + 2 * r); }
       else channel.expanded.rect(left - r, top - r, width + 2 * r, height + 2 * r);
-      this.mark(channel, left, top, right, bottom);
+      this.mark(channel, left, top, right, bottom, r + 2);
       const box = channel.bounds;
       if (box) {
         if (left < box.x0) box.x0 = left;
@@ -553,13 +556,15 @@ export class UnitContours {
         s.globalCompositeOperation = 'source-atop';
         for (const p of pieces) s.drawImage(join, p.x, p.y, p.w, p.h, p.x - box.x, p.y - box.y, p.w, p.h);
       }
-      // destination-in reaches the whole surface: clip once to all pieces.
-      s.save(); s.beginPath();
-      for (const p of pieces) s.rect(p.x - box.x, p.y - box.y, p.w, p.h);
-      s.clip();
+      // destination-in reaches the whole surface: scissor-clip per piece so Skia
+      // stays on its fast axis-aligned clip path instead of building a compound clip mask.
       s.globalCompositeOperation = 'destination-in';
-      s.drawImage(canvas, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
-      s.restore();
+      for (const p of pieces) {
+        const x = p.x - box.x, y = p.y - box.y;
+        s.save(); s.beginPath(); s.rect(x, y, p.w, p.h); s.clip();
+        s.drawImage(canvas, p.x, p.y, p.w, p.h, x, y, p.w, p.h);
+        s.restore();
+      }
     }
     s.globalCompositeOperation = 'source-over';
     for (const p of pieces) c.drawImage(scratch, p.x - box.x, p.y - box.y, p.w, p.h, p.x, p.y, p.w, p.h);
