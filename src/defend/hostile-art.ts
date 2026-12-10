@@ -111,15 +111,16 @@ export function drawHostileMarks({ c, px }: Brush, e: Enemy, { x, y, s }: { x: n
   }
   if (e.slash) {
     // Rasterize the same broad crescent silhouette as the soldiers' sword trail.
-    // Merge contiguous horizontal runs whenever rects align to whole screen
-    // pixels (or are opaque) so translucent fractional-zoom seams stay identical.
+    // Merge contiguous horizontal runs only when every rect edge lands on a
+    // whole screen pixel: under a fractional zoom or camera offset, even
+    // opaque neighbours leave anti-aliased seams that a merged run would fill.
     const size = Math.max(1, Math.round(px * .08)), r = px * 1.6;
     const minR = r * .72, midR = r * .93;
     const min2Lo = minR * minR * (1 - 1e-12), max2Hi = r * r * (1 + 1e-12);
     const ex = e.x * px, ey = e.y * px, dx = e.slash.dx, dy = e.slash.dy;
     const alpha = Math.min(1, e.slash.t / .2);
     const m = c.getTransform?.();
-    const mergeRuns = alpha >= 1 || !m || (m.b === 0 && m.c === 0 && Number.isInteger(m.a) && Number.isInteger(m.d) && Number.isInteger(m.e) && Number.isInteger(m.f));
+    const mergeRuns = !m || (m.b === 0 && m.c === 0 && Number.isInteger(m.a) && Number.isInteger(m.d) && Number.isInteger(m.e) && Number.isInteger(m.f));
     c.save(); c.globalAlpha = alpha;
     let lastFill = "";
     for (let uy = -r; uy <= r; uy += size) {

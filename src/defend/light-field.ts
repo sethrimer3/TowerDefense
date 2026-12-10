@@ -182,9 +182,7 @@ export class LightField {
       if (gx1 - 1 > maxX) maxX = gx1 - 1;
       for (let gx = gx0, o = gy * FIELD_W + gx0; gx < gx1; gx++, o++) {
         const dx = (gx + 0.5) / RES - x;
-        const d2 = dx * dx + dy2;
-        if (d2 >= reach2) continue;
-        const step = (Math.sqrt(d2) * scale) | 0;
+        const step = (Math.sqrt(dx * dx + dy2) * scale) | 0;
         if (step >= TORCH_STEPS) continue;
         const l = step * 4;
         if (stamp[o] !== frame) {
