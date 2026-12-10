@@ -162,32 +162,157 @@ export function drawFireballs(c: Ctx, px: number, sim: DefendSim, reduced = fals
  * down over its last second. */
 const strength = (b: Blaze) => Math.min(1, b.t / 0.2) * Math.min(1, (b.life - b.t) / 1.2);
 
+/** Reusable visible-blaze list so zoomed-in culling allocates nothing per frame. */
+const visibleBlazes: Blaze[] = [];
+
 /** Every patch of burning ground: the scorch and embers, then the flames. */
 export function drawBlazes(c: Ctx, px: number, sim: DefendSim) {
-  for (const b of sim.blazes) drawCachedScorch(c, px, b, sim.time);
-  for (const b of sim.blazes) drawTongues(c, px, b, sim.time);
+  const blazes = sim.blazes;
+  if (!blazes.length) return;
+  const m = c.getTransform?.();
+  const cw = c.canvas?.width ?? 0, ch = c.canvas?.height ?? 0;
+  let list: readonly Blaze[] = blazes;
+  if (m && m.b === 0 && m.c === 0 && cw > 0 && ch > 0 && (m.a !== 1 || m.d !== 1 || m.e !== 0 || m.f !== 0)) {
+    visibleBlazes.length = 0;
+    const invA = Math.abs(m.a) || 1, invD = Math.abs(m.d) || 1;
+    const padX = 4 / invA, padY = 4 / invD;
+    const minX = (m.a > 0 ? -m.e / m.a : (cw - m.e) / m.a) - padX;
+    const maxX = (m.a > 0 ? (cw - m.e) / m.a : -m.e / m.a) + padX;
+    const minY = (m.d > 0 ? -m.f / m.d : (ch - m.f) / m.d) - padY;
+    const maxY = (m.d > 0 ? (ch - m.f) / m.d : -m.f / m.d) + padY;
+    for (let i = 0; i < blazes.length; i++) {
+      const b = blazes[i];
+      const padH = (b.r + 1.5) * px;
+      const bx = b.x * px, by = b.y * px;
+      if (bx + padH < minX || bx - padH > maxX || by + padH < minY || by - (b.r + 3) * px > maxY) continue;
+      visibleBlazes.push(b);
+    }
+    list = visibleBlazes;
+  }
+  const now = sim.time;
+  for (let i = 0; i < list.length; i++) drawCachedScorch(c, px, list[i], now);
+  for (let i = 0; i < list.length; i++) drawTongues(c, px, list[i], now);
+  visibleBlazes.length = 0;
 }
+
+type ScorchCache = {
+  layoutKey: string;
+  canvas: HTMLCanvasElement;
+  off: Ctx;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  darkAsh: Int32Array;
+  lightAsh: Int32Array;
+  embers: Int32Array; // [ax, ay, rx, ry, rw, rh, ...]
+  lastPulse: number;
+  lastK: number;
+  lastAshAlpha: number;
+};
 
 /** Scorch pixels change at eight Hz, with full brightness for most of a
  * blaze's life. Bake at the actual screen scale to preserve every rounded
- * pixel edge, including fractional scales. One recyclable sprite per blaze. */
-const scorchSprites = new WeakMap<Blaze, { key: string; canvas: HTMLCanvasElement; x: number; y: number }>();
+ * pixel edge, including fractional scales. One recyclable sprite per blaze,
+ * with static ash/ember layout cached so 8 Hz updates repaint only embers. */
+const scorchSprites = new WeakMap<Blaze, ScorchCache>();
 function drawCachedScorch(c: Ctx, px: number, b: Blaze, now: number) {
   const cx = Math.round(b.x * ART), cy = Math.round(b.y * ART), r = Math.ceil(b.r * ART);
-  const key = `${px}:${cx}:${cy}:${b.r}:${b.seed}:${Math.floor(now * 8)}:${strength(b)}`;
+  const layoutKey = `${px}:${cx}:${cy}:${b.r}:${b.seed}`;
+  const pulse = Math.floor(now * 8);
+  const k = strength(b);
   let sprite = scorchSprites.get(b);
-  if (!sprite || sprite.key !== key) {
-    const x = Math.round((cx - r) * px / ART), y = Math.round((cy - r) * px / ART);
-    const w = Math.max(1, Math.round((cx + r + 1) * px / ART) - x);
-    const h = Math.max(1, Math.round((cy + r + 1) * px / ART) - y);
+  if (!sprite || sprite.layoutKey !== layoutKey) {
+    const x = Math.round(((cx - r) * px) / ART), y = Math.round(((cy - r) * px) / ART);
+    const w = Math.max(1, Math.round(((cx + r + 1) * px) / ART) - x);
+    const h = Math.max(1, Math.round(((cy + r + 1) * px) / ART) - y);
     const canvas = sprite?.canvas ?? document.createElement('canvas');
-    canvas.width = w; canvas.height = h;
-    const off = canvas.getContext('2d', { willReadFrequently: true })!;
-    off.translate(-x, -y);
-    drawScorched(off, px, b, now);
-    sprite = { key, canvas, x, y }; scorchSprites.set(b, sprite);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+    const off = sprite?.off ?? canvas.getContext('2d')!;
+    const R = b.r * ART;
+    const darkAsh: number[] = [], lightAsh: number[] = [], embers: number[] = [];
+    for (let ay = -r; ay <= r; ay++) {
+      const py0 = Math.round(((cy + ay) * px) / ART);
+      const ph = Math.round(((cy + ay + 1) * px) / ART) - py0;
+      const ry = py0 - y;
+      const ay2 = ay * ay * 1.2;
+      for (let ax = -r; ax <= r; ax++) {
+        const d = Math.sqrt(ax * ax + ay2) / R;
+        const edge = d + (hash01(b.seed, ax, ay, 1) - 0.5) * 0.35;
+        if (edge > 1) continue;
+        const hval = hash01(b.seed, ax, ay);
+        const px0 = Math.round(((cx + ax) * px) / ART);
+        const pw = Math.round(((cx + ax + 1) * px) / ART) - px0;
+        const rx = px0 - x;
+        if (hval < 0.08 * (1 - d) + 0.03 && edge < 0.8) {
+          embers.push(ax, ay, rx, ry, pw, ph);
+        } else if (hval < 0.75 - edge * 0.45) {
+          if (edge < 0.55) darkAsh.push(rx, ry, pw, ph);
+          else lightAsh.push(rx, ry, pw, ph);
+        }
+      }
+    }
+    sprite = {
+      layoutKey,
+      canvas,
+      off,
+      x,
+      y,
+      w,
+      h,
+      darkAsh: Int32Array.from(darkAsh),
+      lightAsh: Int32Array.from(lightAsh),
+      embers: Int32Array.from(embers),
+      lastPulse: -1,
+      lastK: -1,
+      lastAshAlpha: -1,
+    };
+    scorchSprites.set(b, sprite);
+  }
+  if (sprite.lastPulse !== pulse || sprite.lastK !== k) {
+    paintScorchCache(sprite, b.seed, pulse, k);
   }
   c.drawImage(sprite.canvas, sprite.x, sprite.y);
+}
+
+/** Paints `sprite.canvas` from its precomputed pairwise-disjoint integer rects.
+ * When ash opacity is unchanged (steady burn), only the few ember rects are
+ * cleared and repainted in place. */
+function paintScorchCache(s: ScorchCache, seed: number, pulse: number, k: number) {
+  const { off, darkAsh, lightAsh, embers } = s;
+  const ashAlpha = 0.65 * Math.max(0.3, k);
+  const emberAlpha = Math.max(0.35, k);
+  off.setTransform(1, 0, 0, 1, 0, 0);
+  if (ashAlpha !== s.lastAshAlpha) {
+    off.clearRect(0, 0, s.w, s.h);
+    off.globalAlpha = ashAlpha;
+    if (darkAsh.length) {
+      off.fillStyle = "#1a0f0a";
+      for (let i = 0; i < darkAsh.length; i += 4) off.fillRect(darkAsh[i], darkAsh[i + 1], darkAsh[i + 2], darkAsh[i + 3]);
+    }
+    if (lightAsh.length) {
+      off.fillStyle = "#2e2018";
+      for (let i = 0; i < lightAsh.length; i += 4) off.fillRect(lightAsh[i], lightAsh[i + 1], lightAsh[i + 2], lightAsh[i + 3]);
+    }
+    s.lastAshAlpha = ashAlpha;
+  } else {
+    for (let i = 0; i < embers.length; i += 6) off.clearRect(embers[i + 2], embers[i + 3], embers[i + 4], embers[i + 5]);
+  }
+  if (embers.length) {
+    const dimColor = k > 0.5 ? FLAME[2] : FLAME[1];
+    const brightColor = k > 0.5 ? FLAME[3] : FLAME[2];
+    off.globalAlpha = emberAlpha;
+    let last = "";
+    for (let i = 0; i < embers.length; i += 6) {
+      const color = hash01(seed, embers[i], embers[i + 1], pulse) < 0.3 ? brightColor : dimColor;
+      if (color !== last) { off.fillStyle = color; last = color; }
+      off.fillRect(embers[i + 2], embers[i + 3], embers[i + 4], embers[i + 5]);
+    }
+  }
+  off.globalAlpha = 1;
+  s.lastPulse = pulse;
+  s.lastK = k;
 }
 
 /** One art pixel at (ax, ay) (in `ART`ths of a cell), snapped to the screen. */
@@ -196,32 +321,18 @@ function dot(c: Ctx, px: number, ax: number, ay: number, w = 1, h = 1) {
   c.fillRect(x, y, Math.round(((ax + w) * px) / ART) - x, Math.round(((ay + h) * px) / ART) - y);
 }
 
-/** The scorched patch, dithered thinner toward its ragged edge, with embers
- * glowing and dimming across it. */
-function drawScorched(c: Ctx, px: number, b: Blaze, now: number) {
-  const k = strength(b);
-  const R = b.r * ART, cx = Math.round(b.x * ART), cy = Math.round(b.y * ART);
-  const r = Math.ceil(R);
-  const pulse = Math.floor(now * 8);
-  for (let ay = -r; ay <= r; ay++)
-    for (let ax = -r; ax <= r; ax++) {
-      const d = Math.sqrt(ax * ax + ay * ay * 1.2) / R;
-      const edge = d + (hash01(b.seed, ax, ay, 1) - 0.5) * 0.35;
-      if (edge > 1) continue;
-      const h = hash01(b.seed, ax, ay);
-      if (h < 0.08 * (1 - d) + 0.03 && edge < 0.8) {
-        // An ember: bright while the fire is high, flaring now and then.
-        const flare = hash01(b.seed, ax, ay, pulse) < 0.3;
-        c.fillStyle = k > 0.5 ? FLAME[flare ? 3 : 2] : FLAME[flare ? 2 : 1];
-        c.globalAlpha = Math.max(0.35, k);
-      } else if (h < 0.75 - edge * 0.45) {
-        c.fillStyle = edge < 0.55 ? "#1a0f0a" : "#2e2018";
-        c.globalAlpha = 0.65 * Math.max(0.3, k);
-      } else continue;
-      dot(c, px, cx + ax, cy + ay);
-    }
-  c.globalAlpha = 1;
-}
+type TongueCache = {
+  key: string;
+  rates: Float64Array;
+  offsets: Float64Array;
+  cycles: Int32Array;
+  axs: Int32Array;
+  ays: Int32Array;
+  baseTalls: Float64Array;
+  smokeDxs: Int8Array;
+};
+
+const tongueCaches = new WeakMap<Blaze, TongueCache>();
 
 /** Tongues of flame over the patch, each rising and dying back over its
  * own short cycle and springing up somewhere new for the next, with a puff
@@ -229,36 +340,71 @@ function drawScorched(c: Ctx, px: number, b: Blaze, now: number) {
 function drawTongues(c: Ctx, px: number, b: Blaze, now: number) {
   const k = strength(b);
   const n = Math.round((8 + b.r * 10) * k);
+  if (n <= 0) return;
   const R = b.r * ART * 0.8;
+  const key = `${b.x}:${b.y}:${b.r}:${b.seed}`;
+  let tc = tongueCaches.get(b);
+  if (!tc || tc.key !== key || tc.rates.length < n) {
+    const cap = Math.max(n, Math.round(8 + b.r * 10));
+    const rates = new Float64Array(cap), offsets = new Float64Array(cap);
+    const cycles = new Int32Array(cap);
+    cycles.fill(-2147483648);
+    for (let i = 0; i < cap; i++) {
+      rates[i] = 1.6 + hash01(b.seed, i, 7) * 1.4;
+      offsets[i] = hash01(b.seed, i, 8);
+    }
+    tc = {
+      key,
+      rates,
+      offsets,
+      cycles,
+      axs: new Int32Array(cap),
+      ays: new Int32Array(cap),
+      baseTalls: new Float64Array(cap),
+      smokeDxs: new Int8Array(cap),
+    };
+    tongueCaches.set(b, tc);
+  }
+  const bxArt = b.x * ART, byArt = b.y * ART;
+  const { rates, offsets, cycles, axs, ays, baseTalls, smokeDxs } = tc;
+  let lastFill = "";
+  const setFill = (f: string) => { if (f !== lastFill) { c.fillStyle = f; lastFill = f; } };
+  const kScale = 0.5 + 0.5 * k;
   for (let i = 0; i < n; i++) {
-    const rate = 1.6 + hash01(b.seed, i, 7) * 1.4;
-    const phase = now * rate + hash01(b.seed, i, 8);
+    const phase = now * rates[i] + offsets[i];
     const cycle = Math.floor(phase), u = phase - cycle;
-    const a = hash01(b.seed, i, cycle, 9) * Math.PI * 2, rr = Math.sqrt(hash01(b.seed, i, cycle, 10)) * R;
-    const ax = Math.round(b.x * ART + Math.cos(a) * rr), ay = Math.round(b.y * ART + Math.sin(a) * rr * 0.85);
+    if (cycles[i] !== cycle) {
+      cycles[i] = cycle;
+      const a = hash01(b.seed, i, cycle, 9) * Math.PI * 2, rr = Math.sqrt(hash01(b.seed, i, cycle, 10)) * R;
+      axs[i] = Math.round(bxArt + Math.cos(a) * rr);
+      ays[i] = Math.round(byArt + Math.sin(a) * rr * 0.85);
+      baseTalls[i] = 3 + hash01(b.seed, i, cycle, 11) * 5 * (1 - (rr / (R + 1)) * 0.5);
+      smokeDxs[i] = hash01(b.seed, i, cycle, 12) < 0.5 ? -1 : 1;
+    }
+    const ax = axs[i], ay = ays[i];
     // It shoots up, holds, then sinks back.
     const grow = u < 0.3 ? u / 0.3 : 1 - (u - 0.3) / 0.7;
-    const tall = Math.round((3 + hash01(b.seed, i, cycle, 11) * 5 * (1 - (rr / (R + 1)) * 0.5)) * grow * (0.5 + 0.5 * k));
+    const tall = Math.round(baseTalls[i] * grow * kScale);
     if (tall < 1) continue;
     const wide = tall >= 4 ? 2 : 1;
     // A dark foot, then the flame cooling toward its tip.
-    c.fillStyle = FLAME[0];
+    setFill(FLAME[0]);
     dot(c, px, ax - (wide === 2 ? 1 : 0), ay, wide + 1, 1);
     for (let h = 1; h <= tall; h++) {
       const heat = 1 - h / (tall + 1);
-      c.fillStyle = FLAME[h === 1 ? 1 : heat > 0.6 ? 3 : heat > 0.3 ? 2 : 1];
+      setFill(FLAME[h === 1 ? 1 : heat > 0.6 ? 3 : heat > 0.3 ? 2 : 1]);
       const w = h > tall - 1 ? 1 : wide;
       // The tip licks to one side as it sways.
       const sway = h === tall && tall > 2 ? (Math.sin(now * 9 + i) > 0 ? 1 : 0) : 0;
       dot(c, px, ax + sway - (w === 2 ? 1 : 0), ay - h, w, 1);
     }
     if (tall >= 4) {
-      c.fillStyle = FLAME[4];
+      setFill(FLAME[4]);
       dot(c, px, ax, ay - 2);
     }
     if (tall >= 3 && u > 0.5) {
-      c.fillStyle = SMOKE;
-      dot(c, px, ax + (hash01(b.seed, i, cycle, 12) < 0.5 ? -1 : 1), ay - tall - 1 - Math.round((u - 0.5) * 6));
+      setFill(SMOKE);
+      dot(c, px, ax + smokeDxs[i], ay - tall - 1 - Math.round((u - 0.5) * 6));
     }
   }
 }
