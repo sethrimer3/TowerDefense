@@ -29,6 +29,14 @@ const rgb = (palette: readonly string[]) => palette.map((hex) => [1, 3, 5].map((
 const TONES = { light: rgb(WOOD_PALETTE), stained: rgb(STAINED_PALETTE) };
 type Tone = keyof typeof TONES;
 const boards = new Map<string, string>();
+const grains = new Map<boolean, Uint8Array>();
+
+/** The wide or tall board's grain, art pixels in wide order: both tones share it. */
+function grain(tall: boolean): Uint8Array {
+  let flat = grains.get(tall);
+  if (!flat) grains.set(tall, flat = drawWood(BOARD_LONG, BOARD_SHORT, woodSeed(tall ? "tall" : "wide"), true));
+  return flat;
+}
 
 /** One of the four boards (wide or tall, light or stained) as a PNG data URL, `scale` device pixels to an art pixel. */
 function boardUrl(tall: boolean, tone: Tone, scale: number): string {
@@ -36,7 +44,7 @@ function boardUrl(tall: boolean, tone: Tone, scale: number): string {
   const hit = boards.get(key);
   if (hit) return hit;
   const w = tall ? BOARD_SHORT : BOARD_LONG, h = tall ? BOARD_LONG : BOARD_SHORT;
-  const flat = drawWood(BOARD_LONG, BOARD_SHORT, woodSeed(tall ? "tall" : "wide"), true);
+  const flat = grain(tall);
   const colours = TONES[tone];
   const canvas = document.createElement("canvas");
   canvas.width = w * scale;
@@ -44,18 +52,20 @@ function boardUrl(tall: boolean, tone: Tone, scale: number): string {
   const g = canvas.getContext("2d");
   if (!g) return "";
   const image = g.createImageData(canvas.width, canvas.height);
-  const data = image.data;
-  for (let y = 0; y < canvas.height; y++) {
-    const ay = Math.floor(y / scale);
-    for (let x = 0; x < canvas.width; x++) {
-      const ax = Math.floor(x / scale);
-      const c = colours[tall ? flat[ax * BOARD_LONG + ay] : flat[ay * BOARD_LONG + ax]];
-      const o = (y * canvas.width + x) * 4;
-      data[o] = c[0];
-      data[o + 1] = c[1];
-      data[o + 2] = c[2];
-      data[o + 3] = 255;
+  // One art pixel's colour as a whole RGBA word, written `scale` times along
+  // a row; each art row's device rows are copies of its first.
+  const words = new Uint32Array(image.data.buffer);
+  const big = new Uint8Array(new Uint32Array([1]).buffer)[0] === 0;
+  const packed = colours.map(([r, gg, b]) => big ? ((r << 24) | (gg << 16) | (b << 8) | 255) >>> 0 : ((255 << 24) | (b << 16) | (gg << 8) | r) >>> 0);
+  const rowWords = canvas.width;
+  for (let ay = 0; ay < h; ay++) {
+    const first = ay * scale * rowWords;
+    for (let ax = 0; ax < w; ax++) {
+      const word = packed[tall ? flat[ax * BOARD_LONG + ay] : flat[ay * BOARD_LONG + ax]];
+      const at = first + ax * scale;
+      for (let k = 0; k < scale; k++) words[at + k] = word;
     }
+    for (let k = 1; k < scale; k++) words.copyWithin(first + k * rowWords, first, first + rowWords);
   }
   g.putImageData(image, 0, 0);
   const url = canvas.toDataURL("image/png");

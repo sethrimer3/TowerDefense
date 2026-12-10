@@ -103,12 +103,18 @@ export class LoadingScreen {
     this.showRetry();
   }
 
-  fail() {
+  /** Gives up on this start, showing `code` (see `bootErrorCode`) under the label. */
+  fail(code = "") {
     if (!this.root.isConnected) return;
     cancelAnimationFrame(this.frame);
     this.root.setAttribute("aria-label", "Unable to load the game. Try again.");
     const label = this.root.querySelector<HTMLElement>(".loading-label");
     if (label) label.textContent = "Unable to load game";
+    const shown = this.root.querySelector<HTMLElement>(".loading-error");
+    if (shown) {
+      shown.textContent = code;
+      shown.hidden = !code;
+    }
     this.bricks.hidden = true;
     this.showRetry();
   }

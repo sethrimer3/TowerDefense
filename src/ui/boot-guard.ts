@@ -25,3 +25,13 @@ export function mayAutoReload(storage: Pick<Storage, "getItem" | "setItem"> | nu
     return false;
   }
 }
+
+const CODES = { download: "D", stall: "S", start: "E" } as const;
+
+/** The short code under "Unable to load game": which step failed, the build,
+ * and the error's own words, so a screenshot says what broke. */
+export function bootErrorCode(step: keyof typeof CODES, error: unknown, commit: string): string {
+  const detail = error instanceof Error ? `${error.name}: ${error.message}` : error == null ? "" : String(error);
+  const line = detail.replace(/\s+/g, " ").trim().slice(0, 160);
+  return `Error ${CODES[step]}-${commit.slice(0, 7)}${line ? ` · ${line}` : ""}`;
+}
