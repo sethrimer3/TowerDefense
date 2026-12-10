@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { within, mayAutoReload, RETRY_GAP_MS } from "../src/ui/boot-guard.ts";
+import { within, mayAutoReload, RETRY_GAP_MS, bootErrorCode } from "../src/ui/boot-guard.ts";
 
 test("within passes on a value that arrives in time", async () => {
   assert.equal(await within(Promise.resolve(7), 1000, 0), 7);
@@ -22,4 +22,11 @@ test("mayAutoReload reloads once per gap, then leaves it to the button", () => {
   assert.equal(mayAutoReload(storage, 1_000_000 + RETRY_GAP_MS + 1), true);
   assert.equal(mayAutoReload(null, 0), false);
   assert.equal(mayAutoReload({ getItem: () => { throw new Error("blocked"); }, setItem: () => {} }, 0), false);
+});
+
+test("bootErrorCode names the step, the build and the error's words", () => {
+  assert.equal(bootErrorCode("start", new TypeError("x is undefined"), "73e30f27abc"), "Error E-73e30f2 · TypeError: x is undefined");
+  assert.equal(bootErrorCode("stall", null, "dev"), "Error S-dev");
+  assert.equal(bootErrorCode("download", "Failed to fetch\n  dynamically imported module", "abc").length < 200, true);
+  assert.match(bootErrorCode("download", "a\n  b", "abc"), /· a b$/);
 });

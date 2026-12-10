@@ -71,6 +71,20 @@
   right: calc(24px + env(safe-area-inset-right, 0px));
   bottom: calc(66px + env(safe-area-inset-bottom, 0px));
 }
+.loading-error {
+  position: absolute;
+  left: calc(24px + env(safe-area-inset-left, 0px));
+  right: calc(24px + env(safe-area-inset-right, 0px));
+  bottom: calc(124px + env(safe-area-inset-bottom, 0px));
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: right;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+  text-shadow: 0 2px #0b0706, 0 0 8px #000;
+}
 .reduce-motion .loading-dots span { animation: none; visibility: visible; }
 @media (prefers-reduced-motion: reduce) {
   .loading-dots span { animation: none; visibility: visible; }
