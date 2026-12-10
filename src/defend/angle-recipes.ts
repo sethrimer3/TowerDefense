@@ -6,7 +6,7 @@
 import { ART } from "./art-scale.ts";
 import { Model, type Ramp, type Render, mix, render, shade } from "./angle-blocks.ts";
 import {
-  FENCE_POST, FENCE_RAIL, R, accent, deckRamp, flatRoof, barrel, battlements, brick, cone, crate, cylinder, decors, dome, door, earth, flag, gableRoof, glow, glyph, ground, haystack, hipRoof,
+  FENCE_POST, FENCE_RAIL, R, accent, deckRamp, flatRoofDeck, barrel, battlements, brick, cone, crate, cylinder, decors, dome, door, earth, flag, gableRoof, glow, glyph, ground, haystack, hipRoof,
   ROOF_PITCH, onRow, plain, planks, rack, ramp, roofing, rounded, roundBattlements, shedRoof, slit, stone, table, target, tent, timbered, walls, window, yardFence, type Decor, type Slope,
 } from "./angle-parts.ts";
 import { hash } from "./grid.ts";
@@ -23,15 +23,33 @@ export type Lot = { m: Model; x0: number; y0: number; x1: number; y1: number; lo
 /** Where the hall being built wears its crest: a point on the screen, in
  * art pixels from the lot's top left before its depth is added, and on a
  * flat roof how wide the deck it is painted on is (`room`). */
-let crestAt: { x: number; y: number; room?: number } | null = null;
-/** A flat roof (`flatRoof`) on walls `zw` high over the box, its crest
- * painted in the middle of its deck, the largest deck on the lot winning;
- * returns the parapet's top. */
+let crestAt: { x: number; y: number; room?: number; deck?: number } | null = null;
+/** A flat roof (`flatRoofDeck`) on walls `zw` high over the box, its crest
+ * painted in the middle of what shows of its deck (`angledBase` finds it
+ * in the render), the largest deck on the lot winning; returns the
+ * parapet's top. */
 function flatTop(lot: Lot, x0: number, y0: number, x1: number, y1: number, zw: number, roof: Ramp, parapet = R.stone) {
-  const { m } = lot, top = flatRoof(m, x0, y0, x1, y1, zw, deckRamp(roof), m.surface(stone(parapet, () => -1, lot.seed + 7)));
+  const { m } = lot, { top, deck } = flatRoofDeck(m, x0, y0, x1, y1, zw, deckRamp(roof), m.surface(stone(parapet, () => -1, lot.seed + 7)));
   const room = Math.min(x1 - x0, y1 - y0) - 1;
-  if (!crestAt?.room || room > crestAt.room) crestAt = { x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2 - (zw + 1), room };
+  if (!crestAt?.room || room > crestAt.room) crestAt = { x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2 - (zw + 2), room, deck };
   return top;
+}
+
+/** The middle of the pixels of `r` that surface `deck` drew (the part of
+ * a flat roof's deck the parapet and anything standing on it leave
+ * showing), in its pixels, and the shorter side of their box; null for none. */
+function deckShown(r: Render, deck: number): { x: number; y: number; room: number } | null {
+  if (!r.from) return null;
+  let x0 = r.w, y0 = r.h, x1 = -1, y1 = -1;
+  for (let y = 0; y < r.h; y++)
+    for (let x = 0; x < r.w; x++)
+      if (r.from[y * r.w + x] === deck) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+  return x1 < 0 ? null : { x: (x0 + x1 + 1) / 2, y: (y0 + y1 + 1) / 2, room: Math.min(x1 - x0, y1 - y0) + 1 };
 }
 type Recipe = (lot: Lot) => void;
 
@@ -588,8 +606,10 @@ function angledBase(kind: string, cw: number, ch: number, look: string): Render 
     crestAt = null;
     (RECIPES[kind] ?? ((l: Lot) => hall(l)))(lot);
     r = render(m);
-    const at = crestAt as { x: number; y: number; room?: number } | null;
-    if (at) r.crest = { x: at.x, y: at.y + r.depth, room: at.room };
+    const at = crestAt as { x: number; y: number; room?: number; deck?: number } | null;
+    const shown = at?.deck ? deckShown(r, at.deck) : null;
+    if (shown) r.crest = shown;
+    else if (at) r.crest = { x: at.x, y: at.y + r.depth, room: at.room };
     crestAt = null;
     bases.set(key, r);
   }
