@@ -73,12 +73,20 @@ export class LightField {
   private dyn = [0, 1, 2, 3].map(() => new Float32Array(FIELD_W * FIELD_H));
   private stamp = new Int32Array(FIELD_W * FIELD_H);
   private frame = 0;
+  private dynMinX = FIELD_W;
+  private dynMaxX = -1;
+  private dynMinY = FIELD_H;
+  private dynMaxY = -1;
 
   /** Start a frame: no light yet. */
   clear() {
     this.keep.fill(1);
     for (const ch of this.glow) ch.fill(0);
     this.frame++;
+    this.dynMinX = FIELD_W;
+    this.dynMaxX = -1;
+    this.dynMinY = FIELD_H;
+    this.dynMaxY = -1;
   }
 
   /** Adds a light's pool shifted down `shift` samples (the flame's bob):
@@ -115,14 +123,25 @@ export class LightField {
     }
     const gx0 = Math.max(0, x0 + first),
       gx1 = Math.min(FIELD_W, x0 + last);
+    if (gx0 >= gx1) return;
     // Sample offsets (×8) of rows i and j at the field's column 0.
-    const ki = (i * cols - x0) * 8,
-      kj = j >= 0 ? (j * cols - x0) * 8 : ki;
-    if (j < 0) wj = 0;
+    const ki = (i * cols - x0) * 8;
     let o = gy * FIELD_W + gx0;
-    for (let gx = gx0; gx < gx1; gx++, o++) {
-      const u = ki + gx * 8,
-        v = kj + gx * 8;
+    if (j < 0) {
+      for (let gx = gx0, u = ki + gx0 * 8; gx < gx1; gx++, o++, u += 8) {
+        const a0 = argb[u] * wi,
+          a1 = argb[u + 4] * wi;
+        if (!a0 && !a1) continue;
+        keep[o] *= (1 - d0 * a0) * (1 - d1 * a1);
+        ga[o] += (g0 * a0 + g1 * a1) * 255;
+        gr[o] += g0 * (argb[u + 1] * wi) + g1 * (argb[u + 5] * wi);
+        gg[o] += g0 * (argb[u + 2] * wi) + g1 * (argb[u + 6] * wi);
+        gb[o] += g0 * (argb[u + 3] * wi) + g1 * (argb[u + 7] * wi);
+      }
+      return;
+    }
+    const kj = (j * cols - x0) * 8;
+    for (let gx = gx0, u = ki + gx0 * 8, v = kj + gx0 * 8; gx < gx1; gx++, o++, u += 8, v += 8) {
       const a0 = argb[u] * wi + argb[v] * wj,
         a1 = argb[u + 4] * wi + argb[v + 4] * wj;
       if (!a0 && !a1) continue;
@@ -140,52 +159,86 @@ export class LightField {
   addTorch(x: number, y: number, reach: number, alpha: number) {
     if (reach <= 0 || alpha <= 0) return;
     const [dr, dg, db, da] = this.dyn;
+    const stamp = this.stamp,
+      frame = this.frame;
     const lut = torchLut();
     const gy0 = Math.max(0, Math.floor((y - reach) * RES)),
       gy1 = Math.min(FIELD_H, Math.ceil((y + reach) * RES));
     const scale = TORCH_STEPS / reach,
       reach2 = reach * reach;
+    let minX = this.dynMinX, maxX = this.dynMaxX, minY = this.dynMinY, maxY = this.dynMaxY;
     for (let gy = gy0; gy < gy1; gy++) {
       const dy = (gy + 0.5) / RES - y;
-      if (dy * dy >= reach2) continue;
+      const dy2 = dy * dy;
+      if (dy2 >= reach2) continue;
       // The row's samples within reach.
-      const half = Math.sqrt(reach2 - dy * dy);
+      const half = Math.sqrt(reach2 - dy2);
       const gx0 = Math.max(0, Math.floor((x - half) * RES)),
         gx1 = Math.min(FIELD_W, Math.ceil((x + half) * RES));
-      for (let gx = gx0; gx < gx1; gx++) {
+      if (gx0 >= gx1) continue;
+      if (gy < minY) minY = gy;
+      if (gy > maxY) maxY = gy;
+      if (gx0 < minX) minX = gx0;
+      if (gx1 - 1 > maxX) maxX = gx1 - 1;
+      for (let gx = gx0, o = gy * FIELD_W + gx0; gx < gx1; gx++, o++) {
         const dx = (gx + 0.5) / RES - x;
-        const step = (Math.sqrt(dx * dx + dy * dy) * scale) | 0;
+        const d2 = dx * dx + dy2;
+        if (d2 >= reach2) continue;
+        const step = (Math.sqrt(d2) * scale) | 0;
         if (step >= TORCH_STEPS) continue;
-        const o = gy * FIELD_W + gx;
-        if (this.stamp[o] !== this.frame) {
-          this.stamp[o] = this.frame;
-          dr[o] = dg[o] = db[o] = da[o] = 0;
-        }
         const l = step * 4;
-        da[o] += alpha * lut[l] * 255;
-        dr[o] += alpha * lut[l + 1];
-        dg[o] += alpha * lut[l + 2];
-        db[o] += alpha * lut[l + 3];
+        if (stamp[o] !== frame) {
+          stamp[o] = frame;
+          da[o] = alpha * lut[l] * 255;
+          dr[o] = alpha * lut[l + 1];
+          dg[o] = alpha * lut[l + 2];
+          db[o] = alpha * lut[l + 3];
+        } else {
+          da[o] += alpha * lut[l] * 255;
+          dr[o] += alpha * lut[l + 1];
+          dg[o] += alpha * lut[l + 2];
+          db[o] += alpha * lut[l + 3];
+        }
       }
     }
+    this.dynMinX = minX; this.dynMaxX = maxX; this.dynMinY = minY; this.dynMaxY = maxY;
   }
 
   /** The torches' layer as pixels (see `paintSum`), clamped at once: a
    * torch's pool has no hard edge for a clamp to cut, as a pool cut off by
    * a wall has. */
   paintTorches(out: Uint8ClampedArray) {
-    paintSum(out, this.dyn, 0, this.stamp, this.frame);
+    const out32 = new Uint32Array(out.buffer, out.byteOffset, out.byteLength >>> 2);
+    out32.fill(0);
+    if (this.dynMaxY < this.dynMinY || this.dynMaxX < this.dynMinX) return;
+    const [r, g, b, a] = this.dyn;
+    const stamp = this.stamp, frame = this.frame;
+    const x0 = this.dynMinX, x1 = this.dynMaxX, y0 = this.dynMinY, y1 = this.dynMaxY;
+    for (let gy = y0; gy <= y1; gy++) {
+      let i = gy * FIELD_W + x0, k = i * 4;
+      for (let gx = x0; gx <= x1; gx++, i++, k += 4) {
+        if (stamp[i] !== frame) continue;
+        const al = a[i] < 255 ? a[i] : 255;
+        if (al <= 0) continue;
+        const s = 255 / al;
+        out[k] = (r[i] < 255 ? r[i] : 255) * s;
+        out[k + 1] = (g[i] < 255 ? g[i] : 255) * s;
+        out[k + 2] = (b[i] < 255 ? b[i] : 255) * s;
+        out[k + 3] = al;
+      }
+    }
   }
 
   /** The darkness as pixels: colour `rgb` at `alpha` (0–1) where nothing
    * carved it. */
   paintDark(out: Uint8ClampedArray, rgb: readonly number[], alpha: number) {
     const a0 = Math.round(alpha * 255);
-    const keep = this.keep;
-    for (let i = 0, k = 0; i < keep.length; i++, k += 4) {
-      out[k] = rgb[0];
-      out[k + 1] = rgb[1];
-      out[k + 2] = rgb[2];
+    const keep = this.keep, n = keep.length;
+    const r0 = rgb[0], g0 = rgb[1], b0 = rgb[2];
+    for (let i = 0, k = 0; i < n; i++, k += 4) {
+      out[k] = r0;
+      out[k + 1] = g0;
+      out[k + 2] = b0;
       out[k + 3] = a0 * keep[i];
     }
   }
@@ -200,30 +253,32 @@ export class LightField {
 const MAX_DOUBLINGS = 2;
 
 /** A summed layer (premultiplied, 0–255 a channel) as unpremultiplied
- * pixels, only the samples stamped `frame` when `stamp` is given. `lighter`
- * clamps each channel only once the pools are drawn up to the board, so a
- * saturated sum still spreads full brightness into its edge pixels: where
- * the sum goes past 255 it is painted halved (or quartered, at most `most`
- * doublings), and the
- * number of doublings returned says how many times the drawn-up layer must
- * be added onto itself. */
-function paintSum(out: Uint8ClampedArray, [r, g, b, a]: Float32Array[], most: number, stamp?: Int32Array, frame = 0) {
-  const live = (i: number) => !stamp || stamp[i] === frame;
+ * pixels. `lighter` clamps each channel only once the pools are drawn up
+ * to the board, so a saturated sum still spreads full brightness into its
+ * edge pixels: where the sum goes past 255 it is painted halved (or
+ * quartered, at most `most` doublings), and the number of doublings
+ * returned says how many times the drawn-up layer must be added onto itself. */
+function paintSum(out: Uint8ClampedArray, [r, g, b, a]: Float32Array[], most: number) {
+  const n = a.length;
   let max = 0;
-  if (most) for (let i = 0; i < a.length; i++) if (a[i] > max && live(i)) max = a[i];
+  if (most) for (let i = 0; i < n; i++) { const v = a[i]; if (v > max) max = v; }
   let doublings = 0;
   while (doublings < most && max > 255 << doublings) doublings++;
   const scale = 1 / (1 << doublings);
-  for (let i = 0, k = 0; i < a.length; i++, k += 4) {
-    const al = live(i) ? Math.min(255, a[i] * scale) : 0;
+  const cap = 255 / scale;
+  const out32 = new Uint32Array(out.buffer, out.byteOffset, n);
+  for (let i = 0, k = 0; i < n; i++, k += 4) {
+    const raw = a[i] * scale;
+    const al = raw < 255 ? raw : 255;
     if (al <= 0) {
-      out[k] = out[k + 1] = out[k + 2] = out[k + 3] = 0;
+      out32[i] = 0;
       continue;
     }
     const s = (255 / al) * scale;
-    out[k] = Math.min(255 / scale, r[i]) * s;
-    out[k + 1] = Math.min(255 / scale, g[i]) * s;
-    out[k + 2] = Math.min(255 / scale, b[i]) * s;
+    const rv = r[i], gv = g[i], bv = b[i];
+    out[k] = (rv < cap ? rv : cap) * s;
+    out[k + 1] = (gv < cap ? gv : cap) * s;
+    out[k + 2] = (bv < cap ? bv : cap) * s;
     out[k + 3] = al;
   }
   return doublings;
