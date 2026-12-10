@@ -11,6 +11,7 @@
  * Pure; the symbols are drawn from shapes so they stay crisp at any size. */
 import { rgba } from "./damage-art.ts";
 import { ART_NAMES, artOverride } from "./art-overrides.ts";
+import { ICON_ROWS } from "./icon-rows.ts";
 
 /** Draw the older round crests (`tower-art.ts`'s `crestPixels`) on yarded
  * halls in place of badges: kept as a fallback. */
@@ -286,9 +287,13 @@ const DARK: readonly Ramp[] = [R.black, R.void];
 /** Badge `id`'s symbol as the board shows it: `ICON_PX` square RGBA pixels,
  * the symbol's silhouette in one colour (its largest layer's light tone)
  * with no field, border or rank, its dark details cut through, no outline
- * (the loader adds it). */
+ * (the loader adds it); hand-drawn rows (`ICON_ROWS`) or an artist's
+ * (`icons/<id>`) when there are. */
 export function boardIconPixels(id: string): Uint32Array {
+  const art = artOverride(ART_NAMES.icon(id), ICON_PX, ICON_PX);
+  if (art) return art;
   const d = DESIGNS[id], n = ICON_PX, k = N / n, out = new Uint32Array(n * n);
+  const drawn = ICON_ROWS[id];
   const area = d.layers.map(() => 0);
   const own = new Int16Array(n * n).fill(-1);
   d.layers.forEach((l, i) => {
@@ -297,7 +302,11 @@ export function boardIconPixels(id: string): Uint32Array {
   own.forEach((i) => { if (i >= 0) area[i]++; });
   let best = -1;
   area.forEach((a, i) => { if (!DARK.includes(d.layers[i].r) && (best < 0 || a > area[best])) best = i; });
-  const colour = rgba(best < 0 ? 0xe4e4ec : d.layers[best].r[2]);
+  const colour = rgba(drawn?.colour ?? (best < 0 ? 0xe4e4ec : d.layers[best].r[2]));
+  if (drawn) {
+    drawn.rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "#" && x < n && y < n) out[y * n + x] = colour; }));
+    return out;
+  }
   own.forEach((i, j) => { if (i >= 0 && !DARK.includes(d.layers[i].r)) out[j] = colour; });
   return out;
 }
