@@ -234,6 +234,10 @@ export const deckRamp = (r: Ramp): Ramp => [mix(r[0], 0x5a5852, 0.4), mix(r[1], 
  * parapet in the parapet's shadow, and round its edge a parapet of
  * `parapet` one block higher. Returns the parapet's top. */
 export function flatRoof(m: Model, x0: number, y0: number, x1: number, y1: number, zw: number, deck: Ramp, parapet: number): number {
+  return flatRoofDeck(m, x0, y0, x1, y1, zw, deck, parapet).top;
+}
+/** `flatRoof`, also giving the deck's surface (to find where it shows). */
+export function flatRoofDeck(m: Model, x0: number, y0: number, x1: number, y1: number, zw: number, deck: Ramp, parapet: number): { top: number; deck: number } {
   const s = m.surface((x, y, _z, face) => {
     if (face !== "top") return deck[1];
     if (x === x0 + 1 || y === y0 + 1) return deck[1];
@@ -243,7 +247,7 @@ export function flatRoof(m: Model, x0: number, y0: number, x1: number, y1: numbe
   });
   m.box(x0 + 1, y0 + 1, zw + 1, x1 - 1, y1 - 1, zw + 1, s);
   for (const [a, b, c, d] of [[x0, y0, x1, y0], [x0, y1, x1, y1], [x0, y0, x0, y1], [x1, y0, x1, y1]]) m.box(a, b, zw + 1, c, d, zw + 2, parapet);
-  return zw + 2;
+  return { top: zw + 2, deck: s };
 }
 
 /** A gable roof, rising one block for every two in (`ROOF_PITCH`), over the box (x0, y0)–(x1, y1) from height `zw`
