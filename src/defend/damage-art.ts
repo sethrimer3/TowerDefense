@@ -431,10 +431,27 @@ export const maskMode = () => mask;
 type SpriteInfo = { body: HTMLCanvasElement; rim: HTMLCanvasElement; w: number; h: number; width: number };
 const spriteInfo = new WeakMap<HTMLCanvasElement, SpriteInfo>();
 
+type Uploaded = { c: CanvasRenderingContext2D; img: ImageData; u32: Uint32Array; data: Uint8ClampedArray; w: number; h: number; version: number };
+const uploaded = new WeakMap<HTMLCanvasElement, Uploaded>();
+
+/** RGBA bytes and monotonic paint version for a canvas filled by `spriteCanvas`. */
+export function spritePixels(cv: object): Readonly<{ data: Uint8ClampedArray; w: number; h: number; version: number }> | undefined {
+  return uploaded.get(cv as HTMLCanvasElement);
+}
+
 function upload(px: Uint32Array, w: number, h: number, cv = document.createElement("canvas")) {
-  cv.width = w; cv.height = h;
-  const c = cv.getContext("2d")!, img = c.createImageData(w, h);
-  new Uint32Array(img.data.buffer).set(px); c.putImageData(img, 0, 0);
+  let u = uploaded.get(cv);
+  if (!u || u.w !== w || u.h !== h || cv.width !== w || cv.height !== h) {
+    if (cv.width !== w) cv.width = w;
+    if (cv.height !== h) cv.height = h;
+    const c = cv.getContext("2d")!, img = c.createImageData(w, h);
+    u = { c, img, u32: new Uint32Array(img.data.buffer), data: img.data, w, h, version: (u?.version ?? 0) + 1 };
+    uploaded.set(cv, u);
+  } else {
+    u.version++;
+  }
+  u.u32.set(px);
+  u.c.putImageData(u.img, 0, 0);
   return cv;
 }
 
