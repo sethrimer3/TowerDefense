@@ -9,7 +9,7 @@ import { inkPart, orthogonal } from "./outline-corners.ts";
 type Ctx = CanvasRenderingContext2D;
 type Stroke = { path: Path2D; width: number; cap: CanvasLineCap; join: CanvasLineJoin; miter: number; radius?: number; filled?: boolean };
 type Bounds = { x0: number; y0: number; x1: number; y1: number };
-type PixelRow = { y: number; h: number; radius: number; spans: [number, number][]; sorted: boolean };
+type PixelRow = { y: number; h: number; radius: number; spans: number[]; sorted: boolean };
 type Box = { x: number; y: number; w: number; h: number };
 /** The part of a scratch canvas that may hold paint: null when clear. */
 type Held = Box | null;
@@ -17,11 +17,70 @@ type Held = Box | null;
 type Cells = { on: Uint8Array; cols: number; rows: number; any: boolean };
 const CELL = 64;
 /** `ortho`: the contour reaches out edge to edge only, no corners (`outline-corners.ts`). */
-type Channel = { ortho: boolean; held: Held; cells?: Cells; pixels: Path2D[]; pixelRows: Map<string, PixelRow>; pixelBounds: Bounds | null; radius: number; unbounded: boolean; mergePixels: boolean; bounds: Bounds | null; faded: boolean; rectangles: Path2D; expanded: Path2D; path: Path2D; strokes: Map<string, Stroke>; canvas: HTMLCanvasElement; c: Ctx };
+type Channel = { ortho: boolean; held: Held; cells?: Cells; pixels: Path2D[]; pixelRows: Map<string, PixelRow>; lastRow: PixelRow | null; pixelBounds: Bounds | null; radius: number; unbounded: boolean; mergePixels: boolean; bounds: Bounds | null; faded: boolean; rectangles: Path2D; expanded: Path2D; path: Path2D; strokes: Map<string, Stroke>; canvas: HTMLCanvasElement; c: Ctx };
+const ctxCache = new WeakMap<HTMLCanvasElement, Ctx>();
+function ctxOf(cv: HTMLCanvasElement): Ctx {
+  let c = ctxCache.get(cv);
+  if (!c) { c = cv.getContext('2d')!; ctxCache.set(cv, c); }
+  return c;
+}
+/** In-place sort of flat `[x0, x1, ...]` pairs by `x0` ascending. */
+function sortSpans(spans: number[]) {
+  const n = spans.length >> 1;
+  if (n <= 1) return;
+  if (n <= 32) {
+    for (let i = 2; i < spans.length; i += 2) {
+      const k0 = spans[i], k1 = spans[i + 1];
+      let j = i - 2;
+      while (j >= 0 && spans[j] > k0) {
+        spans[j + 2] = spans[j]; spans[j + 3] = spans[j + 1];
+        j -= 2;
+      }
+      spans[j + 2] = k0; spans[j + 3] = k1;
+    }
+    return;
+  }
+  const sort = (lo: number, hi: number) => {
+    while (lo < hi) {
+      if (hi - lo <= 16) {
+        for (let i = lo + 1; i <= hi; i++) {
+          const k0 = spans[i * 2], k1 = spans[i * 2 + 1];
+          let j = i - 1;
+          while (j >= lo && spans[j * 2] > k0) {
+            spans[(j + 1) * 2] = spans[j * 2]; spans[(j + 1) * 2 + 1] = spans[j * 2 + 1];
+            j--;
+          }
+          spans[(j + 1) * 2] = k0; spans[(j + 1) * 2 + 1] = k1;
+        }
+        return;
+      }
+      const mid = (lo + hi) >> 1;
+      const p = spans[mid * 2];
+      let i = lo, j = hi;
+      while (i <= j) {
+        while (spans[i * 2] < p) i++;
+        while (spans[j * 2] > p) j--;
+        if (i <= j) {
+          const a0 = spans[i * 2], a1 = spans[i * 2 + 1];
+          spans[i * 2] = spans[j * 2]; spans[i * 2 + 1] = spans[j * 2 + 1];
+          spans[j * 2] = a0; spans[j * 2 + 1] = a1;
+          i++; j--;
+        }
+      }
+      if (j - lo < hi - i) { if (lo < j) sort(lo, j); lo = i; }
+      else { if (i < hi) sort(i, hi); hi = j; }
+    }
+  };
+  sort(0, n - 1);
+}
 export class UnitContours {
   private channels = new Map<string, Channel>();
   private ink: string | undefined;
-  private matrix = new DOMMatrix();
+  private activeChannel: Channel | undefined;
+  private ma = 1; private mb = 0; private mc = 0; private md = 1; private me = 0; private mf = 0;
+  private matrixScale = 1;
+  private curMat: DOMMatrix2DInit = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  private imgMat: DOMMatrix2DInit = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
   private pen = new Path2D();
   private penBounds: Bounds | null = null;
   private penUnbounded = false;
@@ -51,30 +110,61 @@ export class UnitContours {
   private scale = 1;
   private screenWidth = 0;
   private screenHeight = 0;
+  private cellCols = 0;
+  private cellRows = 0;
+
+  private syncMatrix(m: DOMMatrix) {
+    const a = m.a, b = m.b, c = m.c, d = m.d, e = m.e, f = m.f;
+    this.ma = a; this.mb = b; this.mc = c; this.md = d; this.me = e; this.mf = f;
+    this.matrixScale = Math.hypot(a, b);
+    const cm = this.curMat;
+    cm.a = a; cm.b = b; cm.c = c; cm.d = d; cm.e = e; cm.f = f;
+  }
+
+  private ensureCells(channel: Channel) {
+    const cols = this.cellCols, rows = this.cellRows;
+    let cells = channel.cells;
+    if (!cells || cells.cols !== cols || cells.rows !== rows) {
+      cells = channel.cells = { on: new Uint8Array(cols * rows), cols, rows, any: false };
+    }
+    return cells;
+  }
 
   begin(c: Ctx, width: number) {
     this.screenWidth = c.canvas.width; this.screenHeight = c.canvas.height;
-    this.matrix = c.getTransform(); this.scale = Math.hypot(this.matrix.a, this.matrix.b);
-    this.innerChannel = null; this.pixelMode = false; this.radius = width * this.scale; this.ink = undefined; this.pen = new Path2D(); this.penBounds = null; this.penUnbounded = false; this.penRects.length = 0; this.rectOnly = true; this.bodyPixels = 0;
+    this.cellCols = Math.ceil(this.screenWidth / CELL);
+    this.cellRows = Math.ceil(this.screenHeight / CELL);
+    this.syncMatrix(c.getTransform()); this.scale = this.matrixScale;
+    this.innerChannel = null; this.pixelMode = false; this.radius = width * this.scale; this.ink = undefined; this.activeChannel = undefined; this.pen = new Path2D(); this.penBounds = null; this.penUnbounded = false; this.penRects.length = 0; this.rectOnly = true; this.bodyPixels = 0;
     for (const [ink, channel] of this.channels) {
-      channel.pixels = [new Path2D(), new Path2D(), new Path2D()]; channel.pixelRows.clear(); channel.pixelBounds = null; channel.radius = this.radiusOf(ink); channel.ortho = orthogonal(inkPart(ink)); channel.unbounded = false; channel.path = new Path2D(); channel.rectangles = new Path2D(); channel.expanded = new Path2D(); channel.strokes.clear(); channel.faded = false; channel.mergePixels = false; channel.bounds = null;
-      if (channel.cells?.any) { channel.cells.on.fill(0); channel.cells.any = false; }
+      channel.pixels = [new Path2D(), new Path2D(), new Path2D()]; channel.pixelRows.clear(); channel.lastRow = null; channel.pixelBounds = null; channel.radius = this.radiusOf(ink); channel.ortho = orthogonal(inkPart(ink)); channel.unbounded = false; channel.path = new Path2D(); channel.rectangles = new Path2D(); channel.expanded = new Path2D(); channel.strokes.clear(); channel.faded = false; channel.mergePixels = false; channel.bounds = null;
+      if (channel.cells) {
+        if (channel.cells.cols !== this.cellCols || channel.cells.rows !== this.cellRows) {
+          channel.cells = { on: new Uint8Array(this.cellCols * this.cellRows), cols: this.cellCols, rows: this.cellRows, any: false };
+        } else if (channel.cells.any) {
+          channel.cells.on.fill(0); channel.cells.any = false;
+        }
+      }
       if (channel.canvas.width !== c.canvas.width || channel.canvas.height !== c.canvas.height) {
         channel.canvas.width = c.canvas.width; channel.canvas.height = c.canvas.height; channel.held = null;
       }
       channel.held = wipe(channel.c, channel.held);
     }
   }
-  select(ink?: string) { this.ink = ink; this.pixelMode = false; }
+  select(ink?: string) {
+    this.ink = ink;
+    this.activeChannel = ink ? this.channels.get(ink) : undefined;
+    this.pixelMode = false;
+  }
   private radiusOf(ink: string) { return ink === PORTAL_UNIT_INK ? this.radius * PORTAL_CONTOUR_WIDTH : this.radius; }
-  transform(c: Ctx) { this.matrix = c.getTransform(); }
+  transform(c: Ctx) { this.syncMatrix(c.getTransform()); }
   private channel() {
+    if (this.activeChannel) return this.activeChannel;
     if (!this.ink) return;
-    let channel = this.channels.get(this.ink);
-    if (!channel) {
-      const canvas = document.createElement('canvas'), c = canvas.getContext('2d')!;
-      this.channels.set(this.ink, (channel = { ortho: orthogonal(inkPart(this.ink)), held: null, pixels: [new Path2D(), new Path2D(), new Path2D()], pixelRows: new Map(), pixelBounds: null, radius: this.radiusOf(this.ink), unbounded: false, mergePixels: false, bounds: null, faded: false, rectangles: new Path2D(), expanded: new Path2D(), path: new Path2D(), strokes: new Map(), canvas, c }));
-    }
+    const canvas = document.createElement('canvas'), c = ctxOf(canvas);
+    const channel: Channel = { ortho: orthogonal(inkPart(this.ink)), held: null, cells: { on: new Uint8Array(this.cellCols * this.cellRows), cols: this.cellCols, rows: this.cellRows, any: false }, pixels: [new Path2D(), new Path2D(), new Path2D()], pixelRows: new Map(), lastRow: null, pixelBounds: null, radius: this.radiusOf(this.ink), unbounded: false, mergePixels: false, bounds: null, faded: false, rectangles: new Path2D(), expanded: new Path2D(), path: new Path2D(), strokes: new Map(), canvas, c };
+    this.channels.set(this.ink, channel);
+    this.activeChannel = channel;
     return channel;
   }
   mergePixelGaps(active = true) { this.pixelMode = active; const channel = this.channel(); if (channel && active) channel.mergePixels = true; }
@@ -88,86 +178,145 @@ export class UnitContours {
   faded() { const channel = this.channel(); if (channel) channel.faded = true; }
   /** Conservative screen bounds, including rotations/reflections and stroke
    * joins. Opaque Path2D inputs retain the full-canvas fallback. */
-  private bound(channel: Channel, b: Bounds | null, matrix = this.matrix, pad = 0) {
-    if (!b) return;
-    const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2, hw = (b.x1 - b.x0) / 2, hh = (b.y1 - b.y0) / 2;
-    const x = matrix.a * cx + matrix.c * cy + matrix.e, y = matrix.b * cx + matrix.d * cy + matrix.f;
-    const rx = Math.abs(matrix.a) * hw + Math.abs(matrix.c) * hh + pad, ry = Math.abs(matrix.b) * hw + Math.abs(matrix.d) * hh + pad;
+  private boundRect(channel: Channel, bx0: number, by0: number, bx1: number, by1: number, pad = 0) {
+    const cx = (bx0 + bx1) * 0.5, cy = (by0 + by1) * 0.5, hw = (bx1 - bx0) * 0.5, hh = (by1 - by0) * 0.5;
+    const x = this.ma * cx + this.mc * cy + this.me, y = this.mb * cx + this.md * cy + this.mf;
+    const rx = Math.abs(this.ma) * hw + Math.abs(this.mc) * hh + pad, ry = Math.abs(this.mb) * hw + Math.abs(this.md) * hh + pad;
     const x0 = x - rx, y0 = y - ry, x1 = x + rx, y1 = y + ry;
     this.mark(channel, x0, y0, x1, y1);
     const old = channel.bounds;
-    if (old) { old.x0 = Math.min(old.x0, x0); old.y0 = Math.min(old.y0, y0); old.x1 = Math.max(old.x1, x1); old.y1 = Math.max(old.y1, y1); }
-    else channel.bounds = { x0, y0, x1, y1 };
+    if (old) {
+      if (x0 < old.x0) old.x0 = x0;
+      if (y0 < old.y0) old.y0 = y0;
+      if (x1 > old.x1) old.x1 = x1;
+      if (y1 > old.y1) old.y1 = y1;
+    } else channel.bounds = { x0, y0, x1, y1 };
+  }
+  private bound(channel: Channel, b: Bounds | null, pad = 0) {
+    if (!b) return;
+    this.boundRect(channel, b.x0, b.y0, b.x1, b.y1, pad);
   }
   /** Marks the cells a box of paint reaches, padded like `box`. */
   private mark(channel: Channel, x0: number, y0: number, x1: number, y1: number) {
-    const cols = Math.ceil(this.screenWidth / CELL), rows = Math.ceil(this.screenHeight / CELL);
-    let cells = channel.cells;
-    if (!cells || cells.cols !== cols || cells.rows !== rows) cells = channel.cells = { on: new Uint8Array(cols * rows), cols, rows, any: false };
+    const cells = channel.cells && channel.cells.cols === this.cellCols && channel.cells.rows === this.cellRows ? channel.cells : this.ensureCells(channel);
+    const cols = cells.cols, rows = cells.rows, on = cells.on;
     const pad = channel.radius * 2 + 2;
-    if (!(x0 - pad <= x1 + pad && y0 - pad <= y1 + pad)) { cells.on.fill(1); cells.any = true; return; }
-    const c0 = Math.max(0, Math.floor((x0 - pad) / CELL)), c1 = Math.min(cols - 1, Math.floor((x1 + pad) / CELL));
-    const r0 = Math.max(0, Math.floor((y0 - pad) / CELL)), r1 = Math.min(rows - 1, Math.floor((y1 + pad) / CELL));
-    for (let r = r0; r <= r1; r++) cells.on.fill(1, r * cols + c0, r * cols + c1 + 1);
-    if (c0 <= c1 && r0 <= r1) cells.any = true;
+    const lx = x0 - pad, ly = y0 - pad, rx = x1 + pad, ry = y1 + pad;
+    if (!(lx <= rx && ly <= ry)) { on.fill(1); cells.any = true; return; }
+    let c0 = Math.floor(lx / CELL); if (c0 < 0) c0 = 0;
+    let c1 = Math.floor(rx / CELL); if (c1 >= cols) c1 = cols - 1;
+    let r0 = Math.floor(ly / CELL); if (r0 < 0) r0 = 0;
+    let r1 = Math.floor(ry / CELL); if (r1 >= rows) r1 = rows - 1;
+    if (c0 > c1 || r0 > r1) return;
+    cells.any = true;
+    if (c0 === c1 && r0 === r1) {
+      on[r0 * cols + c0] = 1;
+      return;
+    }
+    for (let r = r0; r <= r1; r++) {
+      const base = r * cols;
+      for (let col = c0; col <= c1; col++) on[base + col] = 1;
+    }
   }
   /** `box` split into the rectangles of marked cells, runs merged across
    * rows; the whole box if the channel is unbounded or has no cells. */
   private pieces(channel: Channel, box: Box): Box[] {
     const cells = channel.cells;
-    if (channel.unbounded || !cells || cells.cols !== Math.ceil(this.screenWidth / CELL) || cells.rows !== Math.ceil(this.screenHeight / CELL)) return [box];
+    if (channel.unbounded || !cells || cells.cols !== this.cellCols || cells.rows !== this.cellRows) return [box];
     return cellPieces(cells.on, cells.cols, cells.rows, CELL, box);
   }
   rect(x: number, y: number, w: number, h: number) {
     if (!w || !h) return;
-    const channel = this.channel(); if (!channel) return;
-    const m = this.matrix;
-    if (m.b === 0 && m.c === 0) {
-      const x0 = x * m.a + m.e, y0 = y * m.d + m.f, x1 = (x + w) * m.a + m.e, y1 = (y + h) * m.d + m.f;
-      const left = Math.min(x0, x1), top = Math.min(y0, y1), width = Math.abs(x1 - x0), height = Math.abs(y1 - y0);
+    const channel = this.activeChannel ?? this.channel(); if (!channel) return;
+    if (this.mb === 0 && this.mc === 0) {
+      const x0 = x * this.ma + this.me, y0 = y * this.md + this.mf, x1 = (x + w) * this.ma + this.me, y1 = (y + h) * this.md + this.mf;
+      const left = x0 < x1 ? x0 : x1, top = y0 < y1 ? y0 : y1;
+      const width = x0 < x1 ? x1 - x0 : x0 - x1, height = y0 < y1 ? y1 - y0 : y0 - y1;
+      const right = left + width, bottom = top + height;
       // Pixel crowds need only a batched union of expanded rectangles, avoiding
       // the stroker's extra geometry for thousands of tiny square bodies.
-      const r = this.pixelRadius(channel, width, height);
+      const r = this.pixelMode ? this.pixelRadius(channel, width, height) : channel.radius;
       const margin = channel.radius * 2 + 2;
-      if (left + width + margin < 0 || top + height + margin < 0 || left - margin > this.screenWidth || top - margin > this.screenHeight) return;
+      if (right + margin < 0 || bottom + margin < 0 || left - margin > this.screenWidth || top - margin > this.screenHeight) return;
       if (this.pixelMode) {
         // Merge overlapping intervals before giving the four expanded paths
         // to Canvas. Packed ranks otherwise rasterize thousands of redundant
         // intersections in every band. Exact rows preserve fractional edges.
-        const key = `${top}:${height}:${r}`;
-        let row = channel.pixelRows.get(key);
-        if (!row) channel.pixelRows.set(key, row = { y: top, h: height, radius: r, spans: [], sorted: true });
-        if (row.spans.length && left < row.spans[row.spans.length - 1][0]) row.sorted = false;
-        row.spans.push([left, left + width]);
+        let row = channel.lastRow;
+        if (!row || row.y !== top || row.h !== height || row.radius !== r) {
+          const key = `${top}:${height}:${r}`;
+          row = channel.pixelRows.get(key) ?? null;
+          if (!row) {
+            row = { y: top, h: height, radius: r, spans: [], sorted: true };
+            channel.pixelRows.set(key, row);
+          }
+          channel.lastRow = row;
+        }
+        const spans = row.spans, len = spans.length;
+        if (len && left < spans[len - 2]) row.sorted = false;
+        spans.push(left, right);
         const b = channel.pixelBounds;
-        if (b) { b.x0 = Math.min(b.x0, left); b.y0 = Math.min(b.y0, top); b.x1 = Math.max(b.x1, left + width); b.y1 = Math.max(b.y1, top + height); }
-        else channel.pixelBounds = { x0: left, y0: top, x1: left + width, y1: top + height };
+        if (b) {
+          if (left < b.x0) b.x0 = left;
+          if (top < b.y0) b.y0 = top;
+          if (right > b.x1) b.x1 = right;
+          if (bottom > b.y1) b.y1 = bottom;
+        } else channel.pixelBounds = { x0: left, y0: top, x1: right, y1: bottom };
       } else if (channel.ortho) { channel.expanded.rect(left - r, top, width + 2 * r, height); channel.expanded.rect(left, top - r, width, height + 2 * r); }
       else channel.expanded.rect(left - r, top - r, width + 2 * r, height + 2 * r);
-      this.mark(channel, left, top, left + width, top + height);
+      this.mark(channel, left, top, right, bottom);
       const box = channel.bounds;
-      if (box) { box.x0 = Math.min(box.x0, left); box.y0 = Math.min(box.y0, top); box.x1 = Math.max(box.x1, left + width); box.y1 = Math.max(box.y1, top + height); }
-      else channel.bounds = { x0: left, y0: top, x1: left + width, y1: top + height };
+      if (box) {
+        if (left < box.x0) box.x0 = left;
+        if (top < box.y0) box.y0 = top;
+        if (right > box.x1) box.x1 = right;
+        if (bottom > box.y1) box.y1 = bottom;
+      } else channel.bounds = { x0: left, y0: top, x1: right, y1: bottom };
       if (channel.faded) channel.rectangles.rect(left, top, width, height);
     } else {
       const path = new Path2D(); path.rect(x, y, w, h);
-      this.bound(channel, { x0: Math.min(x, x + w), y0: Math.min(y, y + h), x1: Math.max(x, x + w), y1: Math.max(y, y + h) });
-      this.bodyPath(channel, path, m, w, h);
+      this.boundRect(channel, Math.min(x, x + w), Math.min(y, y + h), Math.max(x, x + w), Math.max(y, y + h));
+      this.bodyPath(channel, path, this.curMat, w, h);
     }
   }
   /** Artist replacements and rotated pixel bodies use the same widths. */
-  private bodyPath(channel: Channel, path: Path2D, matrix: DOMMatrix, w: number, h: number) {
+  private bodyPath(channel: Channel, path: Path2D, matrix: DOMMatrix2DInit, w: number, h: number) {
     if (this.pixelMode) {
-      const scale = Math.hypot(this.matrix.a, this.matrix.b), radius = this.pixelRadius(channel, Math.abs(w) * scale, Math.abs(h) * scale), key = `body:${radius}`;
+      const radius = this.pixelRadius(channel, Math.abs(w) * this.matrixScale, Math.abs(h) * this.matrixScale), key = `body:${radius}`;
       let stroke = channel.strokes.get(key);
       if (!stroke) channel.strokes.set(key, (stroke = { path: new Path2D(), width: 0, cap: 'butt', join: 'miter', miter: 10, radius, filled: true }));
       stroke.path.addPath(path, matrix);
     } else channel.path.addPath(path, matrix);
   }
   image(path: Path2D, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number) {
-    const channel = this.channel(); if (!channel || !sw || !sh) return;
-    this.bound(channel, { x0: Math.min(x, x + w), y0: Math.min(y, y + h), x1: Math.max(x, x + w), y1: Math.max(y, y + h) }, this.matrix, channel.radius * 10);
-    this.bodyPath(channel, path, this.matrix.translate(x, y).scale(w / sw, h / sh).translate(-sx, -sy), w, h);
+    const channel = this.activeChannel ?? this.channel(); if (!channel || !sw || !sh) return;
+    const bx0 = w >= 0 ? x : x + w, bx1 = w >= 0 ? x + w : x;
+    const by0 = h >= 0 ? y : y + h, by1 = h >= 0 ? y + h : y;
+    this.boundRect(channel, bx0, by0, bx1, by1, channel.radius * 10);
+    // Bit-for-bit equivalent of `matrix.translate(x, y).scale(w/sw, h/sh).translate(-sx, -sy)`
+    // (DOMMatrix rounds translate/scale args via float32) without allocating three DOMMatrix objects.
+    const fx = Math.fround(x), fy = Math.fround(y);
+    const kx = Math.fround(w / sw), ky = Math.fround(h / sh);
+    const a = this.ma * kx, b = this.mb * kx, c = this.mc * ky, d = this.md * ky;
+    let e = this.me + (this.ma * fx + this.mc * fy);
+    let f = this.mf + (this.mb * fx + this.md * fy);
+    if (sx !== 0 || sy !== 0) {
+      const nsx = Math.fround(-sx), nsy = Math.fround(-sy);
+      e += a * nsx + c * nsy;
+      f += b * nsx + d * nsy;
+    }
+    const im = this.imgMat;
+    im.a = a; im.b = b; im.c = c; im.d = d; im.e = e; im.f = f;
+    this.bodyPath(channel, path, im, w, h);
+  }
+  private addPenPoint(x: number, y: number) {
+    const b = this.penBounds;
+    if (b) {
+      if (x < b.x0) b.x0 = x;
+      if (y < b.y0) b.y0 = y;
+      if (x > b.x1) b.x1 = x;
+      if (y > b.y1) b.y1 = y;
+    } else this.penBounds = { x0: x, y0: y, x1: x, y1: y };
   }
   path(name: string, args: unknown[]) {
     if (name === 'beginPath') { this.pen = new Path2D(); this.penRects.length = 0; this.rectOnly = true; this.penBounds = null; this.penUnbounded = false; }
@@ -176,17 +325,12 @@ export class UnitContours {
       if (name === 'rect' && this.rectOnly) { const a = args as number[]; this.penRects.push(a[0], a[1], a[2], a[3], this.bodyPixels); }
       else this.rectOnly = false;
       const a = args as number[];
-      const point = (x: number, y: number) => {
-        const b = this.penBounds;
-        if (b) { b.x0 = Math.min(b.x0, x); b.y0 = Math.min(b.y0, y); b.x1 = Math.max(b.x1, x); b.y1 = Math.max(b.y1, y); }
-        else this.penBounds = { x0: x, y0: y, x1: x, y1: y };
-      };
-      if (name === 'rect' || name === 'roundRect') { point(a[0], a[1]); point(a[0] + a[2], a[1] + a[3]); }
+      if (name === 'rect' || name === 'roundRect') { this.addPenPoint(a[0], a[1]); this.addPenPoint(a[0] + a[2], a[1] + a[3]); }
       else if (name === 'arc' || name === 'ellipse') {
         const r = name === 'arc' ? a[2] : Math.max(a[2], a[3]);
-        point(a[0] - r, a[1] - r); point(a[0] + r, a[1] + r);
+        this.addPenPoint(a[0] - r, a[1] - r); this.addPenPoint(a[0] + r, a[1] + r);
       } else if (name === 'moveTo' || name === 'lineTo' || name === 'bezierCurveTo' || name === 'quadraticCurveTo') {
-        for (let i = 0; i < a.length; i += 2) point(a[i], a[i + 1]);
+        for (let i = 0; i < a.length; i += 2) this.addPenPoint(a[i], a[i + 1]);
       } else if (name !== 'closePath') this.penUnbounded = true;
     }
   }
@@ -195,21 +339,21 @@ export class UnitContours {
       const body = this.bodyPixels;
       for (let i = 0; i < this.penRects.length; i += 5) { this.bodyPixels = this.penRects[i + 4]; this.rect(this.penRects[i], this.penRects[i + 1], this.penRects[i + 2], this.penRects[i + 3]); }
       this.bodyPixels = body;
-    } else { const channel = this.channel(); if (channel) {
-      channel.path.addPath(path ?? this.pen, this.matrix);
+    } else { const channel = this.activeChannel ?? this.channel(); if (channel) {
+      channel.path.addPath(path ?? this.pen, this.curMat);
       if (path || this.penUnbounded) channel.unbounded = true;
-      else this.bound(channel, this.penBounds, this.matrix, channel.radius * 10);
+      else this.bound(channel, this.penBounds, channel.radius * 10);
     } }
   }
   stroke(c: Ctx, path?: Path2D) {
-    const channel = this.channel(); if (!channel) return;
-    const width = c.lineWidth * Math.hypot(this.matrix.a, this.matrix.b);
+    const channel = this.activeChannel ?? this.channel(); if (!channel) return;
+    const width = c.lineWidth * this.matrixScale;
     const key = `${width}:${c.lineCap}:${c.lineJoin}:${c.miterLimit}`;
     let stroke = channel.strokes.get(key);
     if (!stroke) channel.strokes.set(key, (stroke = { path: new Path2D(), width, cap: c.lineCap, join: c.lineJoin, miter: c.miterLimit }));
-    stroke.path.addPath(path ?? this.pen, this.matrix);
+    stroke.path.addPath(path ?? this.pen, this.curMat);
     if (path || this.penUnbounded) channel.unbounded = true;
-    else this.bound(channel, this.penBounds, this.matrix, (width / 2 + channel.radius) * Math.max(c.lineCap === 'square' ? Math.SQRT2 : 1, c.lineJoin === 'miter' ? c.miterLimit : 1));
+    else this.bound(channel, this.penBounds, (width / 2 + channel.radius) * Math.max(c.lineCap === 'square' ? Math.SQRT2 : 1, c.lineJoin === 'miter' ? c.miterLimit : 1));
   }
   /** Rebuilt only with the existing combat cache. Subtract the union of every
    * unit body, including opposing/neutral units, to suppress all overlap seams.
@@ -217,7 +361,8 @@ export class UnitContours {
   finish(bodies: HTMLCanvasElement): Box[] {
     for (const [ink, channel] of this.channels) {
       for (const row of channel.pixelRows.values()) {
-        if (!row.sorted) row.spans.sort((a, b) => a[0] - b[0]);
+        const spans = row.spans;
+        if (!row.sorted) sortSpans(spans);
         for (let band = 0; band < 3; band++) {
           const pad = row.radius * (1 - band * .25), path = channel.pixels[band];
           let left = Infinity, right = -Infinity;
@@ -226,10 +371,13 @@ export class UnitContours {
             if (band === 0) channel.expanded.rect(left, row.y - (channel.ortho ? 0 : pad), right - left, row.h + (channel.ortho ? 0 : 2 * pad));
           };
           // Orthogonal: each span reaches up and down only over its own width.
-          if (band === 0 && channel.ortho) for (const [x0, x1] of row.spans) channel.expanded.rect(x0, row.y - pad, x1 - x0, row.h + 2 * pad);
-          for (const [x0, x1] of row.spans) {
+          if (band === 0 && channel.ortho) {
+            for (let i = 0; i < spans.length; i += 2) channel.expanded.rect(spans[i], row.y - pad, spans[i + 1] - spans[i], row.h + 2 * pad);
+          }
+          for (let i = 0; i < spans.length; i += 2) {
+            const x0 = spans[i], x1 = spans[i + 1];
             if (x0 - pad > right) { if (right > left) emit(); left = x0 - pad; }
-            right = Math.max(right, x1 + pad);
+            if (x1 + pad > right) right = x1 + pad;
           }
           if (right > left) emit();
         }
@@ -299,7 +447,7 @@ export class UnitContours {
     this.portal ??= document.createElement('canvas');
     const canvas = this.portal;
     if (canvas.width !== bodies.width || canvas.height !== bodies.height) { canvas.width = bodies.width; canvas.height = bodies.height; this.portalHeld = null; }
-    const source = canvas.getContext('2d')!;
+    const source = ctxOf(canvas);
     source.setTransform(1, 0, 0, 1, 0, 0); this.portalHeld = wipe(source, this.portalHeld);
     source.globalCompositeOperation = "source-over"; source.fillStyle = "#000";
     source.globalAlpha = .35; source.fill(pixels[0]);
@@ -307,7 +455,7 @@ export class UnitContours {
     source.globalAlpha = 1; source.fill(pixels[2]);
     this.inner ??= document.createElement("canvas");
     if (this.inner.width !== canvas.width || this.inner.height !== canvas.height) { this.inner.width = canvas.width; this.inner.height = canvas.height; this.innerHeld = null; }
-    const c = this.inner.getContext("2d")!;
+    const c = ctxOf(this.inner);
     c.setTransform(1, 0, 0, 1, 0, 0); this.innerHeld = wipe(c, this.innerHeld);
     const x = Math.max(0, Math.floor(b!.x0 - r * 2 - 2)), y = Math.max(0, Math.floor(b!.y0 - r * 2 - 2));
     const w = Math.min(canvas.width, Math.ceil(b!.x1 + r * 2 + 2)) - x, h = Math.min(canvas.height, Math.ceil(b!.y1 + r * 2 + 2)) - y;
@@ -326,7 +474,7 @@ export class UnitContours {
       c.restore();
     }
     c.globalCompositeOperation = "source-over";
-    const body = bodies.getContext("2d")!;
+    const body = ctxOf(bodies);
     body.save(); body.setTransform(1, 0, 0, 1, 0, 0); body.globalAlpha = 1; body.globalCompositeOperation = "destination-over";
     // Bypass UnitOutline's sprite interception: this transient mask is not a
     // source sprite and must never be copied/read back or cached as one.
@@ -385,7 +533,7 @@ export class UnitContours {
     const w = Math.min(canvas.width, Math.ceil(box.w / 64) * 64), h = Math.min(canvas.height, Math.ceil(box.h / 64) * 64);
     if (scratch.width < box.w || scratch.width > w * 2 || scratch.width > canvas.width) scratch.width = w;
     if (scratch.height < box.h || scratch.height > h * 2 || scratch.height > canvas.height) scratch.height = h;
-    const s = scratch.getContext('2d')!;
+    const s = ctxOf(scratch);
     s.setTransform(1, 0, 0, 1, 0, 0);
     if (plain) {
       s.globalCompositeOperation = 'source-over';
@@ -421,8 +569,8 @@ export class UnitContours {
    * up nearest-neighbour, so the fire reads as pixel art finer than the
    * board's. The cut samples the contour once a pixel, so it is hard-edged. */
   private drawPixelPortal(c: Ctx, channel: Channel, box: { x: number; y: number; w: number; h: number }) {
-    const k = Math.max(1, this.radius), { canvas } = channel, m = this.matrix;
-    const ox = m.e - Math.floor(m.e / k) * k, oy = m.f - Math.floor(m.f / k) * k;
+    const k = Math.max(1, this.radius), { canvas } = channel;
+    const ox = this.me - Math.floor(this.me / k) * k, oy = this.mf - Math.floor(this.mf / k) * k;
     const gx = Math.floor((box.x - ox) / k), gy = Math.floor((box.y - oy) / k);
     const gw = Math.ceil((box.x + box.w - ox) / k) - gx, gh = Math.ceil((box.y + box.h - oy) / k) - gy;
     if (gw <= 0 || gh <= 0) return;
@@ -431,7 +579,7 @@ export class UnitContours {
     const low = this.portalPixels;
     if (low.width < gw || low.width > gw * 2 + 64) low.width = Math.ceil(gw / 32) * 32;
     if (low.height < gh || low.height > gh * 2 + 64) low.height = Math.ceil(gh / 32) * 32;
-    const l = low.getContext('2d')!;
+    const l = ctxOf(low);
     l.setTransform(1 / k, 0, 0, 1 / k, -x0 / k, -y0 / k);
     paintPortal(l, { x: x0, y: y0, w: gw * k, h: gh * k }, this.seconds, globalThis.devicePixelRatio || 1);
     l.setTransform(1, 0, 0, 1, 0, 0);

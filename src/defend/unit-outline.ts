@@ -1,5 +1,6 @@
 import { UnitContours, bodyPath } from "./unit-contours.ts";
 import { PaintBox, type Box } from "./paint-box.ts";
+import { spritePixels } from "./damage-art.ts";
 /** Unit bodies share a screen layer, with independent ink channels. Legacy
  * mode retains its separate ink layer for compatibility probes. Thin visibility mode uses
  * cached outline-free body paths and primitive geometry through UnitContours
@@ -17,7 +18,17 @@ const DARK = 48;
  * silhouette: an outline would read heavier than they are. */
 const SOLID = 0.7;
 
-type Copies = { bare: HTMLCanvasElement; shape: HTMLCanvasElement; data?: Uint8ClampedArray; faded?: boolean; paths?: Map<string, Path2D> };
+type Copies = {
+  w: number; h: number;
+  data: Uint8ClampedArray;
+  faded: boolean;
+  paths?: Map<string, Path2D>;
+  version: number;
+  shape?: HTMLCanvasElement;
+  shapeVersion: number;
+  reader?: HTMLCanvasElement;
+  readerCtx?: CanvasRenderingContext2D;
+};
 const copies = new WeakMap<object, Copies>();
 const live = new WeakSet<object>();
 
@@ -31,27 +42,71 @@ const isSprite = (img: unknown): img is Sprite =>
   (typeof HTMLCanvasElement !== "undefined" && img instanceof HTMLCanvasElement) ||
   (typeof HTMLImageElement !== "undefined" && img instanceof HTMLImageElement);
 
-/** `img`'s bare and silhouette copies, made once (each time, if live). */
-function copiesOf(img: Sprite): Copies | null {
+function buildShape(made: Copies) {
+  const shape = made.shape ?? (made.shape = document.createElement("canvas"));
+  if (shape.width !== made.w) shape.width = made.w;
+  if (shape.height !== made.h) shape.height = made.h;
+  const solid = silhouette(made.data, made.w, made.h);
+  shape.getContext("2d")!.putImageData(new ImageData(solid, made.w, made.h), 0, 0);
+  made.shapeVersion = made.version;
+}
+
+function hasSemiTransparent(data: Uint8ClampedArray) {
+  for (let i = 3; i < data.length; i += 4) if (data[i] >= 128 && data[i] < 255) return true;
+  return false;
+}
+
+/** `img`'s RGBA pixels and lazy silhouette copy, cached across frames (and
+ * keyed by upload version for live `spriteCanvas` targets). */
+function copiesOf(img: Sprite, needShape: boolean): Copies | null {
   let made = copies.get(img);
-  if (made && !live.has(img)) return made;
+  const up = spritePixels(img);
+  if (up) {
+    if (!up.w || !up.h) return null;
+    if (made && made.version === up.version) {
+      if (needShape && made.shapeVersion !== made.version) buildShape(made);
+      return made;
+    }
+    if (!made) {
+      made = { w: up.w, h: up.h, data: up.data, faded: false, version: up.version, shapeVersion: -1 };
+      copies.set(img, made);
+    } else {
+      made.w = up.w; made.h = up.h; made.data = up.data; made.version = up.version;
+      made.paths?.clear();
+    }
+    made.faded = hasSemiTransparent(up.data);
+    if (needShape) buildShape(made);
+    return made;
+  }
+  if (made && !live.has(img)) {
+    if (needShape && made.shapeVersion !== made.version) buildShape(made);
+    return made;
+  }
   const w = img instanceof HTMLImageElement ? img.naturalWidth : img.width;
   const h = img instanceof HTMLImageElement ? img.naturalHeight : img.height;
   if (!w || !h) return null;
-  if (!made) copies.set(img, (made = { bare: document.createElement("canvas"), shape: document.createElement("canvas") }));
-  const { bare, shape } = made;
-  bare.width = shape.width = w;
-  bare.height = shape.height = h;
-  const c = bare.getContext("2d", { willReadFrequently: true })!;
-  c.clearRect(0, 0, w, h);
-  c.drawImage(img, 0, 0);
-  const image = c.getImageData(0, 0, w, h);
-  const solid = silhouette(image.data, w, h);
-  made.data = image.data; made.paths?.clear();
-  made.faded = false;
-  for (let i = 3; i < image.data.length; i += 4) if (image.data[i] >= 128 && image.data[i] < 255) { made.faded = true; break; }
-  c.putImageData(image, 0, 0);
-  shape.getContext("2d")!.putImageData(new ImageData(solid, w, h), 0, 0);
+  let reader = made?.reader, c = made?.readerCtx;
+  if (!reader) {
+    reader = document.createElement("canvas");
+    reader.width = w; reader.height = h;
+    c = reader.getContext("2d", { willReadFrequently: true })!;
+  } else {
+    if (reader.width !== w) reader.width = w;
+    if (reader.height !== h) reader.height = h;
+    c!.clearRect(0, 0, w, h);
+  }
+  c!.drawImage(img, 0, 0);
+  const data = c!.getImageData(0, 0, w, h).data;
+  if (!made) {
+    made = { w, h, data, faded: false, version: 1, shapeVersion: -1, reader, readerCtx: c };
+    copies.set(img, made);
+  } else {
+    made.w = w; made.h = h; made.data = data; made.version++;
+    made.reader = reader; made.readerCtx = c;
+    made.paths?.clear();
+  }
+  made.faded = hasSemiTransparent(data);
+  if (needShape) buildShape(made);
   return made;
 }
 
@@ -167,26 +222,32 @@ export class UnitOutline {
     const draw = drawer(c);
     patch.drawImage = function (img: CanvasImageSource, a: number, b: number, w?: number, h?: number, dx?: number, dy?: number, dw?: number, dh?: number) {
       const original = owner.thin && !owner.currentInk && !owner.neutralMerged;
-      const made = !original && isSprite(img) ? copiesOf(img) : null;
       const n = arguments.length;
-      if (made && c.globalAlpha >= (owner.thin ? owner.minimumAlpha : SOLID)) {
-        if (owner.thin && owner.currentInk) {
-          if (c.globalAlpha < 1 || made.faded) owner.contours.faded();
-          const sx = n > 5 ? a : 0, sy = n > 5 ? b : 0;
-          const sw = n > 5 ? w! : made.bare.width, sh = n > 5 ? h! : made.bare.height;
-          const key = `${sx}:${sy}:${sw}:${sh}`;
-          const paths = made.paths ??= new Map();
-          let path = paths.get(key);
-          if (!path) {
-            path = bodyPath(made.data!, made.bare.width, made.bare.height, sx, sy, sw, sh);
-            if (paths.size >= 16) paths.clear();
-            paths.set(key, path);
+      if (!original && isSprite(img)) {
+        const alpha = c.globalAlpha;
+        if (alpha >= (owner.thin ? owner.minimumAlpha : SOLID)) {
+          const contourMode = Boolean(owner.thin && owner.currentInk);
+          const made = copiesOf(img, !contourMode);
+          if (made) {
+            if (contourMode) {
+              if (alpha < 1 || made.faded) owner.contours.faded();
+              const sx = n > 5 ? a : 0, sy = n > 5 ? b : 0;
+              const sw = n > 5 ? w! : made.w, sh = n > 5 ? h! : made.h;
+              const key = `${sx}:${sy}:${sw}:${sh}`;
+              const paths = made.paths ??= new Map();
+              let path = paths.get(key);
+              if (!path) {
+                path = bodyPath(made.data, made.w, made.h, sx, sy, sw, sh);
+                if (paths.size >= 16) paths.clear();
+                paths.set(key, path);
+              }
+              owner.contours.image(path, sx, sy, sw, sh, n > 5 ? dx! : a, n > 5 ? dy! : b,
+                n > 5 ? dw! : n > 3 ? w! : sw, n > 5 ? dh! : n > 3 ? h! : sh);
+            } else owner.under.get(owner.current.c)!(made.shape!, a, b, w, h, dx, dy, dw, dh, n);
           }
-          owner.contours.image(path, sx, sy, sw, sh, n > 5 ? dx! : a, n > 5 ? dy! : b,
-            n > 5 ? dw! : n > 3 ? w! : sw, n > 5 ? dh! : n > 3 ? h! : sh);
-        } else owner.under.get(owner.current.c)!(made.shape, a, b, w, h, dx, dy, dw, dh, n);
+        }
       }
-      draw(made?.bare ?? img, a, b, w, h, dx, dy, dw, dh, n);
+      draw(img, a, b, w, h, dx, dy, dw, dh, n);
     };
     this.layerBox = new PaintBox(c);
   }
@@ -263,16 +324,19 @@ export class UnitOutline {
     if (this.solo?.target === c) return this.solo;
     const owner = this, draw = drawer(c);
     const image = function (img: CanvasImageSource, a: number, b: number, w?: number, h?: number, dx?: number, dy?: number, dw?: number, dh?: number) {
-      const made = owner.currentInk && isSprite(img) ? copiesOf(img) : null, n = arguments.length;
-      if (made && c.globalAlpha >= SOLID) {
-        const { cv, c: t } = owner.tint;
-        if (cv.width !== made.shape.width || cv.height !== made.shape.height) { cv.width = made.shape.width; cv.height = made.shape.height; }
-        t.clearRect(0, 0, cv.width, cv.height); t.globalCompositeOperation = 'source-over';
-        t.drawImage(made.shape, 0, 0); t.globalCompositeOperation = 'source-in';
-        t.fillStyle = owner.currentInk!; t.fillRect(0, 0, cv.width, cv.height); t.globalCompositeOperation = 'source-over';
-        draw(cv, a, b, w, h, dx, dy, dw, dh, n);
+      const n = arguments.length;
+      if (owner.currentInk && isSprite(img) && c.globalAlpha >= SOLID) {
+        const made = copiesOf(img, true);
+        if (made) {
+          const shape = made.shape!, { cv, c: t } = owner.tint;
+          if (cv.width !== shape.width || cv.height !== shape.height) { cv.width = shape.width; cv.height = shape.height; }
+          t.clearRect(0, 0, cv.width, cv.height); t.globalCompositeOperation = 'source-over';
+          t.drawImage(shape, 0, 0); t.globalCompositeOperation = 'source-in';
+          t.fillStyle = owner.currentInk!; t.fillRect(0, 0, cv.width, cv.height); t.globalCompositeOperation = 'source-over';
+          draw(cv, a, b, w, h, dx, dy, dw, dh, n);
+        }
       }
-      draw(made?.bare ?? img, a, b, w, h, dx, dy, dw, dh, n);
+      draw(img, a, b, w, h, dx, dy, dw, dh, n);
     };
     const wrap = (rim: boolean) => {
       const methods = new Map<PropertyKey, unknown>();
