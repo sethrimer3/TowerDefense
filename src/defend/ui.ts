@@ -355,6 +355,31 @@ export class DefendPage {
   /** The Unit tester's enemy count box and when it was last counted. */
   private tallyKey = "";
   private tallyAt = 0;
+  private tallyEl: HTMLElement | null = null;
+  private tallyList: HTMLUListElement | null = null;
+  private tallyCounts = new Map<EnemyKind, number>();
+  private tallyNodes = new Map<EnemyKind, { li: HTMLLIElement; b: HTMLElement; count: number }>();
+  /** Cached static DOM elements from `build()` to avoid per-frame queries and layout thrash. */
+  private stageEl: HTMLElement | null = null;
+  private boardEl: HTMLElement | null = null;
+  private sideEl: HTMLElement | null = null;
+  private hudEl: HTMLElement | null = null;
+  private crispEl: HTMLInputElement | null = null;
+  private angleEl: HTMLInputElement | null = null;
+  private flatEl: HTMLInputElement | null = null;
+  private orthoEls: { box: HTMLInputElement; part: OutlinePart }[] = [];
+  private paletteItems: HTMLButtonElement[] = [];
+  private boardDirty = true;
+  private sideSliding = false;
+  private boardObserver: ResizeObserver | null = null;
+  /** In-place battle HUD state so kills/damage never rebuild `#defend-hud` or force layout. */
+  private hudSimKey = "";
+  private hudEnemiesEl: HTMLElement | null = null;
+  private hudCountEl: HTMLElement | null = null;
+  private hudKeepEl: HTMLElement | null = null;
+  private hudLastRemaining = -1;
+  private hudLastHp = -1;
+  private hudLastMax = -1;
 
   constructor(root: HTMLElement, host: DefendHost) {
     this.root = root;
@@ -369,6 +394,7 @@ export class DefendPage {
   /** Called when the DEFEND tab is shown (or its data changed elsewhere). */
   show() {
     this.lastTime = 0;
+    this.boardDirty = true;
     this.stopSummoning();
     if (!this.host.devMode()) this.testerSelected = false;
     if (!this.testerAllowed() && this.sim?.unitTester) { this.phase = "build"; this.sim = null; this.map = null; this.weather = null; this.night = 0; this.hideBanner(); }
@@ -558,13 +584,36 @@ export class DefendPage {
       <dialog class="defend-wave-dialog" aria-labelledby="defend-wave-title"></dialog>
       <dialog class="defend-resume-dialog" aria-labelledby="defend-resume-title"></dialog>`;
     this.keepBricks = new KeepBricks();
+    this.stageEl = this.root.querySelector<HTMLElement>("#defend-stage");
+    this.boardEl = this.root.querySelector<HTMLElement>("#defend-board");
+    this.sideEl = this.root.querySelector<HTMLElement>("#defend-side");
+    this.hudEl = this.root.querySelector<HTMLElement>("#defend-hud");
+    this.boardDirty = true;
+    this.sideSliding = false;
+    this.tallyEl = null;
+    this.tallyList = null;
+    this.tallyNodes.clear();
+    this.tallyKey = "";
+    this.hudSimKey = "";
+    this.hudEnemiesEl = this.hudCountEl = this.hudKeepEl = null;
+    this.paletteItems = [];
+    this.boardObserver?.disconnect();
+    if (typeof ResizeObserver !== "undefined" && this.boardEl) {
+      this.boardObserver = new ResizeObserver(() => { this.boardDirty = true; });
+      this.boardObserver.observe(this.boardEl);
+    }
+    if (this.sideEl) {
+      this.sideEl.addEventListener("transitionrun", () => { this.sideSliding = true; this.boardDirty = true; });
+      this.sideEl.addEventListener("transitionend", () => { this.sideSliding = false; this.boardDirty = true; });
+      this.sideEl.addEventListener("transitioncancel", () => { this.sideSliding = false; this.boardDirty = true; });
+    }
     // Only the explicit close buttons dismiss the report.
     this.root.querySelector<HTMLElement>("#defend-banner")!.addEventListener("click", (event) => {
       if ((event.target as Element).closest("[data-defeat-close]")) this.rebuild();
     });
     this.bindSpecialty();
     this.renderer = new DefendRenderer(this.root.querySelector("#defend-canvas")!);
-    const crisp = this.root.querySelector<HTMLInputElement>("#defend-crisp")!;
+    const crisp = (this.crispEl = this.root.querySelector<HTMLInputElement>("#defend-crisp")!);
     crisp.checked = !!this.host.crispZoom?.();
     crisp.onchange = () => {
       this.host.setCrispZoom?.(crisp.checked);
@@ -572,20 +621,22 @@ export class DefendPage {
     };
     const diog = this.root.querySelector<HTMLButtonElement>("#defend-diog")!;
     diog.onclick = () => void this.diogTap(diog);
-    const angle = this.root.querySelector<HTMLInputElement>("#defend-angle")!;
+    const angle = (this.angleEl = this.root.querySelector<HTMLInputElement>("#defend-angle")!);
     angle.checked = !!this.host.angleView?.();
     angle.onchange = () => {
       this.host.setAngleView?.(angle.checked);
       this.draw();
     };
-    const flat = this.root.querySelector<HTMLInputElement>("#defend-flat")!;
+    const flat = (this.flatEl = this.root.querySelector<HTMLInputElement>("#defend-flat")!);
     flat.checked = !!this.host.flatTops?.();
     flat.onchange = () => {
       this.host.setFlatTops?.(flat.checked);
       this.draw();
     };
+    this.orthoEls = [];
     this.root.querySelectorAll<HTMLInputElement>("[data-ortho]").forEach((box) => {
       const part = box.dataset.ortho as OutlinePart;
+      this.orthoEls.push({ box, part });
       box.checked = !!this.host.orthogonal?.(part);
       box.onchange = () => {
         this.host.setOrthogonal?.(part, box.checked);
@@ -797,9 +848,11 @@ export class DefendPage {
    * with it, frame by frame, as it slides. */
   private renderSide() {
     const open = this.phase !== "over" && this.sideOpen[this.phase];
-    this.root.querySelector("#defend-stage")!.classList.toggle("side-open", open);
-    this.root.querySelector("#defend-stage")!.classList.toggle("unit-testing", !!this.sim?.unitTester);
-    this.root.querySelector("#defend-side")!.setAttribute("aria-hidden", String(!open));
+    const stage = this.stageEl ?? this.root.querySelector<HTMLElement>("#defend-stage")!;
+    stage.classList.toggle("side-open", open);
+    stage.classList.toggle("unit-testing", !!this.sim?.unitTester);
+    (this.sideEl ?? this.root.querySelector<HTMLElement>("#defend-side")!).setAttribute("aria-hidden", String(!open));
+    this.boardDirty = true;
   }
 
   /** DEFEND-only settings, behind the cog. */
@@ -829,6 +882,7 @@ export class DefendPage {
 
   private renderPalette() {
     this.stopSummoning();
+    this.paletteItems = [];
     const el = this.root.querySelector<HTMLElement>("#defend-palette")!;
     if (this.sim?.unitTester && this.testerAllowed()) {
       el.innerHTML = `<small class="defend-palette-title">ENEMIES</small>` +
@@ -892,11 +946,12 @@ export class DefendPage {
       (entries.length ? "" : `<small class="defend-palette-none">None owned</small>`);
     el.querySelectorAll<HTMLCanvasElement>("canvas[data-icon]").forEach((c) => paintIcon(c, c.dataset.icon as IconItem));
     paintPathIcons(el);
-    el.querySelectorAll<HTMLButtonElement>("[data-item]").forEach((b) => {
+    this.paletteItems = Array.from(el.querySelectorAll<HTMLButtonElement>("[data-item]"));
+    for (const b of this.paletteItems) {
       b.onpointerdown = (e) => this.pressPalette(b.dataset.item!, e);
       // A long press opens the tile's upgrade tree, not the browser's menu.
       b.oncontextmenu = (e) => e.preventDefault();
-    });
+    }
     this.updateSkillCooldowns();
     const picker = el.querySelector<HTMLButtonElement>("#defend-category");
     if (picker)
@@ -945,11 +1000,14 @@ export class DefendPage {
   /** The Unit tester's box of living enemies a kind, each `[icon] ×N`,
    * counted a few times a second; folded to its button when hidden. */
   private updateTally(force = false) {
-    const board = this.root.querySelector<HTMLElement>("#defend-board");
-    let el = this.root.querySelector<HTMLElement>("#defend-tally");
+    const board = this.boardEl ?? this.root.querySelector<HTMLElement>("#defend-board");
+    let el = this.tallyEl;
     const sim = this.sim;
     if (!board || !sim?.unitTester || this.phase !== "sim") {
       el?.remove();
+      this.tallyEl = null;
+      this.tallyList = null;
+      this.tallyNodes.clear();
       this.tallyKey = "";
       return;
     }
@@ -967,24 +1025,63 @@ export class DefendPage {
         this.updateTally(true);
       });
       board.append(el);
+      this.tallyEl = el;
     }
-    const counts = new Map<EnemyKind, number>();
+    const counts = this.tallyCounts;
+    counts.clear();
     // One a body: a fortress's parts and a worm's trailing segments are its own.
     for (const e of sim.enemies) if (e.hp > 0 && !e.fortressPart && e.leader === undefined) counts.set(e.kind, (counts.get(e.kind) ?? 0) + 1);
     const rows = [...counts].sort((a, b) => b[1] - a[1] || ENEMIES[a[0]].name.localeCompare(ENEMIES[b[0]].name));
     const hidden = !!this.save.tallyHidden;
     const key = hidden ? "hidden" : rows.map(([k]) => k).join(",");
     if (key !== this.tallyKey) {
+      const wasHidden = this.tallyKey === "hidden" || this.tallyKey === "";
       this.tallyKey = key;
       el.classList.toggle("folded", hidden);
-      el.innerHTML = `<button class="defend-tally-toggle" data-tally-toggle aria-expanded="${!hidden}" aria-label="${hidden ? "Show enemy counts" : "Hide enemy counts"}" title="${hidden ? "Show enemy counts" : "Hide enemy counts"}">${DEMON_ICON}</button>` +
-        (hidden ? "" : `<ul>${rows.map(([k]) => `<li data-tally="${k}" title="${ENEMIES[k].name}"><canvas data-tally-icon="${k}" width="24" height="24" aria-hidden="true"></canvas><span>×<b></b></span></li>`).join("")}</ul>`);
-      el.querySelectorAll<HTMLCanvasElement>("canvas[data-tally-icon]").forEach((c) => paintEnemyIcon(c, c.dataset.tallyIcon as EnemyKind));
+      if (hidden || wasHidden || !this.tallyList) {
+        this.tallyNodes.clear();
+        this.tallyList = null;
+        el.innerHTML = `<button class="defend-tally-toggle" data-tally-toggle aria-expanded="${!hidden}" aria-label="${hidden ? "Show enemy counts" : "Hide enemy counts"}" title="${hidden ? "Show enemy counts" : "Hide enemy counts"}">${DEMON_ICON}</button>` +
+          (hidden ? "" : "<ul></ul>");
+        this.tallyList = el.querySelector("ul");
+      }
+      if (!hidden && this.tallyList) {
+        const ul = this.tallyList;
+        for (const [k, node] of this.tallyNodes) {
+          if (!counts.has(k)) { node.li.remove(); this.tallyNodes.delete(k); }
+        }
+        let cursor = ul.firstElementChild;
+        for (const [k] of rows) {
+          let node = this.tallyNodes.get(k);
+          if (!node) {
+            const li = document.createElement("li");
+            li.dataset.tally = k;
+            li.title = ENEMIES[k].name;
+            const cv = document.createElement("canvas");
+            cv.dataset.tallyIcon = k;
+            cv.width = 24; cv.height = 24;
+            cv.setAttribute("aria-hidden", "true");
+            paintEnemyIcon(cv, k);
+            const span = document.createElement("span");
+            span.append("×");
+            const b = document.createElement("b");
+            span.append(b);
+            li.append(cv, span);
+            node = { li, b, count: -1 };
+            this.tallyNodes.set(k, node);
+          }
+          if (node.li !== cursor) ul.insertBefore(node.li, cursor);
+          else cursor = cursor.nextElementSibling;
+        }
+      }
     }
     if (hidden) return;
     for (const [k, n] of rows) {
-      const b = el.querySelector<HTMLElement>(`[data-tally="${k}"] b`);
-      if (b && b.textContent !== String(n)) b.textContent = String(n);
+      const node = this.tallyNodes.get(k);
+      if (node && node.count !== n) {
+        node.count = n;
+        node.b.textContent = String(n);
+      }
     }
   }
 
@@ -1013,11 +1110,11 @@ export class DefendPage {
     // Every strike spell is always at hand, as in the Skills palette.
     if (!this.spellBar) {
       this.spellBar = new SpellBar(STRIKE_SPELLS);
-      this.root.querySelector("#defend-board")!.append(this.spellBar.el);
+      (this.boardEl ?? this.root.querySelector("#defend-board")!).append(this.spellBar.el);
     }
     this.spellBar.el.hidden = false;
     this.spellBar.update(this.sim, true, this.host.reduceMotion());
-    for (const button of Array.from(this.root.querySelectorAll<HTMLButtonElement>("#defend-palette [data-item]"))) {
+    for (const button of this.paletteItems) {
       const item = button.dataset.item, banner = item === "banner", necro = item === "necromancy", meteor = item === "meteor", frost = item === "frostNova", called = item === "reinforcements", spell = necro || meteor || frost || called;
       const left = banner ? this.sim.bannerRemaining : necro ? this.sim.necroRemaining : meteor ? this.sim.meteorRemaining : frost ? this.sim.frostRemaining : called ? this.sim.reinforceRemaining : 0;
       const cooldown = banner ? this.sim.bannerCooldown : necro ? this.sim.necroCooldown : meteor ? this.sim.meteorCooldown : frost ? this.sim.frostCooldown : called ? this.sim.reinforceCooldown : 0;
@@ -1077,10 +1174,12 @@ export class DefendPage {
   }
 
   private updateHud() {
-    const el = this.root.querySelector<HTMLElement>("#defend-hud");
+    const el = this.hudEl ?? this.root.querySelector<HTMLElement>("#defend-hud");
     if (!el) return;
     const best = this.save.bestWave;
     if (this.phase === "build" || !this.sim) {
+      this.hudSimKey = "";
+      this.hudEnemiesEl = this.hudCountEl = this.hudKeepEl = null;
       const html = `<span data-drop="1">Best wave <b>${best}</b></span>`;
       if (el.dataset.html !== html) {
         el.dataset.html = el.innerHTML = html;
@@ -1091,22 +1190,53 @@ export class DefendPage {
     const sim = this.sim;
     const hp = Math.max(0, sim.keepHp()),
       max = sim.keepMaxHp();
-    const remaining = sim.spawnQueue.length + sim.enemies.reduce((n, e) => n + Number(e.hp > 0 && !e.fortressPart), 0);
-    const html = `<span class="defend-wave-status"><span>${sim.unitTester ? `<b title="Unit tester">Tester</b>` : `<small>${t("control.wave")} </small><b>${sim.wave}</b>`}</span><span class="defend-enemies" title="${remaining} enemies remaining" aria-label="${remaining} enemies remaining">${DEMON_ICON}<span>${remaining}</span></span></span><span class="defend-keep" title="Keep ${Math.ceil(hp)} / ${max}"><small>${t("control.keep")}</small><span class="defend-keep-meter"><i></i></span></span>`;
+    const hpCeil = Math.ceil(hp);
+    let alive = 0;
+    const enemies = sim.enemies;
+    for (let i = 0; i < enemies.length; i++) {
+      const e = enemies[i];
+      if (e.hp > 0 && !e.fortressPart) alive++;
+    }
+    const remaining = sim.spawnQueue.length + alive;
     this.keepBricks?.set(hp / max);
-    if (el.dataset.html !== html) {
-      el.dataset.html = el.innerHTML = html;
+    const waveLabel = t("control.wave"), keepLabel = t("control.keep");
+    const key = sim.unitTester ? `tester:${keepLabel}` : `${sim.wave}:${waveLabel}:${keepLabel}`;
+    if (key !== this.hudSimKey || !this.hudCountEl || !this.hudEnemiesEl || !this.hudKeepEl) {
+      this.hudSimKey = key;
+      el.dataset.html = "";
+      el.innerHTML = `<span class="defend-wave-status"><span>${sim.unitTester ? `<b title="Unit tester">Tester</b>` : `<small>${waveLabel} </small><b>${sim.wave}</b>`}</span><span class="defend-enemies" title="${remaining} enemies remaining" aria-label="${remaining} enemies remaining">${DEMON_ICON}<span>${remaining}</span></span></span><span class="defend-keep" title="Keep ${hpCeil} / ${max}"><small>${keepLabel}</small><span class="defend-keep-meter"><i></i></span></span>`;
       if (this.keepBricks) el.querySelector(".defend-keep i")?.replaceWith(this.keepBricks.canvas);
+      this.hudEnemiesEl = el.querySelector<HTMLElement>(".defend-enemies");
+      this.hudCountEl = this.hudEnemiesEl?.querySelector<HTMLElement>("span") ?? null;
+      this.hudKeepEl = el.querySelector<HTMLElement>(".defend-keep");
+      this.hudLastRemaining = remaining;
+      this.hudLastHp = hpCeil;
+      this.hudLastMax = max;
       this.fitHud();
+      return;
+    }
+    if (remaining !== this.hudLastRemaining) {
+      this.hudLastRemaining = remaining;
+      this.hudCountEl.textContent = String(remaining);
+      const label = `${remaining} enemies remaining`;
+      this.hudEnemiesEl.title = label;
+      this.hudEnemiesEl.setAttribute("aria-label", label);
+    }
+    if (hpCeil !== this.hudLastHp || max !== this.hudLastMax) {
+      this.hudLastHp = hpCeil;
+      this.hudLastMax = max;
+      this.hudKeepEl.title = `Keep ${hpCeil} / ${max}`;
     }
   }
 
   /** Never clip the status row: when it doesn't fit, drop whole pieces
    * (weather, best, then labels) until it does. */
   private fitHud() {
-    const el = this.root.querySelector<HTMLElement>("#defend-hud");
+    const el = this.hudEl ?? this.root.querySelector<HTMLElement>("#defend-hud");
     if (!el) return;
-    const pieces = Array.from(el.querySelectorAll<HTMLElement>("[data-drop]")).sort((a, b) => Number(a.dataset.drop) - Number(b.dataset.drop));
+    const raw = el.querySelectorAll<HTMLElement>("[data-drop]");
+    if (!raw.length) return;
+    const pieces = Array.from(raw).sort((a, b) => Number(a.dataset.drop) - Number(b.dataset.drop));
     for (const p of pieces) p.hidden = false;
     for (const p of pieces) {
       if (el.scrollWidth <= el.clientWidth + 1) break;
@@ -1146,10 +1276,10 @@ export class DefendPage {
   private layoutBoard() {
     if (!this.renderer) return;
     this.fitHud();
-    const stage = this.root.querySelector<HTMLElement>("#defend-stage")!;
+    const stage = this.stageEl ?? this.root.querySelector<HTMLElement>("#defend-stage")!;
     if (!stage.offsetParent) return;
     if (this.floatBoard(stage)) {
-      this.fitView();
+      this.fitView(true);
       this.draw();
       return;
     }
@@ -1163,22 +1293,27 @@ export class DefendPage {
       height = Math.max(160, height - over - 1);
       stage.style.height = `${height}px`;
     }
-    this.fitView();
+    this.fitView(true);
     this.draw();
   }
 
   /** Matches the board's canvas to its view, which changes size as the
    * side panel slides. */
-  private fitView() {
-    const stage = this.root.querySelector<HTMLElement>("#defend-stage");
-    const board = this.root.querySelector<HTMLElement>("#defend-board");
-    if (!this.renderer || !stage || !board || !stage.offsetParent) return;
+  private fitView(force = false) {
+    if (!this.renderer) return;
+    if (!force && !this.boardDirty && !this.sideSliding) return;
+    const stage = this.stageEl ?? this.root.querySelector<HTMLElement>("#defend-stage");
+    const board = this.boardEl ?? this.root.querySelector<HTMLElement>("#defend-board");
+    if (!stage || !board || !stage.offsetParent) return;
+    this.boardDirty = false;
     // Zoomed all the way out the field fits the canvas itself along its
     // tighter side, beside the side panel too, so no wilds show past it.
     // While the panel slides the board keeps its scale and the camera
     // zooms instead, so the city isn't repainted every frame of the slide.
-    const side = this.root.querySelector<HTMLElement>("#defend-side");
-    this.renderer.resize(board.clientWidth, board.clientHeight, !!side?.getAnimations().length);
+    const side = this.sideEl ?? this.root.querySelector<HTMLElement>("#defend-side");
+    const sliding = !!side?.getAnimations().length;
+    this.sideSliding = sliding;
+    this.renderer.resize(board.clientWidth, board.clientHeight, sliding);
   }
 
   /** The landscape layout: the board fills the window (CSS sizes it), the
@@ -1186,7 +1321,7 @@ export class DefendPage {
   private floatBoard(stage: HTMLElement) {
     if (!landscape()) return false;
     stage.style.height = "";
-    this.fitView();
+    this.fitView(true);
     return true;
   }
 
@@ -1652,17 +1787,17 @@ export class DefendPage {
     const timed = !!this.host.frameTimes?.();
     if (timed !== this.timedSetting) { this.timedSetting = timed; this.frameTimes.toggle(timed); }
     this.renderer.maxDpr = this.host.resolution?.() ?? 0;
-    const box = this.root.querySelector<HTMLInputElement>("#defend-crisp");
+    const box = this.crispEl;
     if (box && box.checked !== crisp) box.checked = crisp;
-    const angle = this.root.querySelector<HTMLInputElement>("#defend-angle");
+    const angle = this.angleEl;
     if (angle && angle.checked !== !!this.host.angleView?.()) angle.checked = !!this.host.angleView?.();
-    const flatBox = this.root.querySelector<HTMLInputElement>("#defend-flat");
+    const flatBox = this.flatEl;
     if (flatBox && flatBox.checked !== !!this.host.flatTops?.()) flatBox.checked = !!this.host.flatTops?.();
-    this.root.querySelectorAll<HTMLInputElement>("[data-ortho]").forEach((box) => {
-      const on = !!this.host.orthogonal?.(box.dataset.ortho as OutlinePart);
-      if (box.checked !== on) box.checked = on;
-    });
-    if (fit) this.fitView();
+    for (const { box: orthoBox, part } of this.orthoEls) {
+      const on = !!this.host.orthogonal?.(part);
+      if (orthoBox.checked !== on) orthoBox.checked = on;
+    }
+    if (fit) this.fitView(true);
     if (!this.renderer.canvas.width) return;
     const map = this.sim ? this.sim.map : this.currentMap();
     this.menu.position();
