@@ -1748,12 +1748,19 @@ export class DefendRenderer {
     const c = this.overhangShot.getContext("2d")!;
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.beginPath();
-    for (const p of pieces) c.rect(p.x - box.x, p.y - box.y, p.w, p.h);
-    c.clip();
     // destination-in(src=mask, dst=board) === source-in(src=board, dst=mask), masking shot in place.
+    // Scissor-clip per piece so Skia stays on its fast axis-aligned clip path
+    // instead of building a compound clip mask across every piece.
     c.globalCompositeOperation = "destination-in";
-    c.drawImage(cv, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+    for (const p of pieces) {
+      const x = p.x - box.x, y = p.y - box.y;
+      c.save();
+      c.beginPath();
+      c.rect(x, y, p.w, p.h);
+      c.clip();
+      c.drawImage(cv, p.x, p.y, p.w, p.h, x, y, p.w, p.h);
+      c.restore();
+    }
     c.restore();
     this.ctx.save();
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
