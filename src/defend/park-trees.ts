@@ -13,11 +13,13 @@ import { hash01 } from "./grid.ts";
 import type { CityMap } from "./citygen.ts";
 import { ART, parkArt, parkTreeSource, type TreeSprite } from "./park-art.ts";
 import type { Fall } from "./arrival.ts";
+import { cellPieces, type Box } from "./paint-box.ts";
 
 /** A tree's opacity while someone is under it. */
 export const UNDER_ALPHA = 0.5;
 /** How fast a tree fades, in opacity a second. */
 const FADE = 3;
+const TREE_CELL = 32;
 
 /** Someone who can stand under a tree: position and size in cells. */
 export type Under = { x: number; y: number; size: number };
@@ -37,6 +39,7 @@ export class ParkTrees {
   /** Each tree's opacity, easing toward 1 or `UNDER_ALPHA`. */
   readonly alpha: number[] = [];
   private off: HTMLCanvasElement | null = null;
+  private piecesCache: { key: string; trees: TreeSprite[]; pieces: Box[] } | null = null;
   /** While a park just placed fills in (`arrival.ts`): how each tree, by
    * its canopy's middle, is falling into place. */
   fall: ((cx: number, cy: number) => Fall) | null = null;
@@ -50,6 +53,7 @@ export class ParkTrees {
     this.artKey = key;
     this.map = map;
     this.trees = parkArt(map).trees;
+    this.piecesCache = null;
     this.sources = this.trees.map(t => {
       const p = parkTreeSource(Math.floor(t.cx), Math.floor(t.cy));
       return { px: p.data, w: p.w, h: p.h, ox: Math.round(t.cx * ART) - p.x, oy: Math.round(t.cy * ART) - p.y };
@@ -81,12 +85,12 @@ export class ParkTrees {
     if (!this.trees.length) return;
     const k = px / ART;
     let target = c;
-    // With `shade`, only the box round the trees (in canvas pixels) is
+    // With `shade`, only the occupied tree pieces (in canvas pixels) are
     // cleared, shaded and copied back: nothing else is drawn there.
-    let box: { x: number; y: number; w: number; h: number } | null = null;
+    let pieces: Box[] | null = null;
     if (shade) {
-      box = this.screenBox(c, k);
-      if (!box) return;
+      pieces = this.screenPieces(c, px, k);
+      if (!pieces.length) return;
       this.off ??= document.createElement("canvas");
       if (this.off.width !== c.canvas.width || this.off.height !== c.canvas.height) {
         this.off.width = c.canvas.width;
@@ -94,7 +98,7 @@ export class ParkTrees {
       }
       target = this.off.getContext("2d")!;
       target.setTransform(1, 0, 0, 1, 0, 0);
-      target.clearRect(box.x, box.y, box.w, box.h);
+      for (const p of pieces) target.clearRect(p.x, p.y, p.w, p.h);
       target.setTransform(c.getTransform());
     }
     target.save();
@@ -120,7 +124,7 @@ export class ParkTrees {
       if (f) target.restore();
     });
     target.restore();
-    this.finishShade(c, target, shade, box);
+    this.finishShade(c, target, shade, pieces);
   }
 
   private paintTree(target: CanvasRenderingContext2D, t: TreeSprite, i: number, px: number, k: number, blight?: BlightTrail) {
@@ -140,21 +144,64 @@ export class ParkTrees {
     }
   }
 
-  private finishShade(c: CanvasRenderingContext2D, target: CanvasRenderingContext2D, shade: ((o: CanvasRenderingContext2D) => void) | undefined, box: { x: number; y: number; w: number; h: number } | null) {
-    if (!shade || !box) return;
-    target.save();
-    target.setTransform(1, 0, 0, 1, 0, 0);
-    target.beginPath();
-    target.rect(box.x, box.y, box.w, box.h);
-    target.clip();
-    target.setTransform(c.getTransform());
-    target.globalCompositeOperation = "source-atop";
-    shade(target);
-    target.restore();
+  private finishShade(c: CanvasRenderingContext2D, target: CanvasRenderingContext2D, shade: ((o: CanvasRenderingContext2D) => void) | undefined, pieces: Box[] | null) {
+    if (!shade || !pieces || !pieces.length) return;
+    const m = c.getTransform();
+    for (const p of pieces) {
+      target.save();
+      target.setTransform(1, 0, 0, 1, 0, 0);
+      target.beginPath();
+      target.rect(p.x, p.y, p.w, p.h);
+      target.clip();
+      target.setTransform(m);
+      target.globalCompositeOperation = "source-atop";
+      shade(target);
+      target.restore();
+    }
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.drawImage(this.off!, box.x, box.y, box.w, box.h, box.x, box.y, box.w, box.h);
+    for (const p of pieces) c.drawImage(this.off!, p.x, p.y, p.w, p.h, p.x, p.y, p.w, p.h);
     c.restore();
+  }
+
+  /** Disjoint whole-pixel screen rectangles holding every tree, cached until
+   * trees, board scale, viewport, or camera change. Falls back to `screenBox`
+   * during arrival animations or rotated/skewed transforms. */
+  private screenPieces(c: CanvasRenderingContext2D, px: number, k: number): Box[] {
+    const m = c.getTransform();
+    if (this.fall || m.b !== 0 || m.c !== 0) {
+      const box = this.screenBox(c, k);
+      return box ? [box] : [];
+    }
+    const w = c.canvas.width, h = c.canvas.height;
+    if (!w || !h) return [];
+    const key = `${px}:${w}x${h}:${m.a},${m.d},${m.e},${m.f}`;
+    if (this.piecesCache && this.piecesCache.trees === this.trees && this.piecesCache.key === key) {
+      return this.piecesCache.pieces;
+    }
+    const cols = Math.ceil(w / TREE_CELL), rows = Math.ceil(h / TREE_CELL);
+    const on = new Uint8Array(cols * rows);
+    let any = false;
+    for (const t of this.trees) {
+      if (!t.canvas) continue;
+      const ux0 = Math.min((t.x - 1) * k, (t.cx - t.r) * px - k);
+      const uy0 = Math.min((t.y - 1) * k, (t.cy - t.r) * px - k);
+      const ux1 = Math.max((t.x + t.w + 1) * k, (t.cx + t.r) * px + k);
+      const uy1 = Math.max((t.y + t.h + 1) * k, (t.cy + t.r) * px + k);
+      const sx0 = m.a * ux0 + m.e, sx1 = m.a * ux1 + m.e;
+      const sy0 = m.d * uy0 + m.f, sy1 = m.d * uy1 + m.f;
+      const a = Math.max(0, Math.floor((Math.floor(Math.min(sx0, sx1)) - 2) / TREE_CELL));
+      const b = Math.min(cols - 1, Math.floor((Math.ceil(Math.max(sx0, sx1)) + 2) / TREE_CELL));
+      const r0 = Math.max(0, Math.floor((Math.floor(Math.min(sy0, sy1)) - 2) / TREE_CELL));
+      const r1 = Math.min(rows - 1, Math.floor((Math.ceil(Math.max(sy0, sy1)) + 2) / TREE_CELL));
+      if (a <= b && r0 <= r1) {
+        any = true;
+        for (let r = r0; r <= r1; r++) on.fill(1, r * cols + a, r * cols + b + 1);
+      }
+    }
+    const pieces = any ? cellPieces(on, cols, rows, TREE_CELL, { x: 0, y: 0, w, h }) : [];
+    this.piecesCache = { key, trees: this.trees, pieces };
+    return pieces;
   }
 
   /** The canvas pixels the trees cover through `c`'s camera (whole

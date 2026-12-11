@@ -1,4 +1,5 @@
 import { ART_NAMES } from "./art-overrides.ts";
+import { enemyById } from "./melee-facing.ts";
 import { rowPixels, sourcePixels, type ArtPiece } from "./sprite-source.ts";
 import { spriteCanvas } from "./damage-art.ts";
 import { onPixelArt } from "./pixel-sprites.ts";
@@ -87,7 +88,7 @@ const facing = new WeakMap<object, number>();
 /** A dark wizard: the stain under him, the figure, then his staff. */
 export function drawDarkWizard(c: Ctx, px: number, u: Soldier, sim: DefendSim) {
   const k = scale(px), pix = Math.max(1, Math.round(k));
-  const e = sim.enemies.find((e) => e.id === u.target);
+  const e = enemyById(sim, u.target);
   if (e) facing.set(u, Math.atan2(e.y - u.y, e.x - u.x));
   const face = facing.get(u) ?? -Math.PI / 2;
   // How freshly he cast: 1 at the moment, 0 after a quarter second.

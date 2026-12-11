@@ -7,8 +7,45 @@ import { CELLS_W } from "./grid.ts";
 import { NECRO } from "./necromancy.ts";
 import { REINFORCE } from "./reinforcements.ts";
 import { isSpear, spearReach, type Spear } from "./spears.ts";
-import type { DefendSim, Soldier } from "./sim.ts";
+import type { DefendSim, Enemy, Soldier } from "./sim.ts";
 import { sideTable } from "./side-tables.ts";
+
+type EnemyIndex = {
+  time: number;
+  arr: readonly Enemy[];
+  len: number;
+  first: Enemy | undefined;
+  last: Enemy | undefined;
+  map: Map<number, Enemy>;
+};
+const enemyIndices = new WeakMap<DefendSim, EnemyIndex>();
+
+/** O(1) enemy lookup by id for rendering helpers, rebuilt once per tick or
+ * enemy-list change instead of scanning `sim.enemies` per soldier. */
+export function enemyById(sim: DefendSim, id: number): Enemy | undefined {
+  if (id < 0) return undefined;
+  const enemies = sim.enemies, len = enemies.length;
+  if (!len) return undefined;
+  let idx = enemyIndices.get(sim);
+  const first = enemies[0], last = enemies[len - 1];
+  if (!idx || idx.time !== sim.time || idx.arr !== enemies || idx.len !== len || idx.first !== first || idx.last !== last) {
+    const map = idx ? idx.map : new Map<number, Enemy>();
+    map.clear();
+    // Preserve Array.prototype.find() semantics if duplicate ids ever exist (first wins).
+    for (let i = 0; i < len; i++) {
+      const e = enemies[i];
+      if (!map.has(e.id)) map.set(e.id, e);
+    }
+    if (idx) {
+      idx.time = sim.time; idx.arr = enemies; idx.len = len; idx.first = first; idx.last = last;
+    } else {
+      idx = { time: sim.time, arr: enemies, len, first, last, map };
+      enemyIndices.set(sim, idx);
+    }
+  }
+  const hit = idx.map.get(id);
+  return hit && hit.id === id ? hit : undefined;
+}
 
 export type Facing = "south" | "west" | "north" | "east";
 export const FACINGS: readonly Facing[] = ["south", "west", "north", "east"];
@@ -69,7 +106,8 @@ export function meleeFacing(sim: DefendSim, u: Soldier, attackAngle?: number) {
   // More than one painter may ask in the same tick (body and sword).
   const moved = old && ((u.x-old.x)**2+(u.y-old.y)**2 > 1e-8 || (old.time === sim.time && old.moving));
   if (attackAngle === undefined && !moved) {
-    const e = sim.enemies.find(e => e.id === u.target && e.hp > 0);
+    const hit = enemyById(sim, u.target);
+    const e = hit && hit.hp > 0 ? hit : undefined;
     if (e && (e.x-u.x)**2+(e.y-u.y)**2 <= (reach(sim,u)+enemySize(e)/2)**2)
       attackAngle = Math.atan2(e.y-u.y, e.x-u.x);
     else if(u.target < -1){

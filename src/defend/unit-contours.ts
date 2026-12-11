@@ -188,13 +188,7 @@ export class UnitContours {
     const rx = Math.abs(this.ma) * hw + Math.abs(this.mc) * hh + pad, ry = Math.abs(this.mb) * hw + Math.abs(this.md) * hh + pad;
     const x0 = x - rx, y0 = y - ry, x1 = x + rx, y1 = y + ry;
     this.mark(channel, x0, y0, x1, y1);
-    const old = channel.bounds;
-    if (old) {
-      if (x0 < old.x0) old.x0 = x0;
-      if (y0 < old.y0) old.y0 = y0;
-      if (x1 > old.x1) old.x1 = x1;
-      if (y1 > old.y1) old.y1 = y1;
-    } else channel.bounds = { x0, y0, x1, y1 };
+    this.expandBounds(channel, x0, y0, x1, y1);
   }
   private bound(channel: Channel, b: Bounds | null, pad = 0) {
     if (!b) return;
@@ -291,11 +285,58 @@ export class UnitContours {
       stroke.path.addPath(path, matrix);
     } else channel.path.addPath(path, matrix);
   }
-  image(path: Path2D, sx: number, sy: number, sw: number, sh: number, x: number, y: number, w: number, h: number) {
+  private expandBounds(channel: Channel, x0: number, y0: number, x1: number, y1: number) {
+    const old = channel.bounds;
+    if (old) {
+      if (x0 < old.x0) old.x0 = x0;
+      if (y0 < old.y0) old.y0 = y0;
+      if (x1 > old.x1) old.x1 = x1;
+      if (y1 > old.y1) old.y1 = y1;
+    } else channel.bounds = { x0, y0, x1, y1 };
+  }
+  image(
+    path: Path2D,
+    sx: number, sy: number, sw: number, sh: number,
+    x: number, y: number, w: number, h: number,
+    bounds?: { x0: number; y0: number; x1: number; y1: number },
+  ) {
     const channel = this.activeChannel ?? this.channel(); if (!channel || !sw || !sh) return;
-    const bx0 = w >= 0 ? x : x + w, bx1 = w >= 0 ? x + w : x;
-    const by0 = h >= 0 ? y : y + h, by1 = h >= 0 ? y + h : y;
-    this.boundRect(channel, bx0, by0, bx1, by1, channel.radius * 10);
+    // Keep channel.bounds identical to the full sprite + 10*radius so drawPortal's
+    // scratch origin (-box.x, -box.y) stays invariant for pattern sampling, while
+    // marking channel.cells tightly around actual solid pixels and 90-degree miters.
+    const fx0 = w >= 0 ? x : x + w, fx1 = w >= 0 ? x + w : x;
+    const fy0 = h >= 0 ? y : y + h, fy1 = h >= 0 ? y + h : y;
+    const fcx = (fx0 + fx1) * 0.5, fcy = (fy0 + fy1) * 0.5, fhw = (fx1 - fx0) * 0.5, fhh = (fy1 - fy0) * 0.5;
+    const fpx = this.ma * fcx + this.mc * fcy + this.me, fpy = this.mb * fcx + this.md * fcy + this.mf;
+    const frx = Math.abs(this.ma) * fhw + Math.abs(this.mc) * fhh + channel.radius * 10;
+    const fry = Math.abs(this.mb) * fhw + Math.abs(this.md) * fhh + channel.radius * 10;
+    this.expandBounds(channel, fpx - frx, fpy - fry, fpx + frx, fpy + fry);
+    if (!bounds || (bounds.x1 > bounds.x0 && bounds.y1 > bounds.y0)) {
+      const ux0 = bounds ? x + ((bounds.x0 - sx) / sw) * w : x;
+      const ux1 = bounds ? x + ((bounds.x1 - sx) / sw) * w : x + w;
+      const uy0 = bounds ? y + ((bounds.y0 - sy) / sh) * h : y;
+      const uy1 = bounds ? y + ((bounds.y1 - sy) / sh) * h : y + h;
+      const bx0 = ux0 < ux1 ? ux0 : ux1, bx1 = ux0 < ux1 ? ux1 : ux0;
+      const by0 = uy0 < uy1 ? uy0 : uy1, by1 = uy0 < uy1 ? uy1 : uy0;
+      let pad: number;
+      if (channel.ortho || (this.mb === 0 && this.mc === 0)) {
+        pad = channel.radius + 1;
+      } else {
+        const dot = this.ma * this.mc + this.mb * this.md;
+        const lenX2 = this.ma * this.ma + this.mb * this.mb;
+        const lenY2 = this.mc * this.mc + this.md * this.md;
+        if (Math.abs(dot) <= 1e-5 * Math.sqrt(lenX2 * lenY2) && Math.abs(lenX2 - lenY2) <= 1e-5 * (lenX2 + lenY2 + 1)) {
+          pad = channel.radius * Math.SQRT2 + 1;
+        } else {
+          pad = channel.radius * 10;
+        }
+      }
+      const cx = (bx0 + bx1) * 0.5, cy = (by0 + by1) * 0.5, hw = (bx1 - bx0) * 0.5, hh = (by1 - by0) * 0.5;
+      const px = this.ma * cx + this.mc * cy + this.me, py = this.mb * cx + this.md * cy + this.mf;
+      const rx = Math.abs(this.ma) * hw + Math.abs(this.mc) * hh + pad;
+      const ry = Math.abs(this.mb) * hw + Math.abs(this.md) * hh + pad;
+      this.mark(channel, px - rx, py - ry, px + rx, py + ry, 2);
+    }
     // Bit-for-bit equivalent of `matrix.translate(x, y).scale(w/sw, h/sh).translate(-sx, -sy)`
     // (DOMMatrix rounds translate/scale args via float32) without allocating three DOMMatrix objects.
     const fx = Math.fround(x), fy = Math.fround(y);
@@ -608,10 +649,14 @@ function wipe(c: Ctx, held: Held): Held {
   return null;
 }
 
-/** Cached body geometry from the same small sprite readback used to remove
- * baked rims. Cropping is intersected before scaling, so cape crops stay bounded. */
-export function bodyPath(data: Uint8ClampedArray, w: number, h: number, sx = 0, sy = 0, sw = w, sh = h) {
+export type BodyShape = { path: Path2D; x0: number; y0: number; x1: number; y1: number };
+
+/** Cached body geometry and tight solid-pixel bounds from the same small sprite
+ * readback used to remove baked rims. Cropping is intersected before scaling,
+ * so cape crops stay bounded. */
+export function bodyShape(data: Uint8ClampedArray, w: number, h: number, sx = 0, sy = 0, sw = w, sh = h): BodyShape {
   const path = new Path2D();
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (let y = Math.max(0, Math.floor(sy)); y < Math.min(h, Math.ceil(sy + sh)); y++) {
     let x = Math.max(0, Math.floor(sx));
     const end = Math.min(w, Math.ceil(sx + sw));
@@ -620,8 +665,19 @@ export function bodyPath(data: Uint8ClampedArray, w: number, h: number, sx = 0, 
       const start = x++;
       while (x < end && data[(y * w + x) * 4 + 3] >= 128) x++;
       const left = Math.max(start, sx), top = Math.max(y, sy);
-      path.rect(left, top, Math.min(x, sx + sw) - left, Math.min(y + 1, sy + sh) - top);
+      const right = Math.min(x, sx + sw), bottom = Math.min(y + 1, sy + sh);
+      path.rect(left, top, right - left, bottom - top);
+      if (left < x0) x0 = left;
+      if (top < y0) y0 = top;
+      if (right > x1) x1 = right;
+      if (bottom > y1) y1 = bottom;
     }
   }
-  return path;
+  return x1 > x0 ? { path, x0, y0, x1, y1 } : { path, x0: 0, y0: 0, x1: 0, y1: 0 };
+}
+
+/** Cached body geometry from the same small sprite readback used to remove
+ * baked rims. Cropping is intersected before scaling, so cape crops stay bounded. */
+export function bodyPath(data: Uint8ClampedArray, w: number, h: number, sx = 0, sy = 0, sw = w, sh = h) {
+  return bodyShape(data, w, h, sx, sy, sw, sh).path;
 }
