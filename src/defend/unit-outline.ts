@@ -291,6 +291,7 @@ export class UnitOutline {
       l.setTransform(m);
       l.imageSmoothingEnabled = false;
     }
+    this.layerBox.setPad(this.thin ? Math.ceil(this.contours.width / 2) + 2 : 0);
     return { units: this.layer.c, rims: this.outline.c };
   }
 
@@ -366,9 +367,9 @@ export class UnitOutline {
     if (this.thin) this.contours.draw(c);
   }
   /** The contours again, lit by the torchlight's glow where it reaches. */
-  shineContours(c: Ctx, lighting: { shineOutlines(c: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: { body: CanvasImageSource; by: number }, near?: readonly Box[] | null, version?: number): void }) {
+  shineContours(c: Ctx, lighting: { shineOutlines(c: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: { body: CanvasImageSource; by: number }, near?: readonly Box[] | null, version?: number, prePadded?: boolean): void }) {
     // Only round what the layer holds: the shine hugs the bodies.
-    if (this.thin) lighting.shineOutlines(c, (r) => this.contours.draw(r, true), { body: this.layer.cv, by: this.contours.width / 2 }, this.layerBox.pieces(), this.version);
+    if (this.thin) lighting.shineOutlines(c, (r) => this.contours.draw(r, true), { body: this.layer.cv, by: this.contours.width / 2 }, this.layerBox.pieces(), this.version, true);
   }
 
   /** The outlines, then the units over them, onto `c`. */
