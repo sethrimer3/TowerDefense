@@ -676,6 +676,7 @@ export class DefendRenderer {
     // Up on their decks, over the overhangs that hide what walks behind.
     drawNestArchers(this.ctx, this.px, map.buildings, (b) => !sim || sim.intact(b), sim, opts.now, opts.reduceMotion, angled());
     opts.scenery?.(this.ctx, this.px);
+    this.frameBeneath = null;
     this.drawTrees(map, sim, opts, dt);
     this.drawForest(sim, opts, dt);
     this.drawMagicForest(sim, opts);
@@ -686,6 +687,7 @@ export class DefendRenderer {
     this.drawAstralGlow(opts);
     this.drawPalaceGlow(opts);
     this.drawMistwood(sim, opts);
+    this.frameBeneath = null;
     // The mountains' long shadows past the board, over the field too (the
     // Mistwood has none: its wilds are forest; nor the Nadir, over the void).
     if (!hasMistwood(this.area) && !hasNadir(this.area) && !hasAstral(this.area)) this.wilds.drawShade(this.ctx, { px: this.px, cam: this.cam, night: opts.night, sand: drifting(sim?.atmosphere?.mode ?? null) });
@@ -1203,11 +1205,17 @@ export class DefendRenderer {
     drawCharges(c, this.px, sim, { reduceMotion: opts.reduceMotion, ultra: opts.sheen !== false });
   }
 
+  private frameBeneath: (Under & { foot?: boolean })[] | null = null;
+  private beneathFor(sim: DefendSim | null): (Under & { foot?: boolean })[] {
+    if (!sim) return EMPTY_UNDER;
+    return (this.frameBeneath ??= beneath(sim));
+  }
+
   /** The trees over everyone, half faded over anyone under them, and in a
    * battle's weather darkened with the city below them. */
   private drawTrees(map: CityMap, sim: DefendSim | null, opts: DrawOptions, dt: number) {
     this.trees.sync(map);
-    this.trees.update(sim ? beneath(sim) : [], dt, opts.reduceMotion);
+    this.trees.update(this.beneathFor(sim), dt, opts.reduceMotion);
     this.trees.fall = this.arrival ? this.arrival.tree(opts.now) : null;
     const dim = this.lit && opts.weather ? (o: CanvasRenderingContext2D) => {
       o.fillStyle = `rgba(118,118,118,${opts.weather!.rain ? 0.2 : 0.12})`;
@@ -1309,7 +1317,7 @@ export class DefendRenderer {
       o.fillRect(0, 0, this.board.W, this.board.H);
       this.lighting.darken(o);
     } : undefined;
-    const under = sim ? beneath(sim) : [];
+    const under = this.beneathFor(sim);
     this.mistwood.drawCrowns(this.ctx, this.px, { now: opts.now, alpha, still: opts.reduceMotion || !(opts.effects ?? true), under, shade });
     this.mistwood.drawGlow(this.ctx, this.px, { now: opts.now, alpha, still: opts.reduceMotion, night: opts.night, effects: opts.effects ?? true });
   }
@@ -1339,7 +1347,7 @@ export class DefendRenderer {
       this.lighting.darken(o);
     } : undefined;
     const still = opts.reduceMotion || !(opts.effects ?? true);
-    const under = sim ? beneath(sim) : [];
+    const under = this.beneathFor(sim);
     this.magic.drawTrees(this.ctx, this.px, { now: opts.now, alpha, still, under, shade });
     this.magic.drawFireflies(this.ctx, this.px, { now: opts.now, alpha, still: opts.reduceMotion, night: opts.night });
   }
@@ -1348,7 +1356,7 @@ export class DefendRenderer {
    * battle's blasts, leaning in the wind and darkened like the parks'. */
   private drawForest(sim: DefendSim | null, opts: DrawOptions, dt: number) {
     const alpha = this.forestShare();
-    this.forest.update(sim, sim ? beneath(sim) : [], dt, opts.reduceMotion);
+    this.forest.update(sim, this.beneathFor(sim), dt, opts.reduceMotion);
     if (alpha <= 0) return;
     const w = sim ? opts.weather : null;
     const wind = opts.reduceMotion || !(opts.effects ?? true) ? 0 : w?.rain ? 2 : w && !w.clear ? 1.4 : 1;
@@ -1878,6 +1886,8 @@ function walkers(sim: DefendSim): Walker[] {
   for (const c of sim.civilians) out.push({ id: c.id, x: c.x, y: c.y, size: 0.3 });
   return out;
 }
+
+const EMPTY_UNDER: (Under & { foot?: boolean })[] = [];
 
 /** Everyone a tree can stand over and fade for: the battle's units, not
  * the city's residents (`CityLife`), who only decorate it. */

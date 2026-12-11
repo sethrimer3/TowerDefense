@@ -62,7 +62,7 @@ import { sniperAim } from "./snipers.ts";
 import { gaitPosition, lurches } from "./blight-gait.ts";
 import { drawDarklingBodies, drawSimpleEnemies, drawSimpleTroops } from "./simple-units.ts";
 import { drawPixel, enemySprite } from "./pixel-sprites.ts";
-import { isMelee, meleeFacing } from "./melee-facing.ts";
+import { enemyById, isMelee, meleeFacing } from "./melee-facing.ts";
 import { UnitOutline, type UnitInks } from "./unit-outline.ts";
 import { drawGarrisons, garrisoned } from "./garrison-icons.ts";
 
@@ -303,7 +303,7 @@ function drawSoldiers(b: Brush, sim: DefendSim, reduced = false, unit?: (id: num
     if (u.kind === "watchman") {
       // The keep's guards: the build phase's watchmen, their spears levelled
       // and jabbed at whatever they strike; drawn on whole canvas pixels so they glide.
-      const foe = u.target >= 0 ? sim.enemies.find((e) => e.id === u.target) : undefined;
+      const foe = enemyById(sim, u.target);
       const since = WATCHMAN.cooldown - u.cd, d = foe ? Math.hypot(foe.x - u.x, foe.y - u.y) : 0;
       const thrust = foe && d > 0 && d < 2.5 ? { x: (foe.x - u.x) / d, y: (foe.y - u.y) / d } : undefined;
       const jab = thrust && since >= 0 && since < 0.2 ? Math.sin((since / 0.2) * Math.PI) : 0;
@@ -347,7 +347,7 @@ function drawSoldiers(b: Brush, sim: DefendSim, reduced = false, unit?: (id: num
     }
     const archer = u.kind === "archer";
     const heading = archer ? null : meleeFacing(sim,u);
-    const swing = archer ? null : swingOf(sim, u);
+    const swing = archer ? null : swingOf(sim, u, heading!.angle);
     const x = u.x + (swing?.dx ?? 0),
       y = u.y + (swing?.dy ?? 0);
     const s = Math.max(2, (archer ? ARCHER_UNIT.size : SOLDIER.size) * px);
@@ -393,7 +393,7 @@ function drawGuildTroop(b: Brush, sim: DefendSim, u: Soldier, reduced = false) {
   const def = GUILD_TROOPS[k], s = Math.max(2, def.size * px), unit = Math.max(1, Math.round(s * 0.22));
   // Snipers turn their rifles along their lasers.
   const heading = isMelee(u) ? meleeFacing(sim,u) : null;
-  const e = heading ? undefined : k === "sniper" || k === "railSniper" ? sniperAim(sim, u) : sim.enemies.find((o) => o.id === u.target);
+  const e = heading ? undefined : k === "sniper" || k === "railSniper" ? sniperAim(sim, u) : enemyById(sim, u.target);
   let fx = 0, fy = -1;
   if (heading) { fx=Math.cos(heading.angle); fy=Math.sin(heading.angle); }
   else if (e) {
@@ -605,10 +605,10 @@ type Swing = {
   k: number;
 };
 
-function swingOf(sim: DefendSim, u: Soldier): Swing {
+function swingOf(sim: DefendSim, u: Soldier, face?: number): Swing {
   let m = swings.get(u);
   if (!m) swings.set(u, (m = { face: REST + Math.PI / 2, t: Infinity, side: 1 }));
-  m.face = meleeFacing(sim,u).angle;
+  m.face = face ?? meleeFacing(sim, u).angle;
   const t = SOLDIER.cooldown - u.cd;
   if (t < m.t) m.side = m.side === 1 ? -1 : 1;
   m.t = t;
