@@ -20,6 +20,7 @@ import {
   type AncientTree, type FairyRing, type FallenLog, type Lump, type Menhir, type MistwoodPlan, type Moonwell, type StoneCircle,
 } from "./mistwood.ts";
 import { haloSprite, piece, rgba, stand, wash, washer, type Img, type Piece } from "./ember-forge-art.ts";
+import { cellPieces, type Box as PieceBox } from "./paint-box.ts";
 import { artPen } from "./pixel-fx.ts";
 import { sceneryOutlinesOn } from "./scenery-looks.ts";
 
@@ -513,6 +514,7 @@ function canvasOf(pixels: Uint32Array, w: number, h: number) {
 
 /** A crown's alpha over its trunk, and while someone stands beneath it. */
 const CROWN_ALPHA = 1, UNDER_ALPHA = 0.35;
+const CROWN_CELL = 32;
 
 export type MistwoodGlowOptions = { now: number; alpha: number; still: boolean; night: number; effects: boolean };
 
@@ -524,6 +526,9 @@ export class MistwoodArt {
   private halo: HTMLCanvasElement | null = null;
   private crowns: { cv: HTMLCanvasElement; glow: HTMLCanvasElement | null; ax: number; ay: number }[] = [];
   private layer: HTMLCanvasElement | null = null;
+  private layerHeld: readonly PieceBox[] = [];
+  private crownCells: { plan: MistwoodPlan; cols: number; rows: number; on: Uint8Array } | null = null;
+  private crownPiecesCache: { plan: MistwoodPlan; key: string; box: PieceBox; pieces: PieceBox[] } | null = null;
   private fade: number[] = [];
   private lastNow = 0;
   private ink = true;
@@ -539,6 +544,14 @@ export class MistwoodArt {
     this.plan = mistwoodPlan(map);
     this.floor = this.glow = null;
     this.crowns = [];
+    this.crownCells = null;
+    this.crownPiecesCache = null;
+    if (this.layer && this.layerHeld.length) {
+      const lc = this.layer.getContext("2d")!;
+      lc.setTransform(1, 0, 0, 1, 0, 0);
+      for (const p of this.layerHeld) lc.clearRect(p.x, p.y, p.w, p.h);
+      this.layerHeld = [];
+    }
     this.fade = this.plan.trees.map(() => CROWN_ALPHA);
     this.painting = null;
   }
@@ -582,6 +595,51 @@ export class MistwoodArt {
     c.restore();
   }
 
+  /** Disjoint 32-art-pixel pieces covering the ancient trees' crown sprites
+   * clipped to `c`'s visible art-space viewport, cached per plan and view box. */
+  private visibleCrownPieces(c: CanvasRenderingContext2D, px: number, plan: MistwoodPlan): { box: PieceBox; pieces: PieceBox[] } {
+    let grid = this.crownCells;
+    if (!grid || grid.plan !== plan) {
+      const cols = Math.ceil(W / CROWN_CELL), rows = Math.ceil(H / CROWN_CELL);
+      const on = new Uint8Array(cols * rows);
+      for (let k = 0; k < plan.trees.length; k++) {
+        const t = plan.trees[k], s = this.crowns[k];
+        const dx = Math.round(t.x * ART) - s.ax, dy = Math.round(t.y * ART) - s.ay;
+        const a = Math.max(0, Math.floor(dx / CROWN_CELL));
+        const b = Math.min(cols - 1, Math.floor((dx + s.cv.width - 1) / CROWN_CELL));
+        const r0 = Math.max(0, Math.floor(dy / CROWN_CELL));
+        const r1 = Math.min(rows - 1, Math.floor((dy + s.cv.height - 1) / CROWN_CELL));
+        if (a <= b && r0 <= r1) {
+          for (let r = r0; r <= r1; r++) on.fill(1, r * cols + a, r * cols + b + 1);
+        }
+      }
+      grid = this.crownCells = { plan, cols, rows, on };
+      this.crownPiecesCache = null;
+    }
+    const m = c.getTransform();
+    let x0 = 0, y0 = 0, x1 = W, y1 = H;
+    if (m.b === 0 && m.c === 0) {
+      const cw = c.canvas.width, ch = c.canvas.height;
+      if (!cw || !ch || !m.a || !m.d) return { box: { x: 0, y: 0, w: 0, h: 0 }, pieces: [] };
+      const sx = (m.a * px) / ART, sy = (m.d * px) / ART;
+      const ax0 = -m.e / sx, ax1 = (cw - m.e) / sx;
+      const ay0 = -m.f / sy, ay1 = (ch - m.f) / sy;
+      x0 = Math.max(0, Math.floor(Math.min(ax0, ax1)) - 2);
+      y0 = Math.max(0, Math.floor(Math.min(ay0, ay1)) - 2);
+      x1 = Math.min(W, Math.ceil(Math.max(ax0, ax1)) + 2);
+      y1 = Math.min(H, Math.ceil(Math.max(ay0, ay1)) + 2);
+      if (x1 <= x0 || y1 <= y0) return { box: { x: 0, y: 0, w: 0, h: 0 }, pieces: [] };
+    }
+    const key = `${x0},${y0},${x1},${y1}`;
+    if (this.crownPiecesCache && this.crownPiecesCache.plan === plan && this.crownPiecesCache.key === key) {
+      return this.crownPiecesCache;
+    }
+    const box: PieceBox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    const pieces = cellPieces(grid.on, grid.cols, grid.rows, CROWN_CELL, box);
+    this.crownPiecesCache = { plan, key, box, pieces };
+    return this.crownPiecesCache;
+  }
+
   /** The ancient trees' crowns over everyone, fading over anyone beneath
    * them, darkened by `shade` (drawn in board pixels at `px` a cell) like
    * the forest's. */
@@ -595,26 +653,46 @@ export class MistwoodArt {
       });
     const dt = this.lastNow ? Math.min(0.25, Math.max(0, (o.now - this.lastNow) / 1000)) : 1;
     this.lastNow = o.now;
+    const step = o.still ? 1 : Math.min(1, dt * 4);
+    for (let k = 0; k < plan.trees.length; k++) {
+      const t = plan.trees[k];
+      const beneath = o.under.some((u) => (u.x - t.x) ** 2 + (u.y - t.y) ** 2 < (t.r * 0.9) ** 2);
+      const want = beneath ? UNDER_ALPHA : CROWN_ALPHA;
+      this.fade[k] += (want - this.fade[k]) * step;
+    }
+    const { box, pieces } = this.visibleCrownPieces(c, px, plan);
+    if (!pieces.length) return;
     this.layer ??= Object.assign(document.createElement("canvas"), { width: W, height: H });
     const lc = this.layer.getContext("2d")!;
     lc.setTransform(1, 0, 0, 1, 0, 0);
-    lc.clearRect(0, 0, W, H);
+    for (const p of this.layerHeld) lc.clearRect(p.x, p.y, p.w, p.h);
+    this.layerHeld = pieces;
     lc.imageSmoothingEnabled = false;
-    for (const [k, t] of plan.trees.entries()) {
-      const beneath = o.under.some((u) => (u.x - t.x) ** 2 + (u.y - t.y) ** 2 < (t.r * 0.9) ** 2);
-      const want = beneath ? UNDER_ALPHA : CROWN_ALPHA;
-      this.fade[k] += (want - this.fade[k]) * (o.still ? 1 : Math.min(1, dt * 4));
-      const s = this.crowns[k];
+    lc.save();
+    lc.beginPath();
+    lc.rect(box.x, box.y, box.w, box.h);
+    lc.clip();
+    const vx0 = box.x, vy0 = box.y, vx1 = box.x + box.w, vy1 = box.y + box.h;
+    for (let k = 0; k < plan.trees.length; k++) {
+      const t = plan.trees[k], s = this.crowns[k];
+      const dx = Math.round(t.x * ART) - s.ax, dy = Math.round(t.y * ART) - s.ay;
+      if (dx + s.cv.width <= vx0 || dx >= vx1 || dy + s.cv.height <= vy0 || dy >= vy1) continue;
       lc.globalAlpha = this.fade[k];
-      lc.drawImage(s.cv, Math.round(t.x * ART) - s.ax, Math.round(t.y * ART) - s.ay);
+      lc.drawImage(s.cv, dx, dy);
     }
+    lc.restore();
     lc.globalAlpha = 1;
     if (o.shade) {
-      lc.save();
-      lc.setTransform(ART / px, 0, 0, ART / px, 0, 0);
-      lc.globalCompositeOperation = "source-atop";
-      o.shade(lc);
-      lc.restore();
+      for (const p of pieces) {
+        lc.save();
+        lc.beginPath();
+        lc.rect(p.x, p.y, p.w, p.h);
+        lc.clip();
+        lc.setTransform(ART / px, 0, 0, ART / px, 0, 0);
+        lc.globalCompositeOperation = "source-atop";
+        o.shade(lc);
+        lc.restore();
+      }
     }
     c.save();
     c.imageSmoothingEnabled = false;
