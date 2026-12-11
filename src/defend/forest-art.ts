@@ -42,6 +42,7 @@ import { GRASS, groundArt } from "./ground-art.ts";
 import { FLAME, SMOKE, artPen } from "./pixel-fx.ts";
 import { ENEMIES } from "./catalog.ts";
 import { isMelee } from "./melee-facing.ts";
+import { cellPieces, type Box as PieceBox } from "./paint-box.ts";
 
 const W = CELLS_W * ART, H = CELLS_H * ART;
 /** The most a canopy leans, in art pixels, either way. */
@@ -55,6 +56,7 @@ const FADE = 3;
 const REDRAW_MS = 60;
 /** The bands of rows the trees' canvas is composed in, one a frame. */
 const BANDS = 4;
+const CROWN_CELL = 32;
 /** The most debris pieces in the air at once. */
 const MAX_DEBRIS = 1600;
 const OUTLINE = 0x0b0907;
@@ -964,6 +966,8 @@ export class ForestArt {
   private crowns: { px: Uint32Array; img: ImageData; cv: HTMLCanvasElement } | null = null;
   /** Keep cached crowns unlit: the solar light changes even in still air. */
   private shadedCrowns: HTMLCanvasElement | null = null;
+  private crownCells: { plan: ForestPlan; cols: number; rows: number; on: Uint8Array } | null = null;
+  private crownPiecesCache: { plan: ForestPlan; key: string; pieces: PieceBox[] } | null = null;
   /** The next band of rows to compose, and whether all are due, or a fade
    * needs them in still air. */
   private band = 0;
@@ -1515,26 +1519,88 @@ export class ForestArt {
       cc.putImageData(this.crowns.img, 0, 0, 0, y0, W, y1 - y0);
     }
     let crowns = this.crowns.cv;
+    let drawCrowns = true;
     if (o.shade) {
-      this.shadedCrowns ??= Object.assign(document.createElement("canvas"), { width: W, height: H });
-      const shaded = this.shadedCrowns.getContext("2d")!;
-      shaded.clearRect(0, 0, W, H);
-      shaded.drawImage(crowns, 0, 0);
-      shaded.save();
-      shaded.setTransform(ART / px, 0, 0, ART / px, 0, 0);
-      shaded.globalCompositeOperation = "source-atop";
-      o.shade(shaded);
-      shaded.restore();
-      crowns = this.shadedCrowns;
+      const pieces = this.visibleCrownPieces(c, px, plan);
+      if (!pieces.length) {
+        drawCrowns = false;
+      } else {
+        this.shadedCrowns ??= Object.assign(document.createElement("canvas"), { width: W, height: H });
+        const shaded = this.shadedCrowns.getContext("2d")!;
+        shaded.setTransform(1, 0, 0, 1, 0, 0);
+        shaded.globalCompositeOperation = "source-over";
+        for (const p of pieces) {
+          shaded.clearRect(p.x, p.y, p.w, p.h);
+          shaded.drawImage(crowns, p.x, p.y, p.w, p.h, p.x, p.y, p.w, p.h);
+          shaded.save();
+          shaded.beginPath();
+          shaded.rect(p.x, p.y, p.w, p.h);
+          shaded.clip();
+          shaded.setTransform(ART / px, 0, 0, ART / px, 0, 0);
+          shaded.globalCompositeOperation = "source-atop";
+          o.shade(shaded);
+          shaded.restore();
+        }
+        crowns = this.shadedCrowns;
+      }
     }
     c.save();
     c.imageSmoothingEnabled = false;
     c.globalAlpha = o.alpha;
-    c.drawImage(crowns, 0, 0, CELLS_W * px, CELLS_H * px);
+    if (drawCrowns) c.drawImage(crowns, 0, 0, CELLS_W * px, CELLS_H * px);
     this.drawBurning(c, px, o.still ? 0 : o.now);
     this.drawDebris(c, px);
     this.birds.draw(c, px);
     c.restore();
+  }
+
+  /** Disjoint 32-art-pixel pieces covering standing/felled tree bounds in `plan`
+   * clipped to `c`'s visible art-space viewport, cached per plan and view box. */
+  private visibleCrownPieces(c: CanvasRenderingContext2D, px: number, plan: ForestPlan): PieceBox[] {
+    let grid = this.crownCells;
+    if (!grid || grid.plan !== plan) {
+      const cols = Math.ceil(W / CROWN_CELL), rows = Math.ceil(H / CROWN_CELL);
+      const on = new Uint8Array(cols * rows);
+      for (const t of plan.trees) {
+        const tx = Math.round(t.x * ART), ty = Math.round(t.y * ART);
+        const reach = Math.ceil(t.r * ART * 1.3) + LEAN + 8;
+        const a = Math.max(0, Math.floor((tx - reach) / CROWN_CELL));
+        const b = Math.min(cols - 1, Math.floor((tx + reach) / CROWN_CELL));
+        const r0 = Math.max(0, Math.floor((ty - reach) / CROWN_CELL));
+        const r1 = Math.min(rows - 1, Math.floor((ty + reach) / CROWN_CELL));
+        if (a <= b && r0 <= r1) {
+          for (let r = r0; r <= r1; r++) on.fill(1, r * cols + a, r * cols + b + 1);
+        }
+      }
+      grid = this.crownCells = { plan, cols, rows, on };
+      this.crownPiecesCache = null;
+      if (this.shadedCrowns) {
+        const shaded = this.shadedCrowns.getContext("2d")!;
+        shaded.setTransform(1, 0, 0, 1, 0, 0);
+        shaded.clearRect(0, 0, W, H);
+      }
+    }
+    const m = c.getTransform();
+    let x0 = 0, y0 = 0, x1 = W, y1 = H;
+    if (m.b === 0 && m.c === 0) {
+      const cw = c.canvas.width, ch = c.canvas.height;
+      if (!cw || !ch || !m.a || !m.d) return [];
+      const sx = (m.a * px) / ART, sy = (m.d * px) / ART;
+      const ax0 = -m.e / sx, ax1 = (cw - m.e) / sx;
+      const ay0 = -m.f / sy, ay1 = (ch - m.f) / sy;
+      x0 = Math.max(0, Math.floor(Math.min(ax0, ax1)) - 2);
+      y0 = Math.max(0, Math.floor(Math.min(ay0, ay1)) - 2);
+      x1 = Math.min(W, Math.ceil(Math.max(ax0, ax1)) + 2);
+      y1 = Math.min(H, Math.ceil(Math.max(ay0, ay1)) + 2);
+      if (x1 <= x0 || y1 <= y0) return [];
+    }
+    const key = `${x0},${y0},${x1},${y1}`;
+    if (this.crownPiecesCache && this.crownPiecesCache.plan === plan && this.crownPiecesCache.key === key) {
+      return this.crownPiecesCache.pieces;
+    }
+    const pieces = cellPieces(grid.on, grid.cols, grid.rows, CROWN_CELL, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+    this.crownPiecesCache = { plan, key, pieces };
+    return pieces;
   }
 
   /** Trees on fire: the crown charring black as it burns, flames licking
