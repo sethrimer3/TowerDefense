@@ -72,6 +72,11 @@ export class PaintBox {
   private saveDepth = 0;
   private trackFancy = false;
   private fancy = true;
+  private extraPad = 0;
+
+  /** Extra screen-pixel padding added to each recorded draw before cell
+   * quantization (used when a downstream pass dilates the layer). */
+  setPad(pad: number) { this.extraPad = pad > 0 ? Math.ceil(pad) : 0; }
 
   constructor(private readonly c: Ctx) {
     watched.set(c, this);
@@ -384,8 +389,9 @@ export class PaintBox {
     if (x1 > this.x1) this.x1 = x1; if (y1 > this.y1) this.y1 = y1;
     const cols = this.cols, rows = this.rows;
     if (cols === 0 || rows === 0) return;
-    const a = Math.max(0, Math.floor((Math.floor(x0) - 2) / CELL)), b = Math.min(cols - 1, Math.floor((Math.ceil(x1) + 2) / CELL));
-    const t = Math.max(0, Math.floor((Math.floor(y0) - 2) / CELL)), u = Math.min(rows - 1, Math.floor((Math.ceil(y1) + 2) / CELL));
+    const pad = 2 + this.extraPad;
+    const a = Math.max(0, Math.floor((Math.floor(x0) - pad) / CELL)), b = Math.min(cols - 1, Math.floor((Math.ceil(x1) + pad) / CELL));
+    const t = Math.max(0, Math.floor((Math.floor(y0) - pad) / CELL)), u = Math.min(rows - 1, Math.floor((Math.ceil(y1) + pad) / CELL));
     if (a > b || t > u) return;
     const cells = this.cells;
     if (a === b && t === u) {
@@ -410,8 +416,9 @@ export class PaintBox {
     const { width, height } = this.c.canvas;
     if (this.all) return width && height ? { x: 0, y: 0, w: width, h: height } : null;
     if (this.x1 < this.x0) return null;
-    const x = Math.max(0, Math.floor(this.x0) - 2), y = Math.max(0, Math.floor(this.y0) - 2);
-    const w = Math.min(width, Math.ceil(this.x1) + 2) - x, h = Math.min(height, Math.ceil(this.y1) + 2) - y;
+    const pad = 2 + this.extraPad;
+    const x = Math.max(0, Math.floor(this.x0) - pad), y = Math.max(0, Math.floor(this.y0) - pad);
+    const w = Math.min(width, Math.ceil(this.x1) + pad) - x, h = Math.min(height, Math.ceil(this.y1) + pad) - y;
     return w > 0 && h > 0 ? { x, y, w, h } : null;
   }
   /** `held` split into the rectangles of the cells painted, which never

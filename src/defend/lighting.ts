@@ -584,9 +584,10 @@ export class DefendLighting {
     const on = this.shineOn, lit = this.shineLit;
     on.fill(0, 0, total);
     for (const g of regions) {
-      const a = Math.max(0, Math.floor((g.x - pad) / cell)), b = Math.min(cols - 1, Math.floor((g.x + g.w + pad) / cell));
-      const t = Math.max(0, Math.floor((g.y - pad) / cell)), u = Math.min(rows - 1, Math.floor((g.y + g.h + pad) / cell));
-      if (a <= b) for (let y = t; y <= u; y++) on.fill(1, y * cols + a, y * cols + b + 1);
+      if (g.w <= 0 || g.h <= 0) continue;
+      const a = Math.max(0, Math.floor((g.x - pad) / cell)), b = Math.min(cols - 1, Math.floor((g.x + g.w + pad - 1) / cell));
+      const t = Math.max(0, Math.floor((g.y - pad) / cell)), u = Math.min(rows - 1, Math.floor((g.y + g.h + pad - 1) / cell));
+      if (a <= b && t <= u) for (let y = t; y <= u; y++) on.fill(1, y * cols + a, y * cols + b + 1);
     }
     lit.fill(0, 0, total);
     const cells = this.glowCells, sx = m.a * this.glowPx, sy = m.d * this.glowPx;
@@ -619,7 +620,7 @@ export class DefendLighting {
    * a screen-sized canvas, drawn unmoved; `c`'s transform places the
    * board; only their inner half beside `inner.body` shines (see `hug`).
    * For the units' contours. */
-  shineOutlines(c: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: Inner, near?: readonly Region[] | null, version?: number) {
+  shineOutlines(c: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: Inner, near?: readonly Region[] | null, version?: number, prePadded = false) {
     const glow = this.glow;
     if (!glow || !this.glowAny) return;
     const m = c.getTransform();
@@ -628,7 +629,7 @@ export class DefendLighting {
     r.setTransform(1, 0, 0, 1, 0, 0);
     r.globalCompositeOperation = "source-over";
     if (near) {
-      const pad = Math.ceil(inner.by) + 2;
+      const pad = prePadded ? 0 : Math.ceil(inner.by) + 2;
       const pieces = m.b === 0 && m.c === 0 && this.glowPx > 0
         ? this.litPieces(near, pad, width, height, m)
         : pieceRegions(near, pad, width, height);
@@ -1380,9 +1381,10 @@ const PIECE_CELL = 64;
 function pieceRegions(regions: readonly Region[], pad: number, width: number, height: number): Region[] {
   const cols = Math.ceil(width / PIECE_CELL), rows = Math.ceil(height / PIECE_CELL), on = new Uint8Array(cols * rows);
   for (const g of regions) {
-    const a = Math.max(0, Math.floor((g.x - pad) / PIECE_CELL)), b = Math.min(cols - 1, Math.floor((g.x + g.w + pad) / PIECE_CELL));
-    const t = Math.max(0, Math.floor((g.y - pad) / PIECE_CELL)), u = Math.min(rows - 1, Math.floor((g.y + g.h + pad) / PIECE_CELL));
-    for (let y = t; y <= u; y++) if (a <= b) on.fill(1, y * cols + a, y * cols + b + 1);
+    if (g.w <= 0 || g.h <= 0) continue;
+    const a = Math.max(0, Math.floor((g.x - pad) / PIECE_CELL)), b = Math.min(cols - 1, Math.floor((g.x + g.w + pad - 1) / PIECE_CELL));
+    const t = Math.max(0, Math.floor((g.y - pad) / PIECE_CELL)), u = Math.min(rows - 1, Math.floor((g.y + g.h + pad - 1) / PIECE_CELL));
+    if (a <= b && t <= u) for (let y = t; y <= u; y++) on.fill(1, y * cols + a, y * cols + b + 1);
   }
   return cellPieces(on, cols, rows, PIECE_CELL, { x: 0, y: 0, w: width, h: height });
 }
