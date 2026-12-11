@@ -1,4 +1,4 @@
-import { UnitContours, bodyPath } from "./unit-contours.ts";
+import { UnitContours, bodyShape, type BodyShape } from "./unit-contours.ts";
 import { PaintBox, type Box } from "./paint-box.ts";
 import { spritePixels } from "./damage-art.ts";
 /** Unit bodies share a screen layer, with independent ink channels. Legacy
@@ -22,7 +22,7 @@ type Copies = {
   w: number; h: number;
   data: Uint8ClampedArray;
   faded: boolean;
-  paths?: Map<string, Path2D>;
+  paths?: Map<string, BodyShape>;
   version: number;
   shape?: HTMLCanvasElement;
   shapeVersion: number;
@@ -235,14 +235,14 @@ export class UnitOutline {
               const sw = n > 5 ? w! : made.w, sh = n > 5 ? h! : made.h;
               const key = `${sx}:${sy}:${sw}:${sh}`;
               const paths = made.paths ??= new Map();
-              let path = paths.get(key);
-              if (!path) {
-                path = bodyPath(made.data, made.w, made.h, sx, sy, sw, sh);
+              let shape = paths.get(key);
+              if (!shape) {
+                shape = bodyShape(made.data, made.w, made.h, sx, sy, sw, sh);
                 if (paths.size >= 16) paths.clear();
-                paths.set(key, path);
+                paths.set(key, shape);
               }
-              owner.contours.image(path, sx, sy, sw, sh, n > 5 ? dx! : a, n > 5 ? dy! : b,
-                n > 5 ? dw! : n > 3 ? w! : sw, n > 5 ? dh! : n > 3 ? h! : sh);
+              owner.contours.image(shape.path, sx, sy, sw, sh, n > 5 ? dx! : a, n > 5 ? dy! : b,
+                n > 5 ? dw! : n > 3 ? w! : sw, n > 5 ? dh! : n > 3 ? h! : sh, shape);
             } else owner.under.get(owner.current.c)!(made.shape!, a, b, w, h, dx, dy, dw, dh, n);
           }
         }
