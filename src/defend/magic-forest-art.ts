@@ -8,9 +8,11 @@ import { ART } from "./art-scale.ts";
 import { CELLS_H, CELLS_W, hash, hash01 } from "./grid.ts";
 import type { CityMap } from "./citygen.ts";
 import { fireflyAt, magicForestPlan, MAGIC_FOREST, type MagicForestPlan, type WispyTree } from "./magic-forest.ts";
+import { cellPieces, type Box as PieceBox } from "./paint-box.ts";
 import { artPen } from "./pixel-fx.ts";
 
 const W = CELLS_W * ART, H = CELLS_H * ART;
+const CROWN_CELL = 32;
 /** The trees' sway: frames baked and seconds a sway takes. */
 const FRAMES = 8, SWAY = 7;
 /** A tree's opacity, alone and over someone beneath it. */
@@ -150,6 +152,9 @@ export class MagicForestArt {
   private floor: HTMLCanvasElement | null = null;
   private sprites = new Map<string, { cv: HTMLCanvasElement; size: number }>();
   private crowns: HTMLCanvasElement | null = null;
+  private crownsHeld: readonly PieceBox[] = [];
+  private crownCells: { plan: MagicForestPlan; cols: number; rows: number; on: Uint8Array } | null = null;
+  private crownPiecesCache: { plan: MagicForestPlan; key: string; box: PieceBox; pieces: PieceBox[] } | null = null;
   private fade: number[] = [];
   private lastNow = 0;
   private glow: HTMLCanvasElement | null = null;
@@ -161,6 +166,14 @@ export class MagicForestArt {
     this.plan = magicForestPlan(map);
     this.floor = null;
     this.sprites.clear();
+    this.crownCells = null;
+    this.crownPiecesCache = null;
+    if (this.crowns && this.crownsHeld.length) {
+      const cc = this.crowns.getContext("2d")!;
+      cc.setTransform(1, 0, 0, 1, 0, 0);
+      for (const p of this.crownsHeld) cc.clearRect(p.x, p.y, p.w, p.h);
+      this.crownsHeld = [];
+    }
     this.fade = this.plan.trees.map(() => TREE_ALPHA);
   }
 
@@ -185,6 +198,51 @@ export class MagicForestArt {
     return s;
   }
 
+  /** Disjoint 32-art-pixel pieces covering the wispy trees' sprite rects
+   * clipped to `c`'s visible art-space viewport, cached per plan and view box. */
+  private visibleCrownPieces(c: CanvasRenderingContext2D, px: number, plan: MagicForestPlan): { box: PieceBox; pieces: PieceBox[] } {
+    let grid = this.crownCells;
+    if (!grid || grid.plan !== plan) {
+      const cols = Math.ceil(W / CROWN_CELL), rows = Math.ceil(H / CROWN_CELL);
+      const on = new Uint8Array(cols * rows);
+      for (const t of plan.trees) {
+        const size = Math.ceil(2 * t.r * ART + 4);
+        const dx = Math.round(t.x * ART - size / 2), dy = Math.round(t.y * ART - size / 2);
+        const a = Math.max(0, Math.floor(dx / CROWN_CELL));
+        const b = Math.min(cols - 1, Math.floor((dx + size - 1) / CROWN_CELL));
+        const r0 = Math.max(0, Math.floor(dy / CROWN_CELL));
+        const r1 = Math.min(rows - 1, Math.floor((dy + size - 1) / CROWN_CELL));
+        if (a <= b && r0 <= r1) {
+          for (let r = r0; r <= r1; r++) on.fill(1, r * cols + a, r * cols + b + 1);
+        }
+      }
+      grid = this.crownCells = { plan, cols, rows, on };
+      this.crownPiecesCache = null;
+    }
+    const m = c.getTransform();
+    let x0 = 0, y0 = 0, x1 = W, y1 = H;
+    if (m.b === 0 && m.c === 0) {
+      const cw = c.canvas.width, ch = c.canvas.height;
+      if (!cw || !ch || !m.a || !m.d) return { box: { x: 0, y: 0, w: 0, h: 0 }, pieces: [] };
+      const sx = (m.a * px) / ART, sy = (m.d * px) / ART;
+      const ax0 = -m.e / sx, ax1 = (cw - m.e) / sx;
+      const ay0 = -m.f / sy, ay1 = (ch - m.f) / sy;
+      x0 = Math.max(0, Math.floor(Math.min(ax0, ax1)) - 2);
+      y0 = Math.max(0, Math.floor(Math.min(ay0, ay1)) - 2);
+      x1 = Math.min(W, Math.ceil(Math.max(ax0, ax1)) + 2);
+      y1 = Math.min(H, Math.ceil(Math.max(ay0, ay1)) + 2);
+      if (x1 <= x0 || y1 <= y0) return { box: { x: 0, y: 0, w: 0, h: 0 }, pieces: [] };
+    }
+    const key = `${x0},${y0},${x1},${y1}`;
+    if (this.crownPiecesCache && this.crownPiecesCache.plan === plan && this.crownPiecesCache.key === key) {
+      return this.crownPiecesCache;
+    }
+    const box: PieceBox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    const pieces = cellPieces(grid.on, grid.cols, grid.rows, CROWN_CELL, box);
+    this.crownPiecesCache = { plan, key, box, pieces };
+    return this.crownPiecesCache;
+  }
+
   /** The trees over everyone, swaying, fading over anyone beneath them, and
    * darkened by `shade` (drawn in board pixels at `px` a cell) like the forest's. */
   drawTrees(c: CanvasRenderingContext2D, px: number, o: { now: number; alpha: number; still: boolean; under: readonly { x: number; y: number }[]; shade?: (o: CanvasRenderingContext2D) => void }) {
@@ -192,27 +250,47 @@ export class MagicForestArt {
     if (!plan || o.alpha <= 0 || typeof document === "undefined") return;
     const dt = this.lastNow ? Math.min(0.25, Math.max(0, (o.now - this.lastNow) / 1000)) : 1;
     this.lastNow = o.now;
-    this.crowns ??= Object.assign(document.createElement("canvas"), { width: W, height: H });
-    const cc = this.crowns.getContext("2d")!;
-    cc.setTransform(1, 0, 0, 1, 0, 0);
-    cc.clearRect(0, 0, W, H);
-    cc.imageSmoothingEnabled = false;
+    const step = o.still ? 1 : Math.min(1, dt * 4);
     for (const t of plan.trees) {
       const beneath = o.under.some((u) => (u.x - t.x) ** 2 + (u.y - t.y) ** 2 < (t.r * 0.85) ** 2);
       const want = beneath ? UNDER_ALPHA : TREE_ALPHA;
-      this.fade[t.id] += (want - this.fade[t.id]) * (o.still ? 1 : Math.min(1, dt * 4));
+      this.fade[t.id] += (want - this.fade[t.id]) * step;
+    }
+    const { box, pieces } = this.visibleCrownPieces(c, px, plan);
+    if (!pieces.length) return;
+    this.crowns ??= Object.assign(document.createElement("canvas"), { width: W, height: H });
+    const cc = this.crowns.getContext("2d")!;
+    cc.setTransform(1, 0, 0, 1, 0, 0);
+    for (const p of this.crownsHeld) cc.clearRect(p.x, p.y, p.w, p.h);
+    this.crownsHeld = pieces;
+    cc.imageSmoothingEnabled = false;
+    cc.save();
+    cc.beginPath();
+    cc.rect(box.x, box.y, box.w, box.h);
+    cc.clip();
+    const vx0 = box.x, vy0 = box.y, vx1 = box.x + box.w, vy1 = box.y + box.h;
+    for (const t of plan.trees) {
+      const size = Math.ceil(2 * t.r * ART + 4);
+      const dx = Math.round(t.x * ART - size / 2), dy = Math.round(t.y * ART - size / 2);
+      if (dx + size <= vx0 || dx >= vx1 || dy + size <= vy0 || dy >= vy1) continue;
       const frame = o.still ? 0 : Math.floor(((o.now / 1000 / SWAY + t.phase) % 1) * FRAMES) % FRAMES;
       const s = this.sprite(t, frame);
       cc.globalAlpha = this.fade[t.id];
-      cc.drawImage(s.cv, Math.round(t.x * ART - s.size / 2), Math.round(t.y * ART - s.size / 2));
+      cc.drawImage(s.cv, dx, dy);
     }
+    cc.restore();
     cc.globalAlpha = 1;
     if (o.shade) {
-      cc.save();
-      cc.setTransform(ART / px, 0, 0, ART / px, 0, 0);
-      cc.globalCompositeOperation = "source-atop";
-      o.shade(cc);
-      cc.restore();
+      for (const p of pieces) {
+        cc.save();
+        cc.beginPath();
+        cc.rect(p.x, p.y, p.w, p.h);
+        cc.clip();
+        cc.setTransform(ART / px, 0, 0, ART / px, 0, 0);
+        cc.globalCompositeOperation = "source-atop";
+        o.shade(cc);
+        cc.restore();
+      }
     }
     c.save();
     c.imageSmoothingEnabled = false;
