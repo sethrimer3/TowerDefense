@@ -226,6 +226,7 @@ export class DefendLighting {
   private reliefKey = "";
   private dark: HTMLCanvasElement | null = null;
   private glow: HTMLCanvasElement | null = null;
+  private glowScratch: HTMLCanvasElement | null = null;
   private flameSprite: HTMLCanvasElement | null = null;
   /** This frame's darkness and glow, summed at the bakes' resolution. */
   private field: LightField | null = null;
@@ -506,7 +507,8 @@ export class DefendLighting {
     small.dark.getContext("2d")!.putImageData(small.darkImg, 0, 0);
     small.glow.getContext("2d")!.putImageData(small.glowImg, 0, 0);
     this.dark = upscale(this.dark, small.dark, frame.px, W, H);
-    this.glow = upscale(this.glow, small.glow, frame.px, W, H, doublings);
+    if (doublings) this.glowScratch = sized(this.glowScratch, W, H);
+    this.glow = upscale(this.glow, small.glow, frame.px, W, H, doublings, doublings ? this.glowScratch : null, small.glowImg);
     this.drawCarried(field, frame, ambient.glow, carried);
     const up = this.masksAt(W, H);
     // Cut a little past the bodies, into their outlines, so the glow drawn
@@ -1096,19 +1098,86 @@ function fillOpenRuns(g: CanvasRenderingContext2D, px: number, cy: number, open:
 
 /** `src` (the field) drawn smoothly over the whole board, `px` pixels a
  * cell, into a board-sized canvas, then added onto itself `doublings`
- * times (a summed layer painted at a half or a quarter). */
-function upscale(cv: HTMLCanvasElement | null, src: HTMLCanvasElement, px: number, W: number, H: number, doublings = 0) {
+ * times (a summed layer painted at a half or a quarter). When `scratch` is
+ * given and `doublings > 0`, ping-pong 1:1 copies over the lit bounding box
+ * avoid Chrome/Skia's costly self-blit snapshot copy (`drawImage(out, 0, 0)`). */
+function upscale(
+  cv: HTMLCanvasElement | null,
+  src: HTMLCanvasElement,
+  px: number,
+  W: number,
+  H: number,
+  doublings = 0,
+  scratch: HTMLCanvasElement | null = null,
+  srcImg?: ImageData,
+) {
   const out = sized(cv, W, H);
-  const c = out.getContext("2d")!;
-  c.globalCompositeOperation = "source-over";
-  c.globalAlpha = 1;
-  c.clearRect(0, 0, W, H);
-  c.imageSmoothingEnabled = true;
-  c.drawImage(src, 0, 0, CELLS_W * px, CELLS_H * px);
-  if (doublings) {
-    c.globalCompositeOperation = "lighter";
-    for (let i = 0; i < doublings; i++) c.drawImage(out, 0, 0);
+  if (!doublings || !scratch) {
+    const c = out.getContext("2d")!;
     c.globalCompositeOperation = "source-over";
+    c.globalAlpha = 1;
+    c.clearRect(0, 0, W, H);
+    c.imageSmoothingEnabled = true;
+    c.drawImage(src, 0, 0, CELLS_W * px, CELLS_H * px);
+    if (doublings) {
+      c.globalCompositeOperation = "lighter";
+      for (let i = 0; i < doublings; i++) c.drawImage(out, 0, 0);
+      c.globalCompositeOperation = "source-over";
+    }
+    return out;
+  }
+  // Start in `scratch` when `doublings` is odd so the last swap lands in `out`.
+  let cur = (doublings & 1) ? scratch : out;
+  let nxt = (doublings & 1) ? out : scratch;
+  let cc = cur.getContext("2d")!;
+  let cn = nxt.getContext("2d")!;
+  cc.globalCompositeOperation = "source-over";
+  cc.globalAlpha = 1;
+  cc.clearRect(0, 0, W, H);
+  cc.imageSmoothingEnabled = true;
+  cc.drawImage(src, 0, 0, CELLS_W * px, CELLS_H * px);
+  let bx = 0, by = 0, bw = W, bh = H;
+  if (srcImg) {
+    const sw = srcImg.width, sh = srcImg.height;
+    const data32 = new Uint32Array(srcImg.data.buffer, srcImg.data.byteOffset, sw * sh);
+    let minX = sw, minY = sh, maxX = -1, maxY = -1;
+    for (let y = 0; y < sh; y++) {
+      const row = y * sw;
+      for (let x = 0; x < sw; x++) {
+        if (data32[row + x]) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) {
+      if (cur !== out) {
+        const oc = out.getContext("2d")!;
+        oc.globalCompositeOperation = "source-over";
+        oc.clearRect(0, 0, W, H);
+      }
+      return out;
+    }
+    const sx = (CELLS_W * px) / sw, sy = (CELLS_H * px) / sh;
+    bx = Math.max(0, Math.floor((minX - 2) * sx));
+    by = Math.max(0, Math.floor((minY - 2) * sy));
+    bw = Math.min(W, Math.ceil((maxX + 3) * sx)) - bx;
+    bh = Math.min(H, Math.ceil((maxY + 3) * sy)) - by;
+  }
+  for (let i = 0; i < doublings; i++) {
+    cn.globalCompositeOperation = "source-over";
+    cn.globalAlpha = 1;
+    cn.clearRect(0, 0, W, H);
+    if (bw > 0 && bh > 0) {
+      cn.drawImage(cur, bx, by, bw, bh, bx, by, bw, bh);
+      cn.globalCompositeOperation = "lighter";
+      cn.drawImage(cur, bx, by, bw, bh, bx, by, bw, bh);
+      cn.globalCompositeOperation = "source-over";
+    }
+    const tc = cur; cur = nxt; nxt = tc;
+    const tcc = cc; cc = cn; cn = tcc;
   }
   return out;
 }
