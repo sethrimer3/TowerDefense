@@ -248,8 +248,11 @@ export class DefendLighting {
   private tintKey = "";
   private buildingGrown: HTMLCanvasElement | null = null;
   private buildingGrownKey = "";
+  private buildingOuterRim: HTMLCanvasElement | null = null;
+  private buildingOuterRimKey = "";
   private rimLit: HTMLCanvasElement | null = null;
   private buildingRimLit: HTMLCanvasElement | null = null;
+  private buildingRimLitHeld: Region[] = [];
   private upKey = "";
   /** How brightly each light still burns, 0 (out) to 1; set each frame
    * while the city's lights are going out, else null (all burning). */
@@ -306,7 +309,8 @@ export class DefendLighting {
   /** Takes what stands from cached building art, including its outline.
    * Occlusion follows native sprite pixels, including padded/rounded edges. */
   setMasks(body: HTMLCanvasElement, rim: HTMLCanvasElement) {
-    this.tintKey = this.buildingGrownKey = "";
+    this.tintKey = this.buildingGrownKey = this.buildingOuterRimKey = "";
+    this.rimPatches = [];
     // Read only cached source masks, never a rendered scene. Resolve light
     // occlusion at native art pixels so rounded corners are not whole cells.
     const covered = new Uint8Array(CELL_COUNT), pixels = new Uint8Array(CELLS_W * ART * CELLS_H * ART), rims = new Uint8Array(CELL_COUNT), bodies = new Uint8Array(CELL_COUNT);
@@ -527,7 +531,7 @@ export class DefendLighting {
     // Buildings' outlines (an art pixel wide) shine along their outer
     // quarter, the edge away from the building: the body grown by three
     // quarters of the outline is cut out of the rim.
-    if (up && sheen) this.shine(c, up.rim, (r) => r.drawImage(this.glow!, 0, 0), { body: up.body, by: (frame.px / ART) * 0.75 });
+    if (up && sheen) this.shine(c, up.rim, this.glow!, { body: up.body, by: (frame.px / ART) * 0.75 });
   }
 
   private rimHeld: HTMLCanvasElement | null = null;
@@ -810,6 +814,7 @@ export class DefendLighting {
   /** Board regions where the drawn-up masks changed, still to redo in the tint and grown copy. */
   private tintPatches: Region[] = [];
   private grownPatches: Region[] = [];
+  private rimPatches: Region[] = [];
 
   /** The masks drawn up to the board at this zoom, or null before any. */
   private masksAt(W: number, H: number) {
@@ -819,7 +824,10 @@ export class DefendLighting {
     if (key !== this.upKey || !this.bodyUp || !this.rimUp) {
       this.upKey = key;
       this.upPatches = [];
-      this.tintKey = this.buildingGrownKey = "";
+      this.tintKey = this.buildingGrownKey = this.buildingOuterRimKey = "";
+      this.tintPatches = [];
+      this.grownPatches = [];
+      this.rimPatches = [];
       this.bodyUp = nearest(this.bodyUp, m.body, W, H);
       this.rimUp = nearest(this.rimUp, m.rim, W, H);
     } else if (this.upPatches.length) {
@@ -832,6 +840,7 @@ export class DefendLighting {
       }
       this.tintPatches.push(...regions);
       this.grownPatches.push(...regions);
+      this.rimPatches.push(...regions);
     }
     return { body: this.bodyUp, rim: this.rimUp };
   }
@@ -877,50 +886,123 @@ export class DefendLighting {
     dk.globalAlpha = 1;
   }
 
+  /** Whether any cell of `this.glowCells` overlapping board-pixel rect `p` is lit. */
+  private boardRegionLit(p: Region, W: number, H: number): boolean {
+    const cells = this.glowCells;
+    const cx0 = Math.max(0, Math.floor((p.x * CELLS_W) / W));
+    const cx1 = Math.min(CELLS_W - 1, Math.floor(((p.x + p.w - 1) * CELLS_W) / W));
+    const cy0 = Math.max(0, Math.floor((p.y * CELLS_H) / H));
+    const cy1 = Math.min(CELLS_H - 1, Math.floor(((p.y + p.h - 1) * CELLS_H) / H));
+    for (let cy = cy0; cy <= cy1; cy++) {
+      const row = cy * CELLS_W;
+      for (let cx = cx0; cx <= cx1; cx++) if (cells[row + cx]) return true;
+    }
+    return false;
+  }
+
   /** The glow kept to `rim` and added over it, so outlines in torchlight
    * shine warm (board space, like the glow). */
-  private shine(c: CanvasRenderingContext2D, rim: HTMLCanvasElement, glow: (r: CanvasRenderingContext2D) => void, inner: Inner) {
+  private shine(c: CanvasRenderingContext2D, rim: HTMLCanvasElement, glow: HTMLCanvasElement, inner: Inner) {
+    if (!this.glowAny) return;
+    const W = rim.width, H = rim.height;
+    const m = c.getTransform();
+    const pieces = m.b || m.c ? null : this.rimRegions(W, H);
+    if (pieces && !pieces.length) return;
+    // Keep the outer-quarter building rim cached and incrementally patched on
+    // building damage (just like `buildingGrown` and `tint`).
+    this.grow(W, H, inner, true);
+    const outerKey = `${W}:${H}:${inner.by}`;
+    const outerWhole = outerKey !== this.buildingOuterRimKey || !this.buildingOuterRim;
+    if (outerWhole || this.rimPatches.length) {
+      const o = (this.buildingOuterRim = sized(this.buildingOuterRim, W, H)).getContext("2d")!;
+      o.setTransform(1, 0, 0, 1, 0, 0);
+      const grown = this.buildingGrown!;
+      if (outerWhole) {
+        o.clearRect(0, 0, W, H);
+        const list = pieces ?? [{ x: 0, y: 0, w: W, h: H }];
+        for (let i = 0; i < list.length; i++) {
+          const p = list[i];
+          o.globalCompositeOperation = "source-over";
+          o.drawImage(rim, p.x, p.y, p.w, p.h, p.x, p.y, p.w, p.h);
+          o.globalCompositeOperation = "destination-out";
+          o.drawImage(grown, p.x, p.y, p.w, p.h, p.x, p.y, p.w, p.h);
+        }
+        o.globalCompositeOperation = "source-over";
+        this.buildingOuterRimKey = outerKey;
+        this.rimPatches = [];
+      } else {
+        const by = inner.by;
+        for (let i = 0; i < this.rimPatches.length; i++) {
+          const reg = this.rimPatches[i];
+          const x = Math.max(0, Math.floor(reg.x - by)), y = Math.max(0, Math.floor(reg.y - by));
+          const w = Math.min(W, Math.ceil(reg.x + reg.w + by) + 1) - x, h = Math.min(H, Math.ceil(reg.y + reg.h + by) + 1) - y;
+          if (w <= 0 || h <= 0) continue;
+          o.clearRect(x, y, w, h);
+          o.globalCompositeOperation = "source-over";
+          o.drawImage(rim, x, y, w, h, x, y, w, h);
+          o.globalCompositeOperation = "destination-out";
+          o.drawImage(grown, x, y, w, h, x, y, w, h);
+        }
+        o.globalCompositeOperation = "source-over";
+        this.rimPatches = [];
+      }
+    }
+    const outerRim = this.buildingOuterRim!;
     // Building masks are board-sized; unit masks are viewport-sized. Sharing
     // their scratch canvas reallocates its pixel storage twice every frame.
-    const r = (this.buildingRimLit = sized(this.buildingRimLit, rim.width, rim.height)).getContext("2d")!;
+    const resized = !this.buildingRimLit || this.buildingRimLit.width !== W || this.buildingRimLit.height !== H;
+    const lit = (this.buildingRimLit = sized(this.buildingRimLit, W, H));
+    if (resized) this.buildingRimLitHeld = [];
+    const r = lit.getContext("2d")!;
     r.setTransform(1, 0, 0, 1, 0, 0);
     r.globalCompositeOperation = "source-over";
-    r.clearRect(0, 0, rim.width, rim.height);
-    // Only round the cells with any outline: elsewhere the rim is clear, so
-    // what is kept and added there is nothing. Whole-pixel rectangle clips
-    // keep every pixel as it was.
-    const m = c.getTransform();
-    const pieces = m.b || m.c ? null : this.rimRegions(rim.width, rim.height);
     if (!pieces) {
-      r.drawImage(rim, 0, 0);
-      this.hug(r, inner, true, true);
+      r.clearRect(0, 0, W, H);
+      this.buildingRimLitHeld = [{ x: 0, y: 0, w: W, h: H }];
+      r.drawImage(outerRim, 0, 0);
       r.globalCompositeOperation = "source-in";
-      glow(r);
-      shineOnto(c, this.buildingRimLit!);
+      r.drawImage(glow, 0, 0);
+      r.globalCompositeOperation = "source-over";
+      shineOnto(c, lit);
       return;
     }
-    if (!pieces.length) return;
-    this.grow(r.canvas.width, r.canvas.height, inner, true);
-    for (const p of pieces) {
+    // Keep only rim pieces that intersect the screen viewport and lit glow cells.
+    const cw = c.canvas.width, ch = c.canvas.height;
+    const active: Region[] = [];
+    const clips: number[] = [];
+    for (let i = 0; i < pieces.length; i++) {
+      const p = pieces[i];
+      const a0 = m.a * p.x + m.e, a1 = m.a * (p.x + p.w) + m.e;
+      const b0 = m.d * p.y + m.f, b1 = m.d * (p.y + p.h) + m.f;
+      const x0 = Math.floor(a0 < a1 ? a0 : a1) - 1, x1 = Math.ceil(a0 > a1 ? a0 : a1) + 1;
+      const y0 = Math.floor(b0 < b1 ? b0 : b1) - 1, y1 = Math.ceil(b0 > b1 ? b0 : b1) + 1;
+      if (x1 <= 0 || y1 <= 0 || x0 >= cw || y0 >= ch) continue;
+      if (!this.boardRegionLit(p, W, H)) continue;
+      active.push(p);
+      clips.push(x0, y0, x1 - x0, y1 - y0);
+    }
+    if (!active.length) return;
+    for (let i = 0; i < this.buildingRimLitHeld.length; i++) {
+      const h = this.buildingRimLitHeld[i];
+      r.clearRect(h.x, h.y, h.w, h.h);
+    }
+    this.buildingRimLitHeld = active;
+    for (let i = 0; i < active.length; i++) {
+      const p = active[i];
       r.save();
       r.beginPath(); r.rect(p.x, p.y, p.w, p.h); r.clip();
       r.globalCompositeOperation = "source-over";
-      r.drawImage(rim, 0, 0);
-      r.globalCompositeOperation = "destination-out";
-      r.drawImage(this.buildingGrown!, 0, 0);
+      r.drawImage(outerRim, p.x, p.y, p.w, p.h, p.x, p.y, p.w, p.h);
       r.globalCompositeOperation = "source-in";
-      glow(r);
+      r.drawImage(glow, p.x, p.y, p.w, p.h, p.x, p.y, p.w, p.h);
       r.restore();
     }
     r.globalCompositeOperation = "source-over";
-    // Onto the screen, each piece's box there (whole pixels) at a time.
-    const lit = this.buildingRimLit!;
-    for (const p of pieces) {
-      const xs = [p.x, p.x + p.w].map((x) => m.a * x + m.e), ys = [p.y, p.y + p.h].map((y) => m.d * y + m.f);
-      const x0 = Math.floor(Math.min(...xs)) - 1, y0 = Math.floor(Math.min(...ys)) - 1, x1 = Math.ceil(Math.max(...xs)) + 1, y1 = Math.ceil(Math.max(...ys)) + 1;
+    // Onto the screen, each visible lit piece's box there (whole pixels) at a time.
+    for (let i = 0, k = 0; i < active.length; i++, k += 4) {
       c.save();
       c.setTransform(1, 0, 0, 1, 0, 0);
-      c.beginPath(); c.rect(x0, y0, x1 - x0, y1 - y0); c.clip();
+      c.beginPath(); c.rect(clips[k], clips[k + 1], clips[k + 2], clips[k + 3]); c.clip();
       c.setTransform(m);
       shineOnto(c, lit);
       c.restore();

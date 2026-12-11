@@ -20,6 +20,7 @@ import {
   type AncientTree, type FairyRing, type FallenLog, type Lump, type Menhir, type MistwoodPlan, type Moonwell, type StoneCircle,
 } from "./mistwood.ts";
 import { haloSprite, piece, rgba, stand, wash, washer, type Img, type Piece } from "./ember-forge-art.ts";
+import { cellPieces, type Box as PieceBox } from "./paint-box.ts";
 import { artPen } from "./pixel-fx.ts";
 import { sceneryOutlinesOn } from "./scenery-looks.ts";
 
@@ -513,6 +514,16 @@ function canvasOf(pixels: Uint32Array, w: number, h: number) {
 
 /** A crown's alpha over its trunk, and while someone stands beneath it. */
 const CROWN_ALPHA = 1, UNDER_ALPHA = 0.35;
+const CROWN_CELL = 32;
+const GLOW_CELL = 32;
+const SCREEN_CELL = 32;
+
+type GlowPieceCache = {
+  plan: MistwoodPlan;
+  ma: number; mb: number; mc: number; md: number; me: number; mf: number;
+  px: number; cw: number; ch: number;
+  pieces: readonly PieceBox[];
+};
 
 export type MistwoodGlowOptions = { now: number; alpha: number; still: boolean; night: number; effects: boolean };
 
@@ -521,9 +532,16 @@ export class MistwoodArt {
   plan: MistwoodPlan | null = null;
   private floor: HTMLCanvasElement | null = null;
   private glow: HTMLCanvasElement | null = null;
+  private glowCells: { plan: MistwoodPlan; cols: number; rows: number; on: Uint8Array; any: boolean } | null = null;
+  private glowPiecesCache: GlowPieceCache | null = null;
+  private screenGrid = new Uint8Array(0);
+  private wispBuf = new Float64Array(0);
   private halo: HTMLCanvasElement | null = null;
   private crowns: { cv: HTMLCanvasElement; glow: HTMLCanvasElement | null; ax: number; ay: number }[] = [];
   private layer: HTMLCanvasElement | null = null;
+  private layerHeld: readonly PieceBox[] = [];
+  private crownCells: { plan: MistwoodPlan; cols: number; rows: number; on: Uint8Array } | null = null;
+  private crownPiecesCache: { plan: MistwoodPlan; key: string; box: PieceBox; pieces: PieceBox[] } | null = null;
   private fade: number[] = [];
   private lastNow = 0;
   private ink = true;
@@ -538,7 +556,17 @@ export class MistwoodArt {
     this.ink = ink;
     this.plan = mistwoodPlan(map);
     this.floor = this.glow = null;
+    this.glowCells = null;
+    this.glowPiecesCache = null;
     this.crowns = [];
+    this.crownCells = null;
+    this.crownPiecesCache = null;
+    if (this.layer && this.layerHeld.length) {
+      const lc = this.layer.getContext("2d")!;
+      lc.setTransform(1, 0, 0, 1, 0, 0);
+      for (const p of this.layerHeld) lc.clearRect(p.x, p.y, p.w, p.h);
+      this.layerHeld = [];
+    }
     this.fade = this.plan.trees.map(() => CROWN_ALPHA);
     this.painting = null;
   }
@@ -561,6 +589,18 @@ export class MistwoodArt {
   private set(v: { floor: Uint32Array; glow: Uint32Array }) {
     this.floor = canvasOf(v.floor, W, H);
     this.glow = canvasOf(v.glow, W, H);
+    const cols = Math.ceil(W / GLOW_CELL), rows = Math.ceil(H / GLOW_CELL);
+    const on = new Uint8Array(cols * rows);
+    let any = false;
+    const g = v.glow;
+    for (let y = 0, i = 0; y < H; y++) {
+      const gr = (y >> 5) * cols;
+      for (let x = 0; x < W; x++, i++) {
+        if (g[i] !== 0) { on[gr + (x >> 5)] = 1; any = true; }
+      }
+    }
+    this.glowCells = { plan: this.plan!, cols, rows, on, any };
+    this.glowPiecesCache = null;
     this.painting = null;
   }
 
@@ -582,6 +622,51 @@ export class MistwoodArt {
     c.restore();
   }
 
+  /** Disjoint 32-art-pixel pieces covering the ancient trees' crown sprites
+   * clipped to `c`'s visible art-space viewport, cached per plan and view box. */
+  private visibleCrownPieces(c: CanvasRenderingContext2D, px: number, plan: MistwoodPlan): { box: PieceBox; pieces: PieceBox[] } {
+    let grid = this.crownCells;
+    if (!grid || grid.plan !== plan) {
+      const cols = Math.ceil(W / CROWN_CELL), rows = Math.ceil(H / CROWN_CELL);
+      const on = new Uint8Array(cols * rows);
+      for (let k = 0; k < plan.trees.length; k++) {
+        const t = plan.trees[k], s = this.crowns[k];
+        const dx = Math.round(t.x * ART) - s.ax, dy = Math.round(t.y * ART) - s.ay;
+        const a = Math.max(0, Math.floor(dx / CROWN_CELL));
+        const b = Math.min(cols - 1, Math.floor((dx + s.cv.width - 1) / CROWN_CELL));
+        const r0 = Math.max(0, Math.floor(dy / CROWN_CELL));
+        const r1 = Math.min(rows - 1, Math.floor((dy + s.cv.height - 1) / CROWN_CELL));
+        if (a <= b && r0 <= r1) {
+          for (let r = r0; r <= r1; r++) on.fill(1, r * cols + a, r * cols + b + 1);
+        }
+      }
+      grid = this.crownCells = { plan, cols, rows, on };
+      this.crownPiecesCache = null;
+    }
+    const m = c.getTransform();
+    let x0 = 0, y0 = 0, x1 = W, y1 = H;
+    if (m.b === 0 && m.c === 0) {
+      const cw = c.canvas.width, ch = c.canvas.height;
+      if (!cw || !ch || !m.a || !m.d) return { box: { x: 0, y: 0, w: 0, h: 0 }, pieces: [] };
+      const sx = (m.a * px) / ART, sy = (m.d * px) / ART;
+      const ax0 = -m.e / sx, ax1 = (cw - m.e) / sx;
+      const ay0 = -m.f / sy, ay1 = (ch - m.f) / sy;
+      x0 = Math.max(0, Math.floor(Math.min(ax0, ax1)) - 2);
+      y0 = Math.max(0, Math.floor(Math.min(ay0, ay1)) - 2);
+      x1 = Math.min(W, Math.ceil(Math.max(ax0, ax1)) + 2);
+      y1 = Math.min(H, Math.ceil(Math.max(ay0, ay1)) + 2);
+      if (x1 <= x0 || y1 <= y0) return { box: { x: 0, y: 0, w: 0, h: 0 }, pieces: [] };
+    }
+    const key = `${x0},${y0},${x1},${y1}`;
+    if (this.crownPiecesCache && this.crownPiecesCache.plan === plan && this.crownPiecesCache.key === key) {
+      return this.crownPiecesCache;
+    }
+    const box: PieceBox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    const pieces = cellPieces(grid.on, grid.cols, grid.rows, CROWN_CELL, box);
+    this.crownPiecesCache = { plan, key, box, pieces };
+    return this.crownPiecesCache;
+  }
+
   /** The ancient trees' crowns over everyone, fading over anyone beneath
    * them, darkened by `shade` (drawn in board pixels at `px` a cell) like
    * the forest's. */
@@ -595,32 +680,94 @@ export class MistwoodArt {
       });
     const dt = this.lastNow ? Math.min(0.25, Math.max(0, (o.now - this.lastNow) / 1000)) : 1;
     this.lastNow = o.now;
+    const step = o.still ? 1 : Math.min(1, dt * 4);
+    for (let k = 0; k < plan.trees.length; k++) {
+      const t = plan.trees[k];
+      const beneath = o.under.some((u) => (u.x - t.x) ** 2 + (u.y - t.y) ** 2 < (t.r * 0.9) ** 2);
+      const want = beneath ? UNDER_ALPHA : CROWN_ALPHA;
+      this.fade[k] += (want - this.fade[k]) * step;
+    }
+    const { box, pieces } = this.visibleCrownPieces(c, px, plan);
+    if (!pieces.length) return;
     this.layer ??= Object.assign(document.createElement("canvas"), { width: W, height: H });
     const lc = this.layer.getContext("2d")!;
     lc.setTransform(1, 0, 0, 1, 0, 0);
-    lc.clearRect(0, 0, W, H);
+    for (const p of this.layerHeld) lc.clearRect(p.x, p.y, p.w, p.h);
+    this.layerHeld = pieces;
     lc.imageSmoothingEnabled = false;
-    for (const [k, t] of plan.trees.entries()) {
-      const beneath = o.under.some((u) => (u.x - t.x) ** 2 + (u.y - t.y) ** 2 < (t.r * 0.9) ** 2);
-      const want = beneath ? UNDER_ALPHA : CROWN_ALPHA;
-      this.fade[k] += (want - this.fade[k]) * (o.still ? 1 : Math.min(1, dt * 4));
-      const s = this.crowns[k];
+    lc.save();
+    lc.beginPath();
+    lc.rect(box.x, box.y, box.w, box.h);
+    lc.clip();
+    const vx0 = box.x, vy0 = box.y, vx1 = box.x + box.w, vy1 = box.y + box.h;
+    for (let k = 0; k < plan.trees.length; k++) {
+      const t = plan.trees[k], s = this.crowns[k];
+      const dx = Math.round(t.x * ART) - s.ax, dy = Math.round(t.y * ART) - s.ay;
+      if (dx + s.cv.width <= vx0 || dx >= vx1 || dy + s.cv.height <= vy0 || dy >= vy1) continue;
       lc.globalAlpha = this.fade[k];
-      lc.drawImage(s.cv, Math.round(t.x * ART) - s.ax, Math.round(t.y * ART) - s.ay);
+      lc.drawImage(s.cv, dx, dy);
     }
+    lc.restore();
     lc.globalAlpha = 1;
     if (o.shade) {
-      lc.save();
-      lc.setTransform(ART / px, 0, 0, ART / px, 0, 0);
-      lc.globalCompositeOperation = "source-atop";
-      o.shade(lc);
-      lc.restore();
+      for (const p of pieces) {
+        lc.save();
+        lc.beginPath();
+        lc.rect(p.x, p.y, p.w, p.h);
+        lc.clip();
+        lc.setTransform(ART / px, 0, 0, ART / px, 0, 0);
+        lc.globalCompositeOperation = "source-atop";
+        o.shade(lc);
+        lc.restore();
+      }
     }
     c.save();
     c.imageSmoothingEnabled = false;
     c.globalAlpha *= o.alpha;
     c.drawImage(this.layer, 0, 0, CELLS_W * px, CELLS_H * px);
     c.restore();
+  }
+
+  /** Disjoint integer screen-pixel scissors covering every non-zero art cell
+   * of `this.glow`, cached while plan and camera transform hold. */
+  private glowScreenPieces(m: DOMMatrixReadOnly, px: number, cw: number, ch: number, plan: MistwoodPlan): readonly PieceBox[] | null {
+    const grid = this.glowCells;
+    if (!grid || grid.plan !== plan) return null;
+    if (!grid.any || !cw || !ch) return [];
+    const prev = this.glowPiecesCache;
+    if (prev && prev.plan === plan && prev.px === px && prev.cw === cw && prev.ch === ch
+      && prev.ma === m.a && prev.mb === m.b && prev.mc === m.c && prev.md === m.d && prev.me === m.e && prev.mf === m.f) {
+      return prev.pieces;
+    }
+    if (m.b !== 0 || m.c !== 0 || !m.a || !m.d) return null;
+    const sCols = Math.ceil(cw / SCREEN_CELL), sRows = Math.ceil(ch / SCREEN_CELL);
+    if (this.screenGrid.length < sCols * sRows) this.screenGrid = new Uint8Array(sCols * sRows);
+    const sg = this.screenGrid;
+    sg.fill(0, 0, sCols * sRows);
+    const sx = (m.a * px) / ART, sy = (m.d * px) / ART;
+    let any = false;
+    for (let gy = 0; gy < grid.rows; gy++) {
+      const row = gy * grid.cols;
+      for (let gx = 0; gx < grid.cols; gx++) {
+        if (!grid.on[row + gx]) continue;
+        const ax0 = Math.max(0, gx * GLOW_CELL - 1), ay0 = Math.max(0, gy * GLOW_CELL - 1);
+        const ax1 = Math.min(W, (gx + 1) * GLOW_CELL + 1), ay1 = Math.min(H, (gy + 1) * GLOW_CELL + 1);
+        const p0 = ax0 * sx + m.e, p1 = ax1 * sx + m.e;
+        const q0 = ay0 * sy + m.f, q1 = ay1 * sy + m.f;
+        const x0 = Math.max(0, Math.floor(p0 < p1 ? p0 : p1) - 2);
+        const x1 = Math.min(cw, Math.ceil(p0 > p1 ? p0 : p1) + 2);
+        const y0 = Math.max(0, Math.floor(q0 < q1 ? q0 : q1) - 2);
+        const y1 = Math.min(ch, Math.ceil(q0 > q1 ? q0 : q1) + 2);
+        if (x1 <= x0 || y1 <= y0) continue;
+        any = true;
+        const c0 = Math.floor(x0 / SCREEN_CELL), c1 = Math.floor((x1 - 1) / SCREEN_CELL);
+        const r0 = Math.floor(y0 / SCREEN_CELL), r1 = Math.floor((y1 - 1) / SCREEN_CELL);
+        for (let r = r0; r <= r1; r++) sg.fill(1, r * sCols + c0, r * sCols + c1 + 1);
+      }
+    }
+    const pieces = any ? cellPieces(sg, sCols, sRows, SCREEN_CELL, { x: 0, y: 0, w: cw, h: ch }) : [];
+    this.glowPiecesCache = { plan, ma: m.a, mb: m.b, mc: m.c, md: m.d, me: m.e, mf: m.f, px, cw, ch, pieces };
+    return pieces;
   }
 
   /** What glows, over the battle's darkness: the runes, mushrooms and wells
@@ -631,46 +778,81 @@ export class MistwoodArt {
     this.halo ??= haloSprite(HALO);
     const t = o.still ? 0 : o.now / 1000, base = c.globalAlpha * o.alpha, night = Math.max(0, Math.min(1, o.night));
     const breathe = (phase: number, rate = 0.7) => (o.still ? 1 : 0.75 + 0.25 * Math.sin(t * rate + phase * 6.28));
+    const m = c.getTransform(), cw = c.canvas.width, ch = c.canvas.height;
+    let wx0 = -Infinity, wy0 = -Infinity, wx1 = Infinity, wy1 = Infinity;
+    if (m.b === 0 && m.c === 0 && m.a && m.d && cw && ch) {
+      const a0 = -m.e / (m.a * px), a1 = (cw - m.e) / (m.a * px);
+      const b0 = -m.f / (m.d * px), b1 = (ch - m.f) / (m.d * px);
+      wx0 = (a0 < a1 ? a0 : a1) - 0.5; wx1 = (a0 > a1 ? a0 : a1) + 0.5;
+      wy0 = (b0 < b1 ? b0 : b1) - 0.5; wy1 = (b0 > b1 ? b0 : b1) + 0.5;
+    }
     c.save();
     c.globalCompositeOperation = "lighter";
     c.imageSmoothingEnabled = false;
     c.globalAlpha = Math.min(1, base * (0.3 + 0.6 * night) * breathe(0.31, 0.5));
-    c.drawImage(this.glow!, 0, 0, CELLS_W * px, CELLS_H * px);
-    for (const [k, tr] of plan.trees.entries()) {
-      const s = this.crowns[k];
+    const glowPieces = this.glowScreenPieces(m, px, cw, ch, plan);
+    if (glowPieces === null) {
+      c.drawImage(this.glow!, 0, 0, CELLS_W * px, CELLS_H * px);
+    } else if (glowPieces.length) {
+      const bw = CELLS_W * px, bh = CELLS_H * px;
+      for (let i = 0; i < glowPieces.length; i++) {
+        const p = glowPieces[i];
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.beginPath(); c.rect(p.x, p.y, p.w, p.h); c.clip();
+        c.setTransform(m);
+        c.drawImage(this.glow!, 0, 0, bw, bh);
+        c.restore();
+      }
+    }
+    for (let k = 0; k < plan.trees.length; k++) {
+      const tr = plan.trees[k], s = this.crowns[k];
       if (!s?.glow) continue;
+      const ax = Math.round(tr.x * ART) - s.ax, ay = Math.round(tr.y * ART) - s.ay;
+      if ((ax + s.cv.width) / ART < wx0 || ax / ART > wx1 || (ay + s.cv.height) / ART < wy0 || ay / ART > wy1) continue;
       c.globalAlpha = Math.min(1, base * (0.25 + 0.6 * night) * (this.fade[k] ?? 1));
-      c.drawImage(s.glow, (Math.round(tr.x * ART) - s.ax) * px / ART, (Math.round(tr.y * ART) - s.ay) * px / ART, s.cv.width * px / ART, s.cv.height * px / ART);
+      c.drawImage(s.glow, ax * px / ART, ay * px / ART, s.cv.width * px / ART, s.cv.height * px / ART);
     }
     c.imageSmoothingEnabled = true;
     const halo = (x: number, y: number, r: number, k: number, phase: number) => {
+      if (x + r < wx0 || x - r > wx1 || y + r < wy0 || y - r > wy1) return;
       c.globalAlpha = Math.min(1, base * k * breathe(phase) * (0.25 + 0.75 * night));
       const s = r * px * 2;
       c.drawImage(this.halo!, x * px - s / 2, y * px - s / 2, s, s);
     };
-    for (const m of plan.stones) halo(m.x, m.y - m.h * 0.5, 1.4, 0.35, hash01(m.seed, 1321));
+    for (const st of plan.stones) halo(st.x, st.y - st.h * 0.5, 1.4, 0.35, hash01(st.seed, 1321));
     for (const cr of plan.circles) halo(cr.x, cr.y, cr.r * 1.3, 0.3, hash01(cr.seed, 1322));
     for (const w of plan.wells) halo(w.x, w.y, w.r * 2, 0.4, hash01(w.seed, 1323));
     for (const r of plan.rings) halo(r.x, r.y, r.r * 1.8, 0.25, hash01(r.seed, 1324));
     if (o.effects) {
       // Will-o'-wisps: a soft halo round a bright pixel, a faint glow under.
-      for (const home of plan.homes)
+      const total = plan.homes.length * MISTWOOD.wisps;
+      if (this.wispBuf.length < total * 3) this.wispBuf = new Float64Array(total * 3);
+      const buf = this.wispBuf, halfWisp = 0.5 * (1.6 + night), ws = px * (1.6 + night);
+      let n = 0;
+      for (let hi = 0; hi < plan.homes.length; hi++) {
+        const home = plan.homes[hi];
         for (let k = 0; k < MISTWOOD.wisps; k++) {
-          const w = wispAt(home, k, t), g = o.still ? 0.7 : w.glow;
+          const w = wispAt(home, k, t);
+          if (w.x + halfWisp < wx0 || w.x - halfWisp > wx1 || w.y + halfWisp < wy0 || w.y - halfWisp > wy1) continue;
+          const g = o.still ? 0.7 : w.glow;
+          buf[n] = w.x; buf[n + 1] = w.y; buf[n + 2] = g; n += 3;
           c.globalAlpha = Math.min(1, base * g * (0.45 + 0.55 * night));
-          const s = px * (1.6 + night);
-          c.drawImage(this.halo!, w.x * px - s / 2, w.y * px - s / 2, s, s);
+          c.drawImage(this.halo!, w.x * px - ws / 2, w.y * px - ws / 2, ws, ws);
         }
-      c.globalCompositeOperation = "source-over";
-      c.imageSmoothingEnabled = false;
-      const dot = artPen(c, px);
-      for (const home of plan.homes)
-        for (let k = 0; k < MISTWOOD.wisps; k++) {
-          const w = wispAt(home, k, t), g = o.still ? 0.7 : w.glow;
+      }
+      if (n) {
+        c.globalCompositeOperation = "source-over";
+        c.imageSmoothingEnabled = false;
+        const dot = artPen(c, px);
+        for (let i = 0; i < n; i += 3) {
+          const x = buf[i], y = buf[i + 1], g = buf[i + 2];
+          if (x < wx0 || x > wx1 || y < wy0 || y > wy1) continue;
           c.globalAlpha = Math.min(1, base * (0.5 + 0.5 * g));
           c.fillStyle = g > 0.7 ? "#f2fffb" : "#b4f5e6";
-          dot(Math.floor(w.x * ART), Math.floor(w.y * ART));
+          dot(Math.floor(x * ART), Math.floor(y * ART));
         }
+      }
     }
     c.restore();
   }
