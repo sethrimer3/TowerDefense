@@ -287,6 +287,8 @@ export class DefendRenderer {
   private actors: HTMLCanvasElement | null = null;
   /** Where the actors' paint may lie, so a frame clears and copies only that. */
   private actorsBox: PaintBox | null = null;
+  private actorsVersion = 0;
+  private actorsBounds: { x: number; y: number; w: number; h: number } | null = null;
   private combatLayer: HTMLCanvasElement | null = null;
   private combatSim: DefendSim | null = null;
   private combatKey = '';
@@ -712,7 +714,7 @@ export class DefendRenderer {
       this.ctx.restore();
     }
     this.ctx.restore();
-    this.darkDrain.draw(this.ctx, this.px, sim, opts.now, blightNight, this.protectCombat ? this.actors : null);
+    this.darkDrain.draw(this.ctx, this.px, sim, opts.now, blightNight, this.protectCombat ? this.actors : null, this.actorsVersion, this.actorsBounds);
     if (sim) this.outline?.drawContours(this.ctx, opts.reduceMotion ? 0 : opts.now / 1000, !!opts.pixelPortals);
     if (sim && this.lit && opts.sheen !== false) this.outline?.shineContours(this.ctx, this.lighting);
     // Health bars over the trees and contours, live each frame (not cached with combat).
@@ -1195,10 +1197,22 @@ export class DefendRenderer {
     this.dark.draw(actors, this.px, sim);
     if (actors !== c) {
       const pieces = this.actorsBox!.pieces();
+      this.actorsVersion++;
       if (pieces.length) {
+        let x0 = pieces[0].x, y0 = pieces[0].y, x1 = x0 + pieces[0].w, y1 = y0 + pieces[0].h;
         c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
-        for (const b of pieces) c.drawImage(this.actors!, b.x, b.y, b.w, b.h, b.x, b.y, b.w, b.h);
+        for (let i = 0; i < pieces.length; i++) {
+          const b = pieces[i];
+          c.drawImage(this.actors!, b.x, b.y, b.w, b.h, b.x, b.y, b.w, b.h);
+          if (b.x < x0) x0 = b.x;
+          if (b.y < y0) y0 = b.y;
+          if (b.x + b.w > x1) x1 = b.x + b.w;
+          if (b.y + b.h > y1) y1 = b.y + b.h;
+        }
         c.restore();
+        this.actorsBounds = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      } else {
+        this.actorsBounds = null;
       }
     }
     // Wizard towers' charging circles float over their roofs, above everyone.
