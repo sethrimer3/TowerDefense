@@ -509,6 +509,8 @@ export class DefendLighting {
     this.dark = upscale(this.dark, small.dark, frame.px, W, H);
     if (doublings) this.glowScratch = sized(this.glowScratch, W, H);
     this.glow = upscale(this.glow, small.glow, frame.px, W, H, doublings, doublings ? this.glowScratch : null, small.glowImg);
+    this.glowPx = frame.px;
+    this.markGlowField(small.glowImg.data);
     this.drawCarried(field, frame, ambient.glow, carried);
     const up = this.masksAt(W, H);
     // Cut a little past the bodies, into their outlines, so the glow drawn
@@ -533,6 +535,84 @@ export class DefendLighting {
   private rimHeldKey = "";
   private rimHeldMisses = 0;
   private rimHeldDirect = false;
+  /** Board cells (padded by 1 cell for bilinear upscaling) where `this.glow`
+   * may have non-zero alpha; outside them `source-in` with `glow` yields 0. */
+  private glowCells = new Uint8Array(CELL_COUNT);
+  private glowAny = false;
+  private glowPx = 0;
+  private shineOn = new Uint8Array(0);
+  private shineLit = new Uint8Array(0);
+
+  private markGlowField(data: Uint8ClampedArray) {
+    const cells = this.glowCells;
+    cells.fill(0);
+    let any = false;
+    const g32 = new Uint32Array(data.buffer, data.byteOffset, data.byteLength >>> 2);
+    for (let cy = 0; cy < CELLS_H; cy++) {
+      const fy0 = cy * RES, fy1 = fy0 + RES;
+      for (let cx = 0; cx < CELLS_W; cx++) {
+        const fx0 = cx * RES, fx1 = fx0 + RES;
+        let lit = false;
+        for (let fy = fy0; fy < fy1 && !lit; fy++) {
+          const row = fy * FIELD_W;
+          for (let fx = fx0; fx < fx1; fx++) {
+            if (g32[row + fx] >>> 24) { lit = true; break; }
+          }
+        }
+        if (!lit) continue;
+        any = true;
+        const y0 = cy > 0 ? cy - 1 : 0, y1 = cy < CELLS_H - 1 ? cy + 1 : CELLS_H - 1;
+        const x0 = cx > 0 ? cx - 1 : 0, x1 = cx < CELLS_W - 1 ? cx + 1 : CELLS_W - 1;
+        for (let y = y0; y <= y1; y++) {
+          const base = y * CELLS_W;
+          for (let x = x0; x <= x1; x++) cells[base + x] = 1;
+        }
+      }
+    }
+    this.glowAny = any;
+  }
+
+  /** Intersects `near` (padded by `pad`) with the screen cells where
+   * `this.glowCells` is lit, so dark-forest units skip hugging and masking. */
+  private litPieces(regions: readonly Region[], pad: number, width: number, height: number, m: DOMMatrix): Region[] {
+    const cell = 32;
+    const cols = Math.ceil(width / cell), rows = Math.ceil(height / cell), total = cols * rows;
+    if (this.shineOn.length < total) {
+      this.shineOn = new Uint8Array(total);
+      this.shineLit = new Uint8Array(total);
+    }
+    const on = this.shineOn, lit = this.shineLit;
+    on.fill(0, 0, total);
+    for (const g of regions) {
+      const a = Math.max(0, Math.floor((g.x - pad) / cell)), b = Math.min(cols - 1, Math.floor((g.x + g.w + pad) / cell));
+      const t = Math.max(0, Math.floor((g.y - pad) / cell)), u = Math.min(rows - 1, Math.floor((g.y + g.h + pad) / cell));
+      if (a <= b) for (let y = t; y <= u; y++) on.fill(1, y * cols + a, y * cols + b + 1);
+    }
+    lit.fill(0, 0, total);
+    const cells = this.glowCells, sx = m.a * this.glowPx, sy = m.d * this.glowPx;
+    for (let cy = 0; cy < CELLS_H; cy++) {
+      const row = cy * CELLS_W;
+      const y0 = cy * sy + m.f, y1 = (cy + 1) * sy + m.f;
+      const t = Math.max(0, Math.floor((Math.min(y0, y1) - 2) / cell));
+      const u = Math.min(rows - 1, Math.floor((Math.max(y0, y1) + 2) / cell));
+      if (t > u) continue;
+      for (let cx = 0; cx < CELLS_W; cx++) {
+        if (!cells[row + cx]) continue;
+        const x0 = cx * sx + m.e, x1 = (cx + 1) * sx + m.e;
+        const a = Math.max(0, Math.floor((Math.min(x0, x1) - 2) / cell));
+        const b = Math.min(cols - 1, Math.floor((Math.max(x0, x1) + 2) / cell));
+        if (a <= b) for (let y = t; y <= u; y++) lit.fill(1, y * cols + a, y * cols + b + 1);
+      }
+    }
+    let any = false;
+    for (let i = 0; i < total; i++) {
+      if (on[i]) {
+        if (lit[i]) any = true;
+        else on[i] = 0;
+      }
+    }
+    return any ? cellPieces(on, cols, rows, cell, { x: 0, y: 0, w: width, h: height }) : [];
+  }
 
   /** Lights outlines from this frame's glow (from the last `drawLight`),
    * as if the torchlight caught their edges: `outline` paints them onto
@@ -541,14 +621,18 @@ export class DefendLighting {
    * For the units' contours. */
   shineOutlines(c: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: Inner, near?: readonly Region[] | null, version?: number) {
     const glow = this.glow;
-    if (!glow) return;
+    if (!glow || !this.glowAny) return;
     const m = c.getTransform();
     const { width, height } = c.canvas;
     const r = (this.rimLit = sized(this.rimLit, width, height)).getContext("2d")!;
     r.setTransform(1, 0, 0, 1, 0, 0);
     r.globalCompositeOperation = "source-over";
     if (near) {
-      this.shinePieces(c, r, outline, inner, pieceRegions(near, Math.ceil(inner.by) + 2, width, height), m, version);
+      const pad = Math.ceil(inner.by) + 2;
+      const pieces = m.b === 0 && m.c === 0 && this.glowPx > 0
+        ? this.litPieces(near, pad, width, height, m)
+        : pieceRegions(near, pad, width, height);
+      this.shinePieces(c, r, outline, inner, pieces, m, version);
       return;
     }
     r.clearRect(0, 0, width, height);
@@ -569,7 +653,14 @@ export class DefendLighting {
   private shinePieces(c: CanvasRenderingContext2D, r: CanvasRenderingContext2D, outline: (r: CanvasRenderingContext2D) => void, inner: Inner, pieces: Region[], m: DOMMatrix, version?: number) {
     if (!pieces.length) return;
     const { width, height } = r.canvas;
-    const key = version !== undefined ? `${version}:${width}x${height}:${inner.by}` : "";
+    let pieceHash = 2166136261;
+    for (const p of pieces) {
+      pieceHash = Math.imul(pieceHash ^ p.x, 16777619);
+      pieceHash = Math.imul(pieceHash ^ p.y, 16777619);
+      pieceHash = Math.imul(pieceHash ^ p.w, 16777619);
+      pieceHash = Math.imul(pieceHash ^ p.h, 16777619);
+    }
+    const key = version !== undefined ? `${version}:${width}x${height}:${inner.by}:${pieceHash >>> 0}` : "";
     const repeat = !!key && key === this.rimHeldKey && inner.body === this.rimHeldBody;
     if (key) {
       this.rimHeldMisses = repeat ? 0 : this.rimHeldMisses + 1;
@@ -865,6 +956,16 @@ export class DefendLighting {
       const alpha = Math.min(1, (t.k ?? 0.8) * f), reach = (t.r || CARRIED_RADIUS) * (0.95 + (f - 1) * 0.6);
       field.addTorch(t.x, t.y, reach, alpha);
       if (reach > 0 && alpha > 0) reached.push(t.x, t.y, reach);
+    }
+    if (reached.length) {
+      const cells = this.glowCells;
+      for (let i = 0; i < reached.length; i += 3) {
+        const x = reached[i], y = reached[i + 1], r = reached[i + 2] + 2;
+        const x0 = Math.max(0, Math.floor(x - r)), x1 = Math.min(CELLS_W - 1, Math.floor(x + r));
+        const y0 = Math.max(0, Math.floor(y - r)), y1 = Math.min(CELLS_H - 1, Math.floor(y + r));
+        for (let cy = y0; cy <= y1; cy++) cells.fill(1, cy * CELLS_W + x0, cy * CELLS_W + x1 + 1);
+      }
+      this.glowAny = true;
     }
     const small = this.small!;
     field.paintTorches(small.torchImg.data);
