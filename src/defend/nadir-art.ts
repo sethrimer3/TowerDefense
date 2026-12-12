@@ -23,9 +23,12 @@ import {
 } from "./nadir.ts";
 import { haloSprite, piece, rgba, wash, washer, type Img, type Piece } from "./ember-forge-art.ts";
 import { artPen } from "./pixel-fx.ts";
+import { cellPieces, type Box as PieceBox } from "./paint-box.ts";
 import { sceneryOutlinesOn } from "./scenery-looks.ts";
 
 const W = CELLS_W * ART, H = CELLS_H * ART;
+const ART_CELL = 32;
+const SCREEN_CELL = 32;
 
 const darken = (v: number, k: number) =>
   ((v & 0xff000000) | (Math.round(((v >> 16) & 0xff) * k) << 16) | (Math.round(((v >> 8) & 0xff) * k) << 8) | Math.round((v & 0xff) * k)) >>> 0;
@@ -389,11 +392,36 @@ export type NadirGlowOptions = { now: number; alpha: number; still: boolean; nig
 /** How many turns a cube's look is cut into. */
 const TURNS = 24;
 
+type ArtCells = { cols: number; rows: number; w: number; h: number; on: Uint8Array; any: boolean };
+type ScreenPieceCache = {
+  tag: unknown;
+  ma: number; mb: number; mc: number; md: number; me: number; mf: number;
+  px: number; cw: number; ch: number;
+  pieces: readonly PieceBox[];
+};
+
+function scanArtCells(pixels: Uint32Array, w: number, h: number): ArtCells {
+  const cols = Math.ceil(w / ART_CELL), rows = Math.ceil(h / ART_CELL);
+  const on = new Uint8Array(cols * rows);
+  let any = false;
+  for (let y = 0, i = 0; y < h; y++) {
+    const gr = (y >> 5) * cols;
+    for (let x = 0; x < w; x++, i++) {
+      if (pixels[i] !== 0) { on[gr + (x >> 5)] = 1; any = true; }
+    }
+  }
+  return { cols, rows, w, h, on, any };
+}
+
 export class NadirArt {
   private map: CityMap | null = null;
   plan: NadirPlan | null = null;
   private floor: HTMLCanvasElement | null = null;
   private glow: HTMLCanvasElement | null = null;
+  private glowCells: ArtCells | null = null;
+  private glowPiecesCache: ScreenPieceCache | null = null;
+  private glowScreen: HTMLCanvasElement | null = null;
+  private screenGrid = new Uint8Array(0);
   private halo: HTMLCanvasElement | null = null;
   private ink = true;
   private painting: { plan: NadirPlan; steps: Generator<void, { floor: Uint32Array; glow: Uint32Array }, void> } | null = null;
@@ -412,6 +440,8 @@ export class NadirArt {
     this.ink = ink;
     this.plan = nadirPlan(map);
     this.floor = this.glow = null;
+    this.glowCells = null;
+    this.glowPiecesCache = null;
     this.painting = null;
     this.eyesNow = [];
   }
@@ -434,6 +464,8 @@ export class NadirArt {
   private set(v: { floor: Uint32Array; glow: Uint32Array }) {
     this.floor = canvasOf(v.floor, W, H);
     this.glow = canvasOf(v.glow, W, H);
+    this.glowCells = scanArtCells(v.glow, W, H);
+    this.glowPiecesCache = null;
     this.painting = null;
   }
 
@@ -443,6 +475,52 @@ export class NadirArt {
       for (;;) { const r = steps.next(); if (r.done) { this.set(r.value); break; } }
     }
     return !!this.floor;
+  }
+
+  private screenPiecesFor(
+    grid: ArtCells | null, cache: ScreenPieceCache | null, tag: unknown,
+    m: DOMMatrixReadOnly, px: number, cw: number, ch: number,
+  ): { cache: ScreenPieceCache | null; pieces: readonly PieceBox[] | null; hit: boolean } {
+    if (!grid) return { cache, pieces: null, hit: false };
+    if (!grid.any || !cw || !ch) return { cache, pieces: [], hit: true };
+    if (cache && cache.tag === tag && cache.px === px && cache.cw === cw && cache.ch === ch
+      && cache.ma === m.a && cache.mb === m.b && cache.mc === m.c && cache.md === m.d && cache.me === m.e && cache.mf === m.f) {
+      return { cache, pieces: cache.pieces, hit: true };
+    }
+    if (m.b !== 0 || m.c !== 0 || !m.a || !m.d) return { cache, pieces: null, hit: false };
+    const sCols = Math.ceil(cw / SCREEN_CELL), sRows = Math.ceil(ch / SCREEN_CELL);
+    if (this.screenGrid.length < sCols * sRows) this.screenGrid = new Uint8Array(sCols * sRows);
+    const sg = this.screenGrid;
+    sg.fill(0, 0, sCols * sRows);
+    const sx = (m.a * px) / ART, sy = (m.d * px) / ART;
+    let any = false;
+    for (let gy = 0; gy < grid.rows; gy++) {
+      const row = gy * grid.cols;
+      const ay0 = Math.max(0, gy * ART_CELL - 1);
+      const ay1 = Math.min(H, Math.min(grid.h, (gy + 1) * ART_CELL) + 1);
+      if (ay1 <= ay0) continue;
+      const q0 = ay0 * sy + m.f, q1 = ay1 * sy + m.f;
+      const y0 = Math.max(0, Math.floor(q0 < q1 ? q0 : q1) - 2);
+      const y1 = Math.min(ch, Math.ceil(q0 > q1 ? q0 : q1) + 2);
+      if (y1 <= y0) continue;
+      const r0 = Math.floor(y0 / SCREEN_CELL), r1 = Math.floor((y1 - 1) / SCREEN_CELL);
+      for (let gx = 0; gx < grid.cols; gx++) {
+        if (!grid.on[row + gx]) continue;
+        const ax0 = Math.max(0, gx * ART_CELL - 1);
+        const ax1 = Math.min(W, Math.min(grid.w, (gx + 1) * ART_CELL) + 1);
+        if (ax1 <= ax0) continue;
+        const p0 = ax0 * sx + m.e, p1 = ax1 * sx + m.e;
+        const x0 = Math.max(0, Math.floor(p0 < p1 ? p0 : p1) - 2);
+        const x1 = Math.min(cw, Math.ceil(p0 > p1 ? p0 : p1) + 2);
+        if (x1 <= x0) continue;
+        any = true;
+        const c0 = Math.floor(x0 / SCREEN_CELL), c1 = Math.floor((x1 - 1) / SCREEN_CELL);
+        for (let r = r0; r <= r1; r++) sg.fill(1, r * sCols + c0, r * sCols + c1 + 1);
+      }
+    }
+    const pieces = any ? cellPieces(sg, sCols, sRows, SCREEN_CELL, { x: 0, y: 0, w: cw, h: ch }) : [];
+    const next: ScreenPieceCache = { tag, ma: m.a, mb: m.b, mc: m.c, md: m.d, me: m.e, mf: m.f, px, cw, ch, pieces };
+    return { cache: next, pieces, hit: false };
   }
 
   /** The ground over the open cells. */
@@ -504,13 +582,46 @@ export class NadirArt {
     this.halo ??= haloSprite(HALO);
     const t = o.still ? 0 : o.now / 1000, base = c.globalAlpha * o.alpha, night = Math.max(0, Math.min(1, o.night));
     const beat = o.still ? 0.5 : heartbeat(t);
+    const mat = c.getTransform(), cw = c.canvas.width, ch = c.canvas.height;
+    let wx0 = -Infinity, wy0 = -Infinity, wx1 = Infinity, wy1 = Infinity;
+    if (mat.b === 0 && mat.c === 0 && mat.a && mat.d && cw && ch) {
+      const a0 = -mat.e / (mat.a * px), a1 = (cw - mat.e) / (mat.a * px);
+      const b0 = -mat.f / (mat.d * px), b1 = (ch - mat.f) / (mat.d * px);
+      wx0 = (a0 < a1 ? a0 : a1) - 0.5; wx1 = (a0 > a1 ? a0 : a1) + 0.5;
+      wy0 = (b0 < b1 ? b0 : b1) - 0.5; wy1 = (b0 > b1 ? b0 : b1) + 0.5;
+    }
     c.save();
     c.globalCompositeOperation = "lighter";
     c.imageSmoothingEnabled = false;
     c.globalAlpha = Math.min(1, base * (0.2 + 0.5 * night) * (0.5 + 0.5 * beat));
-    c.drawImage(this.glow!, 0, 0, CELLS_W * px, CELLS_H * px);
+    const glowRes = this.screenPiecesFor(this.glowCells, this.glowPiecesCache, this.glow, mat, px, cw, ch);
+    this.glowPiecesCache = glowRes.cache;
+    if (glowRes.pieces === null) {
+      c.drawImage(this.glow!, 0, 0, CELLS_W * px, CELLS_H * px);
+    } else if (glowRes.pieces.length) {
+      let gs = this.glowScreen;
+      if (!gs) gs = this.glowScreen = document.createElement("canvas");
+      const resized = gs.width !== cw || gs.height !== ch;
+      if (resized) { gs.width = cw; gs.height = ch; }
+      if (!glowRes.hit || resized) {
+        const uc = gs.getContext("2d")!;
+        uc.setTransform(1, 0, 0, 1, 0, 0);
+        if (!resized) uc.clearRect(0, 0, cw, ch);
+        uc.globalCompositeOperation = "lighter";
+        uc.imageSmoothingEnabled = false;
+        uc.setTransform(mat);
+        uc.drawImage(this.glow!, 0, 0, CELLS_W * px, CELLS_H * px);
+      }
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      for (let i = 0; i < glowRes.pieces.length; i++) {
+        const p = glowRes.pieces[i];
+        c.drawImage(gs, p.x, p.y, p.w, p.h, p.x, p.y, p.w, p.h);
+      }
+      c.setTransform(mat);
+    }
     c.imageSmoothingEnabled = true;
     const halo = (x: number, y: number, r: number, k: number) => {
+      if (x + r < wx0 || x - r > wx1 || y + r < wy0 || y - r > wy1) return;
       c.globalAlpha = Math.min(1, base * k * (0.25 + 0.75 * night) * (0.6 + 0.4 * beat));
       const s = r * px * 2;
       c.drawImage(this.halo!, x * px - s / 2, y * px - s / 2, s, s);
@@ -526,19 +637,22 @@ export class NadirArt {
     c.imageSmoothingEnabled = false;
     // The eyes' irises, as open as they were drawn.
     const k = px / ART;
-    plan.eyes.forEach((e, n) => {
+    for (let n = 0; n < plan.eyes.length; n++) {
+      const e = plan.eyes[n];
       const now = this.eyesNow[n], s = now && this.eyeLooks.get(now.key);
-      if (!s || now.open <= 0) return;
+      if (!s || now.open <= 0) continue;
+      const ex0 = (Math.round(e.x * ART) - s.ax) / ART, ey0 = (Math.round(e.y * ART) - s.ay) / ART;
+      if (ex0 + s.light.width / ART < wx0 || ex0 > wx1 || ey0 + s.light.height / ART < wy0 || ey0 > wy1) continue;
       c.globalAlpha = Math.min(1, base * (0.35 + 0.65 * night));
       c.drawImage(s.light, (Math.round(e.x * ART) - s.ax) * k, (Math.round(e.y * ART) - s.ay) * k, s.light.width * k, s.light.height * k);
-    });
+    }
     if (o.effects && !o.still) {
       const dot = artPen(c, px);
       // Motes drawn down into the rifts.
       for (const r of plan.rifts)
         for (let m = 0; m < NADIR.motes; m++) {
           const s = moteAt(r, m, t);
-          if (s.show <= 0.04) continue;
+          if (s.show <= 0.04 || s.x < wx0 || s.x > wx1 || s.y < wy0 || s.y > wy1) continue;
           c.globalAlpha = Math.min(1, base * s.show * 0.9);
           c.fillStyle = m % 3 ? "#c0242c" : "#ff6a50";
           dot(Math.floor(s.x * ART), Math.floor(s.y * ART));
@@ -551,8 +665,10 @@ export class NadirArt {
         const x = hash01(a, round, 1583) * CELLS_W, y0 = hash01(a, round, 1584) * CELLS_H;
         const ci = Math.floor(y0) * CELLS_W + Math.floor(x);
         if (!plan.open[ci]) continue;
+        const dx = x + Math.sin(t * 0.8 + a) * 0.15, dy = y0 - age * 2.5;
+        if (dx < wx0 || dx > wx1 || dy < wy0 || dy > wy1) continue;
         c.globalAlpha = Math.min(1, base * Math.sin(age * Math.PI) * 0.7);
-        dot(Math.floor((x + Math.sin(t * 0.8 + a) * 0.15) * ART), Math.floor((y0 - age * 2.5) * ART));
+        dot(Math.floor(dx * ART), Math.floor(dy * ART));
       }
     }
     c.restore();

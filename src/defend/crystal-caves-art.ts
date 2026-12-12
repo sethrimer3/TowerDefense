@@ -15,9 +15,12 @@ import {
   type CrystalCavesPlan, type CrystalCluster, type LightShaft, type MushroomCluster,
 } from "./crystal-caves.ts";
 import { artPen } from "./pixel-fx.ts";
+import { cellPieces, type Box as PieceBox } from "./paint-box.ts";
 import { caveTrailPixel, trailField } from "./trail-art.ts";
 
 const W = CELLS_W * ART, H = CELLS_H * ART;
+const ART_CELL = 32;
+const SCREEN_CELL = 32;
 
 const rgba = (hex: number, a = 255) => ((a << 24) | ((hex & 0xff) << 16) | (hex & 0xff00) | ((hex >> 16) & 0xff)) >>> 0;
 /** Gravel tones, darkest to lightest, picked by a slow wash plus grain. */
@@ -446,6 +449,27 @@ function columnSprite() {
   return cv;
 }
 
+type ArtCells = { cols: number; rows: number; w: number; h: number; on: Uint8Array; any: boolean };
+type ScreenPieceCache = {
+  tag: unknown; ox: number; oy: number;
+  ma: number; mb: number; mc: number; md: number; me: number; mf: number;
+  px: number; cw: number; ch: number;
+  pieces: readonly PieceBox[];
+};
+
+function scanArtCells(pixels: Uint32Array, w: number, h: number): ArtCells {
+  const cols = Math.ceil(w / ART_CELL), rows = Math.ceil(h / ART_CELL);
+  const on = new Uint8Array(cols * rows);
+  let any = false;
+  for (let y = 0, i = 0; y < h; y++) {
+    const gr = (y >> 5) * cols;
+    for (let x = 0; x < w; x++, i++) {
+      if (pixels[i] !== 0) { on[gr + (x >> 5)] = 1; any = true; }
+    }
+  }
+  return { cols, rows, w, h, on, any };
+}
+
 export type CaveGlowOptions = { now: number; alpha: number; still: boolean; night: number; effects: boolean; light?: ShaftLight };
 
 export class CrystalCavesArt {
@@ -453,12 +477,18 @@ export class CrystalCavesArt {
   plan: CrystalCavesPlan | null = null;
   private floor: HTMLCanvasElement | null = null;
   private glow: HTMLCanvasElement | null = null;
+  private glowCells: ArtCells | null = null;
+  private glowPiecesCache: ScreenPieceCache | null = null;
+  private glowScreen: HTMLCanvasElement | null = null;
   private halos = new Map<string, HTMLCanvasElement>();
   private patches: { cv: HTMLCanvasElement; x0: number; y0: number }[] = [];
   private column: HTMLCanvasElement | null = null;
   private lit: HTMLCanvasElement | null = null;
   private sunPatches: { cv: HTMLCanvasElement; key: string }[] = [];
   private openMask: HTMLCanvasElement | null = null;
+  private openCells: ArtCells | null = null;
+  private openBandsCache: ScreenPieceCache | null = null;
+  private screenGrid = new Uint8Array(0);
   private opening: { cv: HTMLCanvasElement; key: string } | null = null;
 
   /** Plans `map`'s caves (and repaints their floor) when the map changes. */
@@ -467,14 +497,22 @@ export class CrystalCavesArt {
     this.map = map;
     this.plan = crystalCavesPlan(map);
     this.floor = this.glow = this.lit = null;
+    this.glowCells = null;
+    this.glowPiecesCache = null;
     this.patches = [];
     this.sunPatches = [];
     this.opening = null;
   }
 
+  private setMask(m: { pixels: Uint32Array; w: number; h: number }) {
+    this.openMask = canvasOf(m.pixels, m.w, m.h);
+    this.openCells = scanArtCells(m.pixels, m.w, m.h);
+    this.openBandsCache = null;
+  }
+
   private mask() {
-    if (!this.openMask) { const m = drain(this.masking ??= openingPixels()); this.openMask = canvasOf(m.pixels, m.w, m.h); }
-    return this.openMask;
+    if (!this.openMask) this.setMask(drain(this.masking ??= openingPixels()));
+    return this.openMask!;
   }
   /** The floor and the opening's mask, half made ahead (`prepare`). */
   private painting: { plan: CrystalCavesPlan; steps: Generator<void, Uint32Array, void> } | null = null;
@@ -499,7 +537,7 @@ export class CrystalCavesArt {
       this.masking ??= openingPixels();
       for (;;) {
         const r = this.masking.next();
-        if (r.done) { this.openMask = canvasOf(r.value.pixels, r.value.w, r.value.h); break; }
+        if (r.done) { this.setMask(r.value); break; }
         if (performance.now() >= end) return true;
       }
     }
@@ -519,12 +557,124 @@ export class CrystalCavesArt {
     return this.patches;
   }
 
+  /** Disjoint integer screen-pixel pieces covering non-zero art cells of `grid`
+   * shifted by `(ox, oy)` art pixels and clamped to board `[0, W] x [0, H]`. */
+  private screenPiecesFor(
+    grid: ArtCells | null, cache: ScreenPieceCache | null, tag: unknown,
+    ox: number, oy: number, m: DOMMatrixReadOnly, px: number, cw: number, ch: number,
+  ): { cache: ScreenPieceCache | null; pieces: readonly PieceBox[] | null; hit: boolean } {
+    if (!grid) return { cache, pieces: null, hit: false };
+    if (!grid.any || !cw || !ch) return { cache, pieces: [], hit: true };
+    if (cache && cache.tag === tag && cache.ox === ox && cache.oy === oy && cache.px === px && cache.cw === cw && cache.ch === ch
+      && cache.ma === m.a && cache.mb === m.b && cache.mc === m.c && cache.md === m.d && cache.me === m.e && cache.mf === m.f) {
+      return { cache, pieces: cache.pieces, hit: true };
+    }
+    if (m.b !== 0 || m.c !== 0 || !m.a || !m.d) return { cache, pieces: null, hit: false };
+    const sCols = Math.ceil(cw / SCREEN_CELL), sRows = Math.ceil(ch / SCREEN_CELL);
+    if (this.screenGrid.length < sCols * sRows) this.screenGrid = new Uint8Array(sCols * sRows);
+    const sg = this.screenGrid;
+    sg.fill(0, 0, sCols * sRows);
+    const sx = (m.a * px) / ART, sy = (m.d * px) / ART;
+    let any = false;
+    for (let gy = 0; gy < grid.rows; gy++) {
+      const row = gy * grid.cols;
+      const ay0 = Math.max(0, gy * ART_CELL + oy - 1);
+      const ay1 = Math.min(H, Math.min(grid.h, (gy + 1) * ART_CELL) + oy + 1);
+      if (ay1 <= ay0) continue;
+      const q0 = ay0 * sy + m.f, q1 = ay1 * sy + m.f;
+      const y0 = Math.max(0, Math.floor(q0 < q1 ? q0 : q1) - 2);
+      const y1 = Math.min(ch, Math.ceil(q0 > q1 ? q0 : q1) + 2);
+      if (y1 <= y0) continue;
+      const r0 = Math.floor(y0 / SCREEN_CELL), r1 = Math.floor((y1 - 1) / SCREEN_CELL);
+      for (let gx = 0; gx < grid.cols; gx++) {
+        if (!grid.on[row + gx]) continue;
+        const ax0 = Math.max(0, gx * ART_CELL + ox - 1);
+        const ax1 = Math.min(W, Math.min(grid.w, (gx + 1) * ART_CELL) + ox + 1);
+        if (ax1 <= ax0) continue;
+        const p0 = ax0 * sx + m.e, p1 = ax1 * sx + m.e;
+        const x0 = Math.max(0, Math.floor(p0 < p1 ? p0 : p1) - 2);
+        const x1 = Math.min(cw, Math.ceil(p0 > p1 ? p0 : p1) + 2);
+        if (x1 <= x0) continue;
+        any = true;
+        const c0 = Math.floor(x0 / SCREEN_CELL), c1 = Math.floor((x1 - 1) / SCREEN_CELL);
+        for (let r = r0; r <= r1; r++) sg.fill(1, r * sCols + c0, r * sCols + c1 + 1);
+      }
+    }
+    const pieces = any ? cellPieces(sg, sCols, sRows, SCREEN_CELL, { x: 0, y: 0, w: cw, h: ch }) : [];
+    const next: ScreenPieceCache = { tag, ox, oy, ma: m.a, mb: m.b, mc: m.c, md: m.d, me: m.e, mf: m.f, px, cw, ch, pieces };
+    return { cache: next, pieces, hit: false };
+  }
+
+  /** Horizontal screen bands starting at x=0 (never clipping the left edge,
+   * preserving Skia's exact nearest-neighbor scanline phase across all scales
+   * while skipping empty rows and empty right margin). */
+  private screenBandsFor(
+    grid: ArtCells | null, cache: ScreenPieceCache | null, tag: unknown,
+    ox: number, oy: number, m: DOMMatrixReadOnly, px: number, cw: number, ch: number,
+  ): { cache: ScreenPieceCache | null; pieces: readonly PieceBox[] | null } {
+    if (!grid) return { cache, pieces: null };
+    if (!grid.any || !cw || !ch) return { cache, pieces: [] };
+    if (cache && cache.tag === tag && cache.ox === ox && cache.oy === oy && cache.px === px && cache.cw === cw && cache.ch === ch
+      && cache.ma === m.a && cache.mb === m.b && cache.mc === m.c && cache.md === m.d && cache.me === m.e && cache.mf === m.f) {
+      return { cache, pieces: cache.pieces };
+    }
+    if (m.b !== 0 || m.c !== 0 || !m.a || !m.d) return { cache, pieces: null };
+    const sRows = Math.ceil(ch / SCREEN_CELL);
+    const rowRight = new Int32Array(sRows);
+    const sx = (m.a * px) / ART, sy = (m.d * px) / ART;
+    for (let gy = 0; gy < grid.rows; gy++) {
+      const row = gy * grid.cols;
+      const ay0 = Math.max(0, gy * ART_CELL + oy - 1);
+      const ay1 = Math.min(H, Math.min(grid.h, (gy + 1) * ART_CELL) + oy + 1);
+      if (ay1 <= ay0) continue;
+      const q0 = ay0 * sy + m.f, q1 = ay1 * sy + m.f;
+      const y0 = Math.max(0, Math.floor(q0 < q1 ? q0 : q1) - 2);
+      const y1 = Math.min(ch, Math.ceil(q0 > q1 ? q0 : q1) + 2);
+      if (y1 <= y0) continue;
+      let maxRight = 0;
+      for (let gx = 0; gx < grid.cols; gx++) {
+        if (!grid.on[row + gx]) continue;
+        const ax0 = Math.max(0, gx * ART_CELL + ox - 1);
+        const ax1 = Math.min(W, Math.min(grid.w, (gx + 1) * ART_CELL) + ox + 1);
+        if (ax1 <= ax0) continue;
+        const p0 = ax0 * sx + m.e, p1 = ax1 * sx + m.e;
+        const x0 = Math.max(0, Math.floor(p0 < p1 ? p0 : p1) - 2);
+        const x1 = Math.min(cw, Math.ceil(p0 > p1 ? p0 : p1) + 2);
+        if (x1 > x0 && x1 > maxRight) maxRight = x1;
+      }
+      if (!maxRight) continue;
+      const r0 = Math.floor(y0 / SCREEN_CELL), r1 = Math.floor((y1 - 1) / SCREEN_CELL);
+      const snappedRight = Math.min(cw, Math.ceil(maxRight / SCREEN_CELL) * SCREEN_CELL);
+      for (let r = r0; r <= r1; r++) if (snappedRight > rowRight[r]) rowRight[r] = snappedRight;
+    }
+    const pieces: PieceBox[] = [];
+    for (let r = 0; r < sRows; ) {
+      const w = rowRight[r];
+      if (!w) { r++; continue; }
+      let r1 = r + 1;
+      while (r1 < sRows && rowRight[r1] === w) r1++;
+      const y = r * SCREEN_CELL;
+      pieces.push({ x: 0, y, w, h: Math.min(ch, r1 * SCREEN_CELL) - y });
+      r = r1;
+    }
+    const next: ScreenPieceCache = { tag, ox, oy, ma: m.a, mb: m.b, mc: m.c, md: m.d, me: m.e, mf: m.f, px, cw, ch, pieces };
+    return { cache: next, pieces };
+  }
+
   /** The cavern floor over the open ground, and the patches of daylight lit
    * into it where `light` has them now (slid away from under their holes as
    * the sun crosses the sky; only floor shows them). */
   drawFloor(c: CanvasRenderingContext2D, px: number, alpha: number, light: ShaftLight = shaftLight()) {
     if (!this.plan || alpha <= 0 || typeof document === "undefined") return;
     if (!this.floor) this.setFloor(drain(this.painting?.plan === this.plan ? this.painting.steps : cavePixelSteps(this.plan)));
+    const m = c.getTransform(), cw = c.canvas.width, ch = c.canvas.height;
+    let wx0 = -Infinity, wy0 = -Infinity, wx1 = Infinity, wy1 = Infinity;
+    if (m.b === 0 && m.c === 0 && m.a && m.d && cw && ch) {
+      const a0 = -m.e / (m.a * px), a1 = (cw - m.e) / (m.a * px);
+      const b0 = -m.f / (m.d * px), b1 = (ch - m.f) / (m.d * px);
+      wx0 = (a0 < a1 ? a0 : a1) - 0.5; wx1 = (a0 > a1 ? a0 : a1) + 0.5;
+      wy0 = (b0 < b1 ? b0 : b1) - 0.5; wy1 = (b0 > b1 ? b0 : b1) + 0.5;
+    }
     c.save();
     c.imageSmoothingEnabled = false;
     c.globalAlpha *= alpha;
@@ -533,21 +683,43 @@ export class CrystalCavesArt {
     c.globalAlpha *= 0.3 + 0.7 * light.day;
     // The sky through the great opening, its edge's shadow sliding with the
     // sun like the patches.
+    const openMask = this.mask();
     if (!this.opening) this.opening = { cv: Object.assign(document.createElement("canvas"), { width: W, height: H }), key: "" };
     if (this.opening.key !== key) {
       const sc = this.opening.cv.getContext("2d")!;
       sc.globalCompositeOperation = "copy";
-      sc.drawImage(this.mask(), ox - OPEN_PAD, oy - OPEN_PAD);
+      sc.drawImage(openMask, ox - OPEN_PAD, oy - OPEN_PAD);
       sc.globalCompositeOperation = "source-in";
       sc.drawImage(this.lit!, 0, 0);
       this.opening.key = key;
     }
-    c.save();
-    c.globalAlpha *= 0.55;
-    c.drawImage(this.opening.cv, 0, 0, CELLS_W * px, CELLS_H * px);
-    c.restore();
-    for (const [i, patch] of this.patchSprites().entries()) {
+    const openRes = this.screenBandsFor(this.openCells, this.openBandsCache, this.openMask, ox - OPEN_PAD, oy - OPEN_PAD, m, px, cw, ch);
+    this.openBandsCache = openRes.cache;
+    if (openRes.pieces === null) {
+      c.save();
+      c.globalAlpha *= 0.55;
+      c.drawImage(this.opening.cv, 0, 0, CELLS_W * px, CELLS_H * px);
+      c.restore();
+    } else if (openRes.pieces.length) {
+      const bw = CELLS_W * px, bh = CELLS_H * px;
+      c.save();
+      c.globalAlpha *= 0.55;
+      for (let i = 0; i < openRes.pieces.length; i++) {
+        const p = openRes.pieces[i];
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.beginPath(); c.rect(p.x, p.y, p.w, p.h); c.clip();
+        c.setTransform(m);
+        c.drawImage(this.opening.cv, 0, 0, bw, bh);
+        c.restore();
+      }
+      c.restore();
+    }
+    const patches = this.patchSprites();
+    for (let i = 0; i < patches.length; i++) {
+      const patch = patches[i];
       const size = patch.cv.width, x0 = patch.x0 + ox, y0 = patch.y0 + oy;
+      if ((x0 + size) / ART < wx0 || x0 / ART > wx1 || (y0 + size) / ART < wy0 || y0 / ART > wy1) continue;
       let sp = this.sunPatches[i];
       if (!sp) sp = this.sunPatches[i] = { cv: Object.assign(document.createElement("canvas"), { width: size, height: size }), key: "" };
       if (sp.key !== key) {
@@ -576,21 +748,59 @@ export class CrystalCavesArt {
   drawGlow(c: CanvasRenderingContext2D, px: number, o: CaveGlowOptions) {
     const plan = this.plan;
     if (!plan || o.alpha <= 0 || typeof document === "undefined") return;
-    this.glow ??= canvasOf(glowPixels(plan), W, H);
+    if (!this.glow) {
+      const gp = glowPixels(plan);
+      this.glow = canvasOf(gp, W, H);
+      this.glowCells = scanArtCells(gp, W, H);
+      this.glowPiecesCache = null;
+    }
     this.column ??= columnSprite();
     const light = o.light ?? shaftLight(), ox = Math.round(light.shift.x * ART), oy = Math.round(light.shift.y * ART);
     this.patchSprites();
     const t = o.still ? 0 : o.now / 1000, base = c.globalAlpha * o.alpha;
     const night = Math.max(0, Math.min(1, o.night));
+    const mat = c.getTransform(), cw = c.canvas.width, ch = c.canvas.height;
+    let wx0 = -Infinity, wy0 = -Infinity, wx1 = Infinity, wy1 = Infinity;
+    if (mat.b === 0 && mat.c === 0 && mat.a && mat.d && cw && ch) {
+      const a0 = -mat.e / (mat.a * px), a1 = (cw - mat.e) / (mat.a * px);
+      const b0 = -mat.f / (mat.d * px), b1 = (ch - mat.f) / (mat.d * px);
+      wx0 = (a0 < a1 ? a0 : a1) - 0.5; wx1 = (a0 > a1 ? a0 : a1) + 0.5;
+      wy0 = (b0 < b1 ? b0 : b1) - 0.5; wy1 = (b0 > b1 ? b0 : b1) + 0.5;
+    }
     c.save();
     c.globalCompositeOperation = "lighter";
     // The glowing pixels themselves, brighter the darker it is.
     c.imageSmoothingEnabled = false;
     c.globalAlpha = base * (0.15 + 0.6 * night);
-    c.drawImage(this.glow, 0, 0, CELLS_W * px, CELLS_H * px);
+    const glowRes = this.screenPiecesFor(this.glowCells, this.glowPiecesCache, plan, 0, 0, mat, px, cw, ch);
+    this.glowPiecesCache = glowRes.cache;
+    if (glowRes.pieces === null) {
+      c.drawImage(this.glow, 0, 0, CELLS_W * px, CELLS_H * px);
+    } else if (glowRes.pieces.length) {
+      let gs = this.glowScreen;
+      if (!gs) gs = this.glowScreen = document.createElement("canvas");
+      const resized = gs.width !== cw || gs.height !== ch;
+      if (resized) { gs.width = cw; gs.height = ch; }
+      if (!glowRes.hit || resized) {
+        const uc = gs.getContext("2d")!;
+        uc.setTransform(1, 0, 0, 1, 0, 0);
+        if (!resized) uc.clearRect(0, 0, cw, ch);
+        uc.globalCompositeOperation = "lighter";
+        uc.imageSmoothingEnabled = false;
+        uc.setTransform(mat);
+        uc.drawImage(this.glow, 0, 0, CELLS_W * px, CELLS_H * px);
+      }
+      c.setTransform(1, 0, 0, 1, 0, 0);
+      for (let i = 0; i < glowRes.pieces.length; i++) {
+        const p = glowRes.pieces[i];
+        c.drawImage(gs, p.x, p.y, p.w, p.h, p.x, p.y, p.w, p.h);
+      }
+      c.setTransform(mat);
+    }
     // Soft halos, each breathing slowly.
     c.imageSmoothingEnabled = true;
     const halo = (x: number, y: number, r: number, rgb: string, k: number, phase: number) => {
+      if (x + r < wx0 || x - r > wx1 || y + r < wy0 || y - r > wy1) return;
       const breathe = o.still ? 1 : 0.82 + 0.18 * Math.sin(t * 0.7 + phase * 6.28);
       c.globalAlpha = Math.min(1, base * k * breathe * (0.55 + 0.45 * night));
       const s = r * px * 2;
@@ -603,23 +813,38 @@ export class CrystalCavesArt {
     // rising from it toward its hole, warm by day, pale and dim by night.
     const sway = (s: LightShaft) => (o.still ? 1 : 0.9 + 0.1 * Math.sin(t * 0.21 + hash01(s.seed, 883) * 6.28));
     const theta = Math.atan2(-light.up.x, light.up.y);
-    for (const [i, s] of plan.shafts.entries()) {
+    const cosT = Math.cos(theta), sinT = Math.sin(theta);
+    for (let i = 0; i < plan.shafts.length; i++) {
+      const s = plan.shafts[i];
       const k = sway(s) * (1 - 0.72 * night), fx = s.x + ox / ART, fy = s.y + oy / ART;
-      c.globalCompositeOperation = "screen";
-      c.globalAlpha = Math.min(1, base * 0.46 * k);
-      c.save();
-      c.translate(fx * px, fy * px);
-      c.rotate(theta);
-      const w = s.r * px * 1.9;
-      c.drawImage(this.column, -w, -s.r * px * 0.3, 2 * w, light.length * px);
-      c.restore();
+      // Bounding box of the rotated column rect [-w, -s.r*0.3] .. [+w, light.length - s.r*0.3] in world cells.
+      const hw = s.r * 1.9, yTop = -s.r * 0.3, yBot = light.length - s.r * 0.3;
+      const c0x = fx + (-hw * cosT - yTop * sinT), c0y = fy + (-hw * sinT + yTop * cosT);
+      const c1x = fx + (hw * cosT - yTop * sinT), c1y = fy + (hw * sinT + yTop * cosT);
+      const c2x = fx + (-hw * cosT - yBot * sinT), c2y = fy + (-hw * sinT + yBot * cosT);
+      const c3x = fx + (hw * cosT - yBot * sinT), c3y = fy + (hw * sinT + yBot * cosT);
+      if (Math.max(c0x, c1x, c2x, c3x) >= wx0 && Math.min(c0x, c1x, c2x, c3x) <= wx1
+        && Math.max(c0y, c1y, c2y, c3y) >= wy0 && Math.min(c0y, c1y, c2y, c3y) <= wy1) {
+        c.globalCompositeOperation = "screen";
+        c.globalAlpha = Math.min(1, base * 0.46 * k);
+        c.save();
+        c.translate(fx * px, fy * px);
+        c.rotate(theta);
+        const w = s.r * px * 1.9;
+        c.drawImage(this.column, -w, -s.r * px * 0.3, 2 * w, light.length * px);
+        c.restore();
+      }
       c.globalCompositeOperation = "lighter";
       // The patch itself is lit in the floor; over the darkness it shows a
       // little, and by night as pale moonlight.
-      const patch = this.patches[i], size = (patch.cv.width / ART) * px;
-      c.imageSmoothingEnabled = false;
-      c.globalAlpha = Math.min(1, base * (0.06 + 0.16 * night) * sway(s));
-      c.drawImage(patch.cv, ((patch.x0 + ox) / ART) * px, ((patch.y0 + oy) / ART) * px, size, size);
+      const patch = this.patches[i], pw = patch.cv.width / ART;
+      const px0 = (patch.x0 + ox) / ART, py0 = (patch.y0 + oy) / ART;
+      if (px0 + pw >= wx0 && px0 <= wx1 && py0 + pw >= wy0 && py0 <= wy1) {
+        const size = (patch.cv.width / ART) * px;
+        c.imageSmoothingEnabled = false;
+        c.globalAlpha = Math.min(1, base * (0.06 + 0.16 * night) * sway(s));
+        c.drawImage(patch.cv, ((patch.x0 + ox) / ART) * px, ((patch.y0 + oy) / ART) * px, size, size);
+      }
       c.imageSmoothingEnabled = true;
       halo(fx, fy, s.r * 2.4, night > 0.5 ? "200,220,255" : "255,236,190", 0.45 * k, hash01(s.seed, 884));
     }
@@ -628,39 +853,67 @@ export class CrystalCavesArt {
     c.imageSmoothingEnabled = false;
     c.globalAlpha = Math.min(1, base * (0.04 + 0.13 * night));
     const m = this.mask();
+    const openRes = this.screenBandsFor(this.openCells, this.openBandsCache, this.openMask, ox - OPEN_PAD, oy - OPEN_PAD, mat, px, cw, ch);
+    this.openBandsCache = openRes.cache;
     // Only over the field: the wilds light their own floor (`wilds.ts`).
-    c.save();
-    c.beginPath();
-    c.rect(0, 0, CELLS_W * px, CELLS_H * px);
-    c.clip();
-    c.drawImage(m, ((ox - OPEN_PAD) / ART) * px, ((oy - OPEN_PAD) / ART) * px, (m.width / ART) * px, (m.height / ART) * px);
-    c.restore();
+    if (openRes.pieces === null) {
+      c.save();
+      c.beginPath();
+      c.rect(0, 0, CELLS_W * px, CELLS_H * px);
+      c.clip();
+      c.drawImage(m, ((ox - OPEN_PAD) / ART) * px, ((oy - OPEN_PAD) / ART) * px, (m.width / ART) * px, (m.height / ART) * px);
+      c.restore();
+    } else if (openRes.pieces.length) {
+      const mx = ((ox - OPEN_PAD) / ART) * px, my = ((oy - OPEN_PAD) / ART) * px;
+      const mw = (m.width / ART) * px, mh = (m.height / ART) * px;
+      c.save();
+      c.beginPath();
+      c.rect(0, 0, CELLS_W * px, CELLS_H * px);
+      c.clip();
+      for (let i = 0; i < openRes.pieces.length; i++) {
+        const p = openRes.pieces[i];
+        c.save();
+        c.setTransform(1, 0, 0, 1, 0, 0);
+        c.beginPath(); c.rect(p.x, p.y, p.w, p.h); c.clip();
+        c.setTransform(mat);
+        c.drawImage(m, mx, my, mw, mh);
+        c.restore();
+      }
+      c.restore();
+    }
     // Pixel details: pond glints, spores and dust, on the art grid.
     c.globalCompositeOperation = "lighter";
     c.imageSmoothingEnabled = false;
     const dot = artPen(c, px);
     if (o.effects) {
-      for (const p of plan.ponds)
+      for (const p of plan.ponds) {
+        if (p.x + p.r < wx0 || p.x - p.r > wx1 || p.y + p.r < wy0 || p.y - p.r > wy1) continue;
         for (let k = 0; k < 6; k++) {
           const u = (salt: number) => hash01(p.seed, k, salt);
           const a = u(885) * 6.28, d = Math.sqrt(u(886)) * p.r * 0.75;
           const on = o.still ? (k % 2 ? 0 : 0.6) : Math.max(0, Math.sin(t * (0.8 + u(887)) + u(888) * 6.28)) ** 3;
           if (on <= 0.05) continue;
+          const gx = p.x + Math.cos(a) * d, gy = p.y + Math.sin(a) * d;
+          if (gx < wx0 || gx > wx1 || gy < wy0 || gy > wy1) continue;
           c.globalAlpha = base * on;
           c.fillStyle = "#e8fbff";
-          dot(Math.floor((p.x + Math.cos(a) * d) * ART), Math.floor((p.y + Math.sin(a) * d) * ART));
+          dot(Math.floor(gx * ART), Math.floor(gy * ART));
         }
-      for (const m of plan.mushrooms)
+      }
+      for (const m of plan.mushrooms) {
         for (let k = 0; k < CRYSTAL_CAVES.spores; k++) {
           const s = sporeAt(m, k, t);
-          if (s.show <= 0.04) continue;
+          if (s.show <= 0.04 || s.x < wx0 || s.x > wx1 || s.y < wy0 || s.y > wy1) continue;
           c.globalAlpha = Math.min(1, base * s.show * (0.6 + 0.4 * night));
           c.fillStyle = m.hue ? "#e2c8ff" : "#b8ffe8";
           dot(Math.floor(s.x * ART), Math.floor(s.y * ART));
         }
+      }
       if (!o.still)
         for (let j = 0; j < CAVE_OPENING.dust; j++) {
-          const d = openingDustAt(j, t), x = Math.floor(d.x * ART), y = Math.floor(d.y * ART);
+          const d = openingDustAt(j, t);
+          if (d.x < wx0 || d.x > wx1 || d.y < wy0 || d.y > wy1) continue;
+          const x = Math.floor(d.x * ART), y = Math.floor(d.y * ART);
           const lit = openingLight(x - ox, y - oy);
           if (lit < 0.5 || y < 0) continue;
           c.globalAlpha = Math.min(1, base * d.twinkle * 0.55 * (1 - 0.72 * night));
@@ -672,7 +925,7 @@ export class CrystalCavesArt {
           const k = 1 - 0.72 * night;
           for (let j = 0; j < CRYSTAL_CAVES.dust; j++) {
             const d = dustAt(s, j, t, light);
-            if (d.show <= 0.04) continue;
+            if (d.show <= 0.04 || d.x < wx0 || d.x > wx1 || d.y < wy0 || d.y > wy1) continue;
             c.globalAlpha = Math.min(1, base * d.show * 0.7 * k);
             c.fillStyle = night > 0.5 ? "#dfe8ff" : "#fff2d0";
             dot(Math.floor(d.x * ART), Math.floor(d.y * ART));
