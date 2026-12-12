@@ -3,6 +3,7 @@
 import { ENEMIES } from "./catalog.ts";
 import { CELLS_W, CELLS_H } from "./grid.ts";
 import type { DefendSim, Enemy } from "./sim.ts";
+import { cellPieces } from "./paint-box.ts";
 
 export const DARK_DRAIN = { bucket: 4, samples: 2, threshold: 10, full: 60, radius: 7, interval: 100, onset: .22 } as const;
 export const DARK_GLOW = { rgb: [212, 58, 6], opacity: .32, radius: 2.5 } as const;
@@ -95,6 +96,15 @@ export class DarkDensity {
   }
 }
 
+/** One drain layer's smoothed upscale, drawn under its clip exactly as the
+ * mask used to receive it but only out to its screen box's far corner, and the 32 px
+ * cells of that box the upscale can reach. Both are made again when the field,
+ * the view or the canvas size changes; each frame copies the pieces 1:1. */
+type PieceCache = { canvas: HTMLCanvasElement | null; key: string; version: number; x: number; y: number; w: number; h: number; pieces: Bounds[] };
+
+/** Screen cells for the drain's pieces; field blocks of `BLOCK` texels. */
+const CELL = 32, BLOCK = 4;
+
 /** Saturation blending drains chroma while preserving luminosity and tonal
  * contrast. A separate dim orange halo is gated by the renderer's night.
  * UI/inspection overlays are painted afterward. */
@@ -102,9 +112,15 @@ export class DarkDrain {
   readonly density = new DarkDensity();
   private canvas: HTMLCanvasElement | null = null;
   private glowCanvas: HTMLCanvasElement | null = null;
+  private drainCells: PieceCache = { canvas: null, key: "", version: 0, x: 0, y: 0, w: 0, h: 0, pieces: [] };
+  private glowCells: PieceCache = { canvas: null, key: "", version: 0, x: 0, y: 0, w: 0, h: 0, pieces: [] };
+  /** Shared by both layers, sized to the largest screen box seen (grow only). */
   private mask: HTMLCanvasElement | null = null;
-  /** The mask's painted part, in its pixels: only that is cleared next time. */
+  /** The mask's place on screen: its top-left (0, 0) is screen (`x`, `y`). */
   private maskHeld: Bounds | null = null;
+  /** The mask's painted pieces, in its own pixels: only they are cleared next time. */
+  private maskPieces: Bounds[] = [];
+  private cells: Uint8Array = new Uint8Array(0);
   private pixels: ImageData | null = null;
   private sim: DefendSim | null = null;
   private sampled = -Infinity;
@@ -117,8 +133,8 @@ export class DarkDrain {
     if (sim !== this.sim || now < this.sampled || now - this.sampled >= DARK_DRAIN.interval && sim.time !== this.time) {
       this.sim = sim; this.sampled = now; this.time = sim.time;
       this.density.update(sim.enemies);
-      if (this.density.active) this.canvas = this.raster(this.canvas, this.density.field, [128, 128, 128]);
-      if (this.density.glowing) this.glowCanvas = this.raster(this.glowCanvas, this.density.glow, DARK_GLOW.rgb);
+      if (this.density.active) { this.canvas = this.raster(this.canvas, this.density.field, [128, 128, 128]); this.drainCells.version++; }
+      if (this.density.glowing) { this.glowCanvas = this.raster(this.glowCanvas, this.density.glow, DARK_GLOW.rgb); this.glowCells.version++; }
     }
     return this.density.active || night > 0 && this.density.glowing;
   }
@@ -139,27 +155,78 @@ export class DarkDrain {
   /** Keep the existing canopy/structure draw order. Remove actual combat
    * sprite alpha from the effect mask, never from the scenery itself. No
    * scene snapshot, pixel readback, filter or per-enemy light is involved. */
-  private protectedMask(c: CanvasRenderingContext2D, px: number, source: HTMLCanvasElement, bounds: Bounds, actors?: HTMLCanvasElement | null) {
-    if (!actors) return source;
-    this.mask ??= document.createElement("canvas");
-    const off = this.mask.getContext("2d")!;
-    off.setTransform(1, 0, 0, 1, 0, 0);
-    if (this.mask.width !== c.canvas.width || this.mask.height !== c.canvas.height) {
-      this.mask.width = c.canvas.width; this.mask.height = c.canvas.height;
-    } else if (this.maskHeld) off.clearRect(this.maskHeld.x, this.maskHeld.y, this.maskHeld.w, this.maskHeld.h);
+  private protectedMask(c: CanvasRenderingContext2D, px: number, source: HTMLCanvasElement, field: Float32Array, cells: PieceCache, bounds: Bounds, actors: HTMLCanvasElement) {
+    const W = c.canvas.width, H = c.canvas.height;
     // Everything below is clipped to `bounds`: its screen box, padded.
     const m = c.getTransform(), xs: number[] = [], ys: number[] = [];
     for (const [u, v] of [[bounds.x, bounds.y], [bounds.x + bounds.w, bounds.y], [bounds.x, bounds.y + bounds.h], [bounds.x + bounds.w, bounds.y + bounds.h]]) {
       xs.push(m.a * u * px + m.c * v * px + m.e); ys.push(m.b * u * px + m.d * v * px + m.f);
     }
     const hx = Math.max(0, Math.floor(Math.min(...xs)) - 2), hy = Math.max(0, Math.floor(Math.min(...ys)) - 2);
-    this.maskHeld = { x: hx, y: hy, w: Math.min(this.mask.width, Math.ceil(Math.max(...xs)) + 2) - hx, h: Math.min(this.mask.height, Math.ceil(Math.max(...ys)) + 2) - hy };
-    if (!(this.maskHeld.w > 0 && this.maskHeld.h > 0)) this.maskHeld = { x: 0, y: 0, w: this.mask.width, h: this.mask.height };
+    let h: Bounds = { x: hx, y: hy, w: Math.min(W, Math.ceil(Math.max(...xs)) + 2) - hx, h: Math.min(H, Math.ceil(Math.max(...ys)) + 2) - hy };
+    if (!(h.w > 0 && h.h > 0)) h = { x: 0, y: 0, w: W, h: H };
+    const key = `${cells.version}|${m.a},${m.b},${m.c},${m.d},${m.e},${m.f}|${px}|${W}x${H}`;
+    if (key !== cells.key || !cells.canvas) {
+      cells.key = key;
+      // The canvas keeps screen coordinates up to the box's far corner: a
+      // shifted draw rounds its sample positions differently (seen at zoom 1).
+      const cw = h.x + h.w, ch = h.y + h.h;
+      if (!cells.canvas || cells.canvas.width < cw || cells.canvas.height < ch) {
+        cells.canvas ??= document.createElement("canvas");
+        cells.canvas.width = Math.max(cells.canvas.width, cw); cells.canvas.height = Math.max(cells.canvas.height, ch);
+      } else cells.canvas.getContext("2d")!.clearRect(cells.x, cells.y, cells.w, cells.h);
+      // The same clipped, smoothed draw the full-screen mask used to get.
+      // Never clip this draw further, or cache it without its clip: either
+      // changes how the upscale is sampled (seen at zoom 1 and 2.47).
+      const u = cells.canvas.getContext("2d")!;
+      u.save(); u.globalCompositeOperation = "source-over"; u.imageSmoothingEnabled = true;
+      u.setTransform(m); this.clip(u, px, bounds);
+      u.drawImage(source, 0, 0, CELLS_W * px, CELLS_H * px); u.restore();
+      cells.x = h.x; cells.y = h.y; cells.w = h.w; cells.h = h.h;
+      cells.pieces = this.fieldPieces(m, px, field, h, W, H);
+    }
+    this.mask ??= document.createElement("canvas");
+    const off = this.mask.getContext("2d")!;
+    off.setTransform(1, 0, 0, 1, 0, 0);
+    if (this.mask.width < h.w || this.mask.height < h.h) {
+      this.mask.width = Math.max(this.mask.width, h.w); this.mask.height = Math.max(this.mask.height, h.h);
+    } else for (const p of this.maskPieces) off.clearRect(p.x, p.y, p.w, p.h);
+    this.maskHeld = h;
+    // Outside the pieces the upscale is exactly transparent: every field
+    // texel its filter reaches there is zero.
+    const pieces: Bounds[] = this.maskPieces = [];
+    for (const p of cells.pieces) pieces.push({ x: p.x - h.x, y: p.y - h.y, w: p.w, h: p.h });
     off.globalCompositeOperation = "source-over"; off.imageSmoothingEnabled = true;
-    off.save(); off.setTransform(c.getTransform()); this.clip(off, px, bounds); off.drawImage(source, 0, 0, CELLS_W * px, CELLS_H * px);
-    off.setTransform(1, 0, 0, 1, 0, 0); off.globalCompositeOperation = "destination-out";
-    const h = this.maskHeld; off.drawImage(actors, h.x, h.y, h.w, h.h, h.x, h.y, h.w, h.h); off.restore(); off.globalCompositeOperation = "source-over";
+    for (const p of pieces) off.drawImage(cells.canvas, p.x + h.x, p.y + h.y, p.w, p.h, p.x, p.y, p.w, p.h);
+    off.globalCompositeOperation = "destination-out";
+    for (const p of pieces) off.drawImage(actors, p.x + h.x, p.y + h.y, p.w, p.h, p.x, p.y, p.w, p.h);
+    off.globalCompositeOperation = "source-over";
     return this.mask;
+  }
+
+  /** Screen pieces (32 px cells) inside `h` that the upscaled `field` can
+   * reach: each block with any texel `raster` keeps (alpha 1 or more), padded by two texels for the
+   * filter and two pixels for rounding. */
+  private fieldPieces(m: DOMMatrix, px: number, field: Float32Array, h: Bounds, W: number, H: number) {
+    const cols = Math.ceil(W / CELL), rows = Math.ceil(H / CELL);
+    if (this.cells.length < cols * rows) this.cells = new Uint8Array(cols * rows); else this.cells.fill(0, 0, cols * rows);
+    const on = this.cells, t = px / DARK_DRAIN.samples;
+    for (let by = 0; by < DRAIN_H; by += BLOCK) for (let bx = 0; bx < DRAIN_W; bx += BLOCK) {
+      let any = false;
+      for (let y = by; y < by + BLOCK && y < DRAIN_H && !any; y++)
+        for (let x = bx, row = y * DRAIN_W; x < bx + BLOCK && x < DRAIN_W; x++) if (field[row + x] * 255 >= .5) { any = true; break; }
+      if (!any) continue;
+      const u0 = (bx - 2) * t, v0 = (by - 2) * t, u1 = (bx + BLOCK + 2) * t, v1 = (by + BLOCK + 2) * t;
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const [u, v] of [[u0, v0], [u1, v0], [u0, v1], [u1, v1]]) {
+        const sx = m.a * u + m.c * v + m.e, sy = m.b * u + m.d * v + m.f;
+        if (sx < x0) x0 = sx; if (sx > x1) x1 = sx; if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
+      }
+      const c0 = Math.max(0, Math.floor((x0 - 2) / CELL)), c1 = Math.min(cols - 1, Math.floor((x1 + 2) / CELL));
+      const r0 = Math.max(0, Math.floor((y0 - 2) / CELL)), r1 = Math.min(rows - 1, Math.floor((y1 + 2) / CELL));
+      for (let r = r0; r <= r1; r++) on.fill(1, r * cols + c0, r * cols + c1 + 1);
+    }
+    return cellPieces(on, cols, rows, CELL, h);
   }
 
   private clip(c: CanvasRenderingContext2D, px: number, b: Bounds) {
@@ -168,21 +235,20 @@ export class DarkDrain {
 
   draw(c: CanvasRenderingContext2D, px: number, sim: DefendSim | null, now: number, night = 0, actors?: HTMLCanvasElement | null) {
     if (!this.prepare(sim, now, night)) return;
-    const paint = (source: HTMLCanvasElement, operation: GlobalCompositeOperation, bounds: Bounds, alpha = 1) => {
+    const paint = (source: HTMLCanvasElement, field: Float32Array, cells: PieceCache, operation: GlobalCompositeOperation, bounds: Bounds, alpha = 1) => {
+      const mask = actors ? this.protectedMask(c, px, source, field, cells, bounds, actors) : null;
       c.save(); this.clip(c, px, bounds);
-      if (actors) c.setTransform(1, 0, 0, 1, 0, 0);
+      if (mask) c.setTransform(1, 0, 0, 1, 0, 0);
       c.imageSmoothingEnabled = true; c.globalCompositeOperation = operation; c.globalAlpha *= alpha;
-      if (actors) { const h = this.maskHeld!; c.drawImage(source, h.x, h.y, h.w, h.h, h.x, h.y, h.w, h.h); }
+      if (mask) { const h = this.maskHeld!; for (const p of this.maskPieces) c.drawImage(mask, p.x, p.y, p.w, p.h, p.x + h.x, p.y + h.y, p.w, p.h); }
       else c.drawImage(source, 0, 0, CELLS_W * px, CELLS_H * px);
       c.restore();
     };
-    if (this.density.active && this.canvas && this.density.bounds) {
-      const mask = this.protectedMask(c, px, this.canvas, this.density.bounds, actors);
-      paint(mask, "saturation", this.density.bounds);
-    }
-    if (night > 0 && this.density.glowing && this.glowCanvas && this.density.glowBounds) {
-      const mask = this.protectedMask(c, px, this.glowCanvas, this.density.glowBounds, actors);
-      paint(mask, "source-over", this.density.glowBounds, Math.min(1, night) * DARK_GLOW.opacity);
-    }
+    if (this.density.active && this.canvas && this.density.bounds)
+      paint(this.canvas, this.density.field, this.drainCells, "saturation", this.density.bounds);
+    // By day the night halo's upscale is let go, so it holds no memory.
+    if (!(night > 0) && this.glowCells.canvas) { this.glowCells.canvas.width = this.glowCells.canvas.height = 0; this.glowCells.canvas = null; this.glowCells.key = ""; }
+    if (night > 0 && this.density.glowing && this.glowCanvas && this.density.glowBounds)
+      paint(this.glowCanvas, this.density.glow, this.glowCells, "source-over", this.density.glowBounds, Math.min(1, night) * DARK_GLOW.opacity);
   }
 }
